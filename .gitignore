@@ -1,0 +1,9 @@
+# The native libraries. `container/archive.sh` makes them.
+vendor/
+*.a
+*.o
+
+# The outputs of the tests and the parity check
+out/
+.blood/
+__pycache__/

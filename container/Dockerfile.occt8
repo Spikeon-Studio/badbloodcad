@@ -1,0 +1,9 @@
+FROM blood-phase0:base AS b
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends cmake ninja-build g++ python3 >/dev/null
+RUN git clone -q --depth 1 -b V8_0_1 https://github.com/Open-Cascade-SAS/OCCT /src/occt 2>/dev/null; cd /src/occt; git log -1 --format='%H %cd'
+RUN set -eu; cd /src/occt; cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_LIBRARY_TYPE=Static -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+  -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF -DBUILD_MODULE_Draw=OFF -DBUILD_MODULE_FoundationClasses=OFF \
+  -DBUILD_MODULE_ModelingAlgorithms=OFF -DBUILD_MODULE_ModelingData=OFF -DBUILD_MODULE_Visualization=OFF -DBUILD_MODULE_DETools=OFF \
+  "-DBUILD_ADDITIONAL_TOOLKITS=TKDESTEP TKDESTL TKFillet TKBO TKBool TKMesh TKPrim TKOffset TKXCAF" -DBUILD_DOC_Overview=OFF -DBUILD_GTEST=OFF \
+  -DUSE_FREETYPE=OFF -DUSE_TK=OFF -DUSE_TCL=OFF -DUSE_OPENGL=OFF -DUSE_GLES2=OFF -DUSE_XLIB=OFF -DUSE_TBB=OFF -DUSE_FREEIMAGE=OFF -DUSE_RAPIDJSON=OFF -DUSE_VTK=OFF \
+  -DINSTALL_DIR=/opt/occt8 >/tmp/c.log 2>&1 || { tail -40 /tmp/c.log; exit 1; }; grep -iE 'toolkit|3rdparty|error' /tmp/c.log | tail -12; ninja -C b -n | tail -1
