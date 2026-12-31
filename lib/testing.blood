@@ -1,0 +1,32 @@
+/// Functions that only the tests use.
+namespace bloodcad
+
+/// True if the two values are nearer than 1e-6.
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 1e-6 }
+
+/// True if the box is `want`: the smallest x, y, and z, then the largest.
+priv fn is_box(b: Bounds, want: [f64; 6]) -> bool {
+    near(b.x0, want[0]) && near(b.y0, want[1]) && near(b.z0, want[2])
+        && near(b.x1, want[3]) && near(b.y1, want[4]) && near(b.z1, want[5])
+}
+
+/// The area of a disc in this kernel. A disc of the mesh kernel is a polygon.
+priv fn disc_area(r: f64, segments: f64 = 64.0) -> f64 needs { Engine } {
+    if Engine.is_exact() { std.f64.PI * r * r } else { segments / 2.0 * r * r * std.f64.sin(2.0 * std.f64.PI / segments) }
+}
+
+test "each side of a box must agree" {
+    assert near(1.0, 1.0000009) && !near(1.0, 1.0000011)
+    let b = Bounds { x0: 1.0, y0: 2.0, z0: 3.0, x1: 4.0, y1: 5.0, z1: 6.0 }
+    assert is_box(b, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    for i in 0..6 {
+        let other: [f64; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        other[i] += 0.1
+        assert !is_box(b, other)
+    }
+}
+
+test "the area of a disc" {
+    provide { Engine.Occt } { assert near(disc_area(2.0), 4.0 * std.f64.PI) }
+    provide { Engine.Manifold } { assert near(disc_area(2.0, 4.0), 8.0) }
+}

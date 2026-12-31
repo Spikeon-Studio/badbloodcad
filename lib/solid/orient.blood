@@ -1,0 +1,106 @@
+/// Turn a solid to a direction.
+namespace bloodcad
+
+const ORIGIN: (f64, f64, f64) = (0.0, 0.0, 0.0)
+
+@derive(Copy)
+pub struct Orient {
+    pub origin: (f64, f64, f64) = ORIGIN
+    pub x_axis: Option<(f64, f64, f64)> = .None
+}
+
+/// Turn and move the solid, so that its +z axis points along `direction` and its origin goes to `origin`.
+/// Its +x axis points as near to `x_axis` as it can. The default is the world z axis, or x if `direction` is near z.
+pub fn Solid.orient(a: Solid, direction: (f64, f64, f64), options: Orient = Orient {}) -> Solid needs { Kernel } fails { Error } {
+    Kernel.transform(a, frame(direction, options)?)?
+}
+
+/// The matrix of `orient`: 3 rows of 4 numbers. Its columns are the new x, y, and z axes, and the origin.
+priv fn frame(direction: (f64, f64, f64), options: Orient) -> [f64; 12] fails { Error } {
+    let z = unit(direction)?
+    let near_z = std.f64.abs(z.2) > 0.9
+    let start = options.x_axis ?? if near_z { (1.0, 0.0, 0.0) } else { (0.0, 0.0, 1.0) }
+    let along = start.0 * z.0 + start.1 * z.1 + start.2 * z.2
+    let x = unit((start.0 - along * z.0, start.1 - along * z.1, start.2 - along * z.2))?
+    let y = cross(z, x)
+    let o = options.origin
+    [x.0, y.0, z.0, o.0, x.1, y.1, z.1, o.1, x.2, y.2, z.2, o.2]
+}
+
+priv fn cross(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64, f64) {
+    (a.1 * b.2 - a.2 * b.1, a.2 * b.0 - a.0 * b.2, a.0 * b.1 - a.1 * b.0)
+}
+
+priv fn unit(v: (f64, f64, f64)) -> (f64, f64, f64) fails { Error } {
+    let n = std.f64.sqrt(v.0 * v.0 + v.1 * v.1 + v.2 * v.2)
+    if !(n >= 0.000000001) {
+        fail Error { op: "orient", message: "the direction has no length, or it is parallel to x_axis" }
+    }
+    (v.0 / n, v.1 / n, v.2 / n)
+}
+
+/// Each axis of the matrix has the length 1, the axes are square to each other, and they are right-handed.
+priv fn is_rotation(m: [f64; 12]) -> bool {
+    let x = (m[0], m[4], m[8])
+    let y = (m[1], m[5], m[9])
+    let z = (m[2], m[6], m[10])
+    let c = cross(x, y)
+    let lengths = x.0 * x.0 + x.1 * x.1 + x.2 * x.2 + y.0 * y.0 + y.1 * y.1 + y.2 * y.2
+    std.f64.abs(lengths - 2.0) < 1e-12
+        && std.f64.abs(c.0 - z.0) + std.f64.abs(c.1 - z.1) + std.f64.abs(c.2 - z.2) < 1e-12
+}
+
+test "the default frame along +z turns nothing" {
+    let m = frame((0.0, 0.0, 5.0), Orient { origin: (1.0, 2.0, 3.0) })?
+    assert m[0] == 1.0 && m[5] == 1.0 && m[10] == 1.0
+    assert m[3] == 1.0 && m[7] == 2.0 && m[11] == 3.0
+}
+
+test "the frame is a rotation for each direction" (seed: u64, mut t: std.Tape) {
+    let v = (t.int_span(-50, 50).to_f64(), t.int_span(-50, 50).to_f64(), t.int_span(1, 50).to_f64())
+    assert is_rotation(frame(v, Orient {})?)
+}
+
+test "a direction with no length, or parallel to x_axis, is an error" {
+    assert (try frame((0.0, 0.0, 0.0), Orient {})) is .Err(_)
+    assert (try frame((1.0, 0.0, 0.0), Orient { x_axis: .Some((2.0, 0.0, 0.0)) })) is .Err(_)
+}
+
+priv fn check_orient() needs { Kernel } fails { Error } {
+    let post = cube(2.0, 4.0, 10.0)?.translate(x: -1.0, y: -2.0)?
+    // +z of the post goes to +x. Its x axis goes to z, and its y axis goes to -y, which gives the same box
+    assert is_box(post.orient((1.0, 0.0, 0.0), origin: (5.0, 6.0, 7.0))?.bounds()?, [5.0, 4.0, 6.0, 15.0, 8.0, 8.0])
+    assert is_box(post.orient((-3.0, 0.0, 0.0))?.bounds()?, [-10.0, -2.0, -1.0, 0.0, 2.0, 1.0])
+    // with an x axis: the side of 2 mm goes along y, and the side of 4 mm along z
+    assert is_box(post.orient((1.0, 0.0, 0.0), x_axis: .Some((0.0, 1.0, 0.0)))?.bounds()?, [0.0, -1.0, -2.0, 10.0, 1.0, 2.0])
+    assert near(post.orient((1.0, 2.0, 2.0))?.volume()?, 80.0)
+}
+
+test "orient puts +z of the solid along the direction" {
+    provide { Kernel.Exact } { check_orient()? }
+    provide { Kernel.Mesh } { check_orient()? }
+}
+
+test "the frame of a sloped direction" {
+    let m = frame((1.0, 2.0, 2.0), Orient {})?
+    let n = std.f64.sqrt(45.0)
+    let want: Vec<f64> = [-2.0 / n, 6.0 / n, 1.0 / 3.0, 0.0, -4.0 / n, -3.0 / n, 2.0 / 3.0, 0.0, 5.0 / n, 0.0, 2.0 / 3.0, 0.0]
+    for i in 0..12 { assert near(m[i], want[i]) }
+}
+
+test "the default x axis is the world x axis only for a direction near z" {
+    // the z part of the first direction is 0.89, and of the second 0.93
+    assert near(frame((0.0, 0.5, 1.0), Orient {})?[0], 0.0)
+    assert near(frame((0.0, 0.4, 1.0), Orient {})?[0], 1.0)
+    assert near(frame((0.0, 0.4, -1.0), Orient {})?[0], 1.0)
+}
+
+test "x goes as near to x_axis as it can" (seed: u64, mut t: std.Tape) {
+    let v = (t.int_span(1, 50).to_f64(), t.int_span(-50, 50).to_f64(), t.int_span(-50, 50).to_f64())
+    let w = (t.int_span(-50, -1).to_f64(), t.int_span(-50, 50).to_f64() + 0.5, t.int_span(-50, 50).to_f64())
+    let m = frame(v, Orient { x_axis: .Some(w) })?
+    assert is_rotation(m)
+    // x_axis has no part along y, and x points to the same side
+    assert std.f64.abs(w.0 * m[1] + w.1 * m[5] + w.2 * m[9]) < 1e-9
+    assert w.0 * m[0] + w.1 * m[4] + w.2 * m[8] > 0.0
+}

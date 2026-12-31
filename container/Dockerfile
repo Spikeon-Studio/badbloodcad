@@ -1,7 +1,8 @@
+# The development container: Blood, clang, and the memory checker (AddressSanitizer).
 FROM ubuntu:26.04
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates curl git time file binutils clang lld libstdc++-15-dev \
-    && (apt-cache policy libmanifold-dev | head -4 || true) && rm -rf /var/lib/apt/lists/*
+    ca-certificates curl git binutils clang lld libstdc++-15-dev libclang-rt-21-dev \
+    && rm -rf /var/lib/apt/lists/*
 ARG VER=0.0.26
 RUN set -eu; cd /tmp; a=blood-$VER-linux-x86_64.tar.gz; b=https://github.com/anomalyco/blood/releases/download/v$VER; \
     curl -fsSL "$b/$a" -o "$a"; curl -fsSL "$b/SHA256SUMS.txt" -o S; grep "  $a\$" S > s1; sha256sum -c s1; \

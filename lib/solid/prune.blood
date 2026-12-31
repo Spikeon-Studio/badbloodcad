@@ -1,0 +1,34 @@
+/// Remove small bodies.
+namespace bloodcad
+
+@derive(Copy)
+pub struct Prune {
+    /// The function removes the bodies with a smaller volume (mm3).
+    pub min_volume: f64 = 0.001
+    /// True: keep only the largest body.
+    pub largest_only: bool = false
+}
+
+/// Remove the thin skins that a boolean can leave where two faces almost touch. The result is a mesh.
+pub fn Solid.prune(a: Solid, options: Prune = Prune {}) -> Solid needs { Kernel } fails { Error } {
+    let bodies: Vec<(f64, Solid)> = []
+    for b in Kernel.decompose(Kernel.remesh(a, .Original)?)? { bodies.push((Kernel.volume(b)?, b)) }
+    // the largest first
+    bodies.sort_by({ x, y => std.Ord.cmp(y.0, x.0) })
+    if options.largest_only { bodies.truncate(1) }
+    Kernel.compose([b.1 for b in bodies if b.0 >= options.min_volume])?
+}
+
+priv fn check_prune() needs { Kernel } fails { Error } {
+    let a = cube(2.0, 2.0, 2.0)?
+    let s = compose([cube(0.01, 0.01, 0.01)?.translate(x: 9.0)?, a.translate(x: 4.0)?, cube(3.0, 3.0, 3.0)?.translate(x: 20.0)?])?
+    let clean = s.prune()?
+    assert !clean.is_exact()? && clean.decompose()?.len() == 2 && near(clean.volume()?, 35.0)
+    assert near(s.prune(min_volume: 10.0)?.volume()?, 27.0) && near(s.prune(largest_only: true)?.volume()?, 27.0)
+    assert s.prune(min_volume: 0.0)?.decompose()?.len() == 3 && s.prune(min_volume: 99.0)?.is_empty()?
+}
+
+test "prune keeps the bodies that are large" {
+    provide { Kernel.Exact } { check_prune()? }
+    provide { Kernel.Mesh } { check_prune()? }
+}

@@ -1,0 +1,48 @@
+/// The two steps of an exact warp. See `shim/warp.cpp`.
+namespace bloodcad
+
+/// A copy of a solid that has only spline surfaces, and its points that must move.
+priv struct WarpWork {
+    priv shape: u32
+    priv degree: u32
+    priv points: Vec<(f64, f64, f64)>
+}
+
+priv fn solid_warp_points(t: Table, a: Solid, degree: u32) -> Option<WarpWork> needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let .Some(id) = solid_at(t, a)?.occ else { return .None }
+    let shape: u32 = 0
+    must(c, "warp_poly", Occt.warp_work(c, id, mut shape))?
+    must(c, "warp_poly", Occt.warp_points(c, shape, degree.to_i32()))?
+    let (v, _) = take_arrays(c)
+    .Some(WarpWork { shape, degree, points: [(v[3 * i], v[3 * i + 1], v[3 * i + 2]) for i in 0..v.len() / 3] })
+}
+
+/// Use each `work` only one time, because this changes it.
+priv fn solid_warp_poly(mut t: Table, work: WarpWork, moved: Vec<(f64, f64, f64)>) -> Solid needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let xyz: Vec<f64> = []
+    for p in moved { push_all(mut xyz, [p.0, p.1, p.2]) }
+    let id: u32 = 0
+    must(c, "warp_poly", Occt.warp_poly(c, work.shape, work.degree.to_i32(), xyz, mut id))?
+    add_exact(mut t, id)
+}
+
+test "the points of a block move, and a wrong number of points is an error" {
+    provide { Occt, Manifold, Engine.Occt } {
+        let m = open_table()
+        defer close_table(move m)
+        let ran = std.sync.Mutex.with(m) { mut t =>
+            let block = solid_block(mut t, 1.0, 2.0, 3.0)?
+            let .Some(work) = solid_warp_points(t, block, 1)? else { return false }
+            // each of the 6 faces has 4 places and 12 checks, each of the 12 edges has 2, and there are 8 corners
+            assert work.points.len() == 6 * 16 + 12 * 2 + 8
+            let s = solid_warp_poly(mut t, work, [(p.0 + 5.0, p.1, 2.0 * p.2) for p in work.points])?
+            assert near(solid_volume(mut t, s)?, 12.0) && near(solid_bounds(mut t, s)?.x1, 6.0)
+            let .Some(again) = solid_warp_points(t, block, 1)? else { return false }
+            assert refused_because(try solid_warp_poly(mut t, again, [(0.0, 0.0, 0.0)])).contains("wrong number of points")
+            true
+        }
+        assert ran
+    }
+}

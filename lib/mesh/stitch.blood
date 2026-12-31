@@ -1,0 +1,70 @@
+/// The side of a loft: triangles between two rings of points.
+namespace bloodcad
+
+priv fn push_all<T: std.Clone>(mut out: Vec<T>, items: [T]) { for x in items { out.push(x.clone()) } }
+
+/// The place of each point on the ring, as a part (0 to 1) of the length around.
+priv fn arc_parts(ring: Vec<(f64, f64)>) -> Vec<f64> {
+    let n = ring.len()
+    let at: Vec<f64> = [0.0]
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n])
+        at.push(at[i] + std.f64.hypot(b.0 - a.0, b.1 - a.1))
+    }
+    let total = at[n]
+    [at[i] / total for i in 0..n]
+}
+
+priv fn distance2(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (x, y) = (a.0 - b.0, a.1 - b.1)
+    x * x + y * y
+}
+
+/// The triangles between the ring a (the lower one) and the ring b. The first points of the rings belong together.
+/// The point numbers of a start at `from`, and those of b come after them.
+priv fn stitch_rings(a: Vec<(f64, f64)>, b: Vec<(f64, f64)>, from: u64, how: Stitch) -> Vec<u64> {
+    let (na, nb) = (a.len(), b.len())
+    let (ta, tb) = (arc_parts(a), arc_parts(b))
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < na || j < nb {
+        let on_a = if i >= na { false } else if j >= nb { true } else if how == .Arc {
+            let next_a = if i + 1 < na { ta[i + 1] } else { 1.0 }
+            let next_b = if j + 1 < nb { tb[j + 1] } else { 1.0 }
+            next_a <= next_b
+        } else {
+            distance2(a[(i + 1) % na], b[j % nb]) <= distance2(a[i % na], b[(j + 1) % nb])
+        }
+        let (p, q) = (from + i % na, from + na + j % nb)
+        if on_a {
+            push_all(mut out, [p, from + (i + 1) % na, q])
+            i += 1
+        } else {
+            push_all(mut out, [p, from + na + (j + 1) % nb, q])
+            j += 1
+        }
+    }
+    out
+}
+
+test "two squares have 8 triangles between them, with each side one time" {
+    let a: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+    let b: Vec<(f64, f64)> = [(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0)]
+    for how in [Stitch.Arc, Stitch.Shortest] {
+        let t = stitch_rings(a, b, 10, how)
+        assert t.len() == 24
+        // a triangle with a side of the lower ring has two of its points, and the side goes counterclockwise
+        let lower: u64 = 0
+        for k in 0..8 {
+            let on_a = [t[3 * k + m] for m in 0..3 if t[3 * k + m] < 14]
+            if on_a.len() == 2 {
+                lower += 1
+                assert on_a[1] == 10 + (on_a[0] - 10 + 1) % 4
+            }
+        }
+        assert lower == 4
+    }
+}
+
+test "the arc parts of a rectangle" { assert arc_parts([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]) == [0.0, 0.375, 0.5, 0.875] }

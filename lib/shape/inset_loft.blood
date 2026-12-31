@@ -1,0 +1,137 @@
+/// A solid from the insets of a flat shape.
+namespace bloodcad
+
+/// `levels`: the number of insets. `limit`: the longest time (s) for one loft of OCCT.
+@derive(Copy)
+pub struct InsetLoft {
+    pub levels: u32 = 37
+    pub limit: f64 = 60.0
+}
+
+/// One inset of the outline, at its height.
+@derive(Copy)
+priv struct Level {
+    priv u: f64
+    priv z: f64
+    priv shape: Shape
+    priv area: f64
+}
+
+/// A solid with this shape, smaller by d, as its section at the height z, for (z, d) = profile(u) with u from 0 to 1.
+/// The heights must go in one direction. For example, it makes a round edge with a radius that is larger than the radius of
+/// a convex corner. A fillet can not make this, because the corner goes away. The sides are straight between two insets.
+/// Only for the exact kernel.
+pub fn Shape.inset_loft(a: Shape, profile: (f64) -> (f64, f64), options: InsetLoft = InsetLoft {}) -> Solid needs { Kernel } fails { Error } {
+    if options.levels < 2 { fail Error { op: "inset_loft", message: "use two or more levels" } }
+    let levels: Vec<Level> = []
+    for i in 0..options.levels {
+        let u = i.to_f64() / (options.levels - 1).to_f64()
+        levels.push(level_at(a, u, profile(u))?)
+    }
+    let how = LoftFaces { ruled: true, by_corners: true, limit: 4.0 * options.limit }
+    let one = try Kernel.loft_faces([l.shape for l in levels], [l.z for l in levels], how)
+    let s = if one is .Ok(made) { made } else {
+        // one solid between two levels at a time
+        let bands: Vec<Solid> = []
+        for i in 1..levels.len() { bands.append_move(bands_between(a, levels[i - 1], levels[i], profile, options.limit)?) }
+        joined_bands(bands)?
+    }
+    let volume = s.volume()?
+    let (low, high): (f64, f64) = (0.0, 0.0)
+    for i in 1..levels.len() {
+        low += least_volume(levels[i - 1], levels[i])
+        high += band_volume(levels[i - 1], levels[i])
+    }
+    if volume < low * (1.0 - 2e-3) || volume > high * (1.0 + 2e-3) {
+        fail Error { op: "inset_loft", message: "the volume is $volume, but the insets give $low to $high" }
+    }
+    if !s.mesh()?.is_closed() { fail Error { op: "inset_loft", message: "the mesh of the solid has a hole" } }
+    s
+}
+
+priv fn level_at(a: Shape, u: f64, at: (f64, f64)) -> Level needs { Kernel } fails { Error } {
+    let shape = if at.1 > 1e-9 { Kernel.flat_offset(a, -at.1, OffsetOptions { join: .Round })? } else { a }
+    let area = Kernel.flat_area(shape)?
+    if !(area > 0.0) { fail Error { op: "inset_loft", message: "the shape has no area after an inset of ${at.1} mm" } }
+    Level { u, z: at.0, shape, area }
+}
+
+/// The volume between two levels if the outlines have the same form, as for a part of a cone. This is the smallest volume.
+priv fn least_volume(a: Level, b: Level) -> f64 { cone_volume(std.f64.abs(b.z - a.z), a.area, b.area) }
+
+/// The volume between two levels if the area changes in a straight line. This is the largest volume.
+priv fn band_volume(a: Level, b: Level) -> f64 { 0.5 * (a.area + b.area) * std.f64.abs(b.z - a.z) }
+
+/// The solid between two levels. If OCCT can not make it, this divides it in two parts, up to three times.
+priv fn bands_between(a: Shape, low: Level, high: Level, profile: (f64) -> (f64, f64), limit: f64) -> Vec<Solid> needs { Kernel } fails { Error } {
+    let out: Vec<Solid> = []
+    let work: Vec<(Level, Level, u32)> = [(low, high, 0)]
+    while (try work.pop()) is .Ok((x, y, depth)) {
+        let why = "OCCT gave a wrong volume"
+        match try Kernel.loft_faces([x.shape, y.shape], [x.z, y.z], LoftFaces { ruled: true, limit }) {
+            .Ok(s) => {
+                let volume = s.volume()?
+                if volume >= 0.98 * least_volume(x, y) - 1e-6 && volume <= 1.02 * band_volume(x, y) + 1e-6 {
+                    out.push(s)
+                    continue
+                }
+            }
+            .Err(e) => { why = e.message }
+        }
+        if depth >= 3 { fail Error { op: "inset_loft", message: "can not make the part between z = ${x.z} and z = ${y.z}: $why" } }
+        let u = 0.5 * (x.u + y.u)
+        let middle = level_at(a, u, profile(u))?
+        work.push((middle, y, depth + 1))
+        work.push((x, middle, depth + 1))
+    }
+    out
+}
+
+priv fn joined_bands(bands: Vec<Solid>) -> Solid needs { Kernel } fails { Error } {
+    if bands.len() == 1 { return bands[0] }
+    if Kernel.join_touching(bands)? is .Some(s) { return s }
+    Kernel.fuse_all(bands)?
+}
+
+test "a cone from the insets of a disc" {
+    provide { Kernel.Exact } {
+        let cone = circle(r: 5.0)?.inset_loft({ u => (3.0 * u, 2.0 * u) }, levels: 4)?
+        assert cone.is_exact()? && near(cone.volume()?, std.f64.PI * 3.0 * (25.0 + 15.0 + 9.0) / 3.0)
+        // the heights can also go down
+        let down = circle(r: 5.0)?.inset_loft({ u => (-3.0 * u, 2.0 * u) }, levels: 2)?
+        assert near(down.bounds()?.z0, -3.0) && near(down.volume()?, cone.volume()?)
+    }
+}
+
+/// A quarter of a circle with the radius 4.
+priv fn quarter_round(u: f64) -> (f64, f64) {
+    let a = u * std.f64.PI / 2.0
+    (4.0 * std.f64.sin(a), 4.0 - 4.0 * std.f64.cos(a))
+}
+
+test "a round edge that is larger than the corners" {
+    provide { Kernel.Exact } {
+        let plate = square(20.0, 14.0, center: true)?.offset(2.0, join: .Round)?
+        let s = plate.inset_loft(quarter_round, levels: 9)?
+        assert s.is_exact()? && s.mesh()?.is_closed() && near(s.bounds()?.z1, 4.0)
+        assert near(s.slice(4.0 - 1e-9)?.area()?, 16.0 * 10.0)
+        // the same solid from one part for each two levels
+        let levels = [level_at(plate, i.to_f64() / 2.0, quarter_round(i.to_f64() / 2.0))? for i in 0..3]
+        let low = bands_between(plate, levels[0], levels[1], quarter_round, 60.0)?
+        let high = bands_between(plate, levels[1], levels[2], quarter_round, 60.0)?
+        assert low.len() == 1 && high.len() == 1
+        let both = joined_bands([low[0], high[0]])?
+        assert near(both.volume()?, low[0].volume()? + high[0].volume()?) && both.decompose()?.len() == 1
+    }
+}
+
+test "a wrong number of levels, and an inset that is too large, are errors" {
+    provide { Kernel.Exact } {
+        let a = square(4.0, 4.0)?
+        assert refused_because(try a.inset_loft({ u => (u, 0.0) }, levels: 1)) == "inset_loft: use two or more levels"
+        assert refused_because(try a.inset_loft({ u => (u, 3.0 * u) })).contains("no area after an inset")
+    }
+    provide { Kernel.Mesh } {
+        assert refused_because(try square(4.0, 4.0)?.inset_loft({ u => (u, u) }, levels: 2)).contains("this function needs the exact kernel")
+    }
+}

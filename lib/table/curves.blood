@@ -1,0 +1,42 @@
+/// Flat shapes from curves.
+namespace bloodcad
+
+/// The curves of each group make their own wires.
+priv fn shape_curves(mut t: Table, groups: Vec<Vec<Curve>>, gap: f64, largest: bool) -> Shape needs { Engine, Occt, Manifold } fails { Error } {
+    needs_exact("curves_shape")?
+    let r = records(groups)?
+    if r.kinds.is_empty() { return add_faces(mut t, .None) }
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    let one: i32 = if largest { 1 } else { 0 }
+    let made = done(c, "curves_shape", Occt.curves(c, r.kinds, r.places, r.values, gap, one, mut id))?
+    add_faces(mut t, if made { .Some(id) } else { .None })
+}
+
+/// The shape of outlines that have many points for a curve.
+priv fn shape_smooth(mut t: Table, loops: Vec<Vec<(f64, f64)>>) -> Shape needs { Engine, Occt, Manifold } fails { Error } {
+    if !Engine.is_exact() { return shape_polygons(mut t, loops, .EvenOdd)? }
+    shape_curves(mut t, [fit_polyline(l, closed: true) for l in loops if l.len() >= 3], 1e-3, false)?
+}
+
+priv fn curve_fits(t: Table, points: Vec<(f64, f64)>, tolerance: f64, step: f64) -> bool needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let xy: Vec<f64> = []
+    for p in points { push_all(mut xy, [p.0, p.1]) }
+    done(c, "fit_splines", Occt.spline_fits(c, xy, tolerance, step))?
+}
+
+test "a spline is near the points of a wave, but not near the points of a corner" {
+    provide { Occt, Manifold, Engine.Occt } {
+        let m = open_table()
+        defer close_table(move m)
+        let ran = std.sync.Mutex.with(m) { mut t =>
+            let wave: Vec<(f64, f64)> = [(0.2 * i.to_f64(), std.f64.sin(0.2 * i.to_f64())) for i in 0..30]
+            assert curve_fits(t, wave, 0.005, 0.2)?
+            let corner: Vec<(f64, f64)> = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (3.0, 1.0), (3.0, 2.0), (3.0, 3.0)]
+            assert !curve_fits(t, corner, 0.005, 0.2)?
+            true
+        }
+        assert ran
+    }
+}

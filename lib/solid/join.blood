@@ -1,0 +1,41 @@
+/// Join solids that touch.
+namespace bloodcad
+
+/// One solid from solids that touch only on whole faces, for example the parts of a body that a plane divided. It removes
+/// the faces that touch, and uses no boolean. If a solid is a mesh, or if this fails, the result is the union.
+pub fn join_touching(solids: Vec<Solid>) -> Solid needs { Kernel } fails { Error } {
+    if Kernel.join_touching(solids)? is .Some(s) { return s }
+    Kernel.union(solids)?
+}
+
+/// The union of exact solids, one after the other, with a check of each step. Use it for the parts of a sweep or of a loft
+/// that touch on faces of the same surface, if `union` gives a mesh. Only for the exact kernel.
+pub fn fuse_all(solids: Vec<Solid>) -> Solid needs { Kernel } fails { Error } { Kernel.fuse_all(solids)? }
+
+priv fn check_join() needs { Kernel, Engine } fails { Error } {
+    let ball = sphere(r: 5.0, segments: 32)?
+    let (top, low) = ball.split_by_plane(z: 1.0, offset: 1.0)?
+    let whole = join_touching([top, low])?
+    assert whole.is_exact()? == Engine.is_exact() && near(whole.volume()?, ball.volume()?) && whole.mesh()?.is_closed()
+    // three blocks in a row, and two of them do not touch
+    let row = join_touching([cube(1.0, 2.0, 2.0)?, cube(1.0, 2.0, 2.0)?.translate(x: 1.0)?, cube(1.0, 2.0, 2.0)?.translate(x: 2.0)?])?
+    assert near(row.volume()?, 12.0) && row.decompose()?.len() == 1
+    // solids with no equal faces: the union
+    let apart = join_touching([cube(1.0, 1.0, 1.0)?, cube(1.0, 1.0, 1.0)?.translate(x: 0.5)?])?
+    assert near(apart.volume()?, 1.5)
+}
+
+test "the parts of a ball become the ball again" {
+    provide { Kernel.Exact } { check_join()? }
+    provide { Kernel.Mesh } { check_join()? }
+}
+
+test "fuse_all joins the parts of a turned solid, and needs exact solids" {
+    provide { Kernel.Exact } {
+        let quarter = square(2.0, 3.0)?.translate(x: 4.0)?.revolve(z: 90.0)?
+        let parts = [quarter.rotate(z: 90.0 * i.to_f64())? for i in 0..4]
+        let ring = fuse_all(parts)?
+        assert ring.is_exact()? && near(ring.volume()?, 60.0 * std.f64.PI) && ring.decompose()?.len() == 1
+    }
+    provide { Kernel.Mesh } { assert refused_because(try fuse_all([cube(1.0, 1.0, 1.0)?])) == "fuse_all: the solid is not exact" }
+}

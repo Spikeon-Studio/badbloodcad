@@ -1,0 +1,163 @@
+/// The points of the arcs and the splines of a DXF file.
+namespace bloodcad
+
+/// A counterclockwise arc between two angles in radians, with its two end points. `segments`: the lines of a full circle.
+priv fn dxf_arc(center: (f64, f64), r: f64, a0: f64, a1: f64, segments: u32) -> Vec<(f64, f64)> {
+    let part = a1 - a0
+    while part <= 0.0 { part += 2.0 * std.f64.PI }
+    arc_part(center, r, a0, part, segments)
+}
+
+/// The points from the angle `a0`. `part` is negative for a clockwise arc.
+priv fn arc_part(center: (f64, f64), r: f64, a0: f64, part: f64, segments: u32) -> Vec<(f64, f64)> {
+    let n = std.num.max(1.0, std.f64.ceil(std.f64.abs(part) / (2.0 * std.f64.PI) * segments.to_f64() - 1e-9)).to_u64()
+    let out: Vec<(f64, f64)> = []
+    for i in 0..n + 1 {
+        let a = a0 + part * i.to_f64() / n.to_f64()
+        out.push((center.0 + r * std.f64.cos(a), center.1 + r * std.f64.sin(a)))
+    }
+    out
+}
+
+/// The side of a polyline from p to q. `bulge` is the tangent of a quarter of the angle of the arc: 0 for a line, 1 for a
+/// half circle, and negative for a clockwise arc.
+priv fn bulge_arc(p: (f64, f64), q: (f64, f64), bulge: f64, segments: u32) -> Vec<(f64, f64)> {
+    let side = minus(q, p)
+    let d = size_of(side)
+    if std.f64.abs(bulge) < 1e-12 || d == 0.0 { return [p, q] }
+    let left = (-side.1 / d, side.0 / d)
+    let center = plus(times(plus(p, q), 0.5), times(left, d * (1.0 - bulge * bulge) / (4.0 * bulge)))
+    let v = minus(p, center)
+    let out = arc_part(center, size_of(v), std.f64.atan2(v.1, v.0), 4.0 * std.f64.atan(bulge), segments)
+    // the end points have no rounding error
+    let last = out.len() - 1
+    out[0] = p
+    out[last] = q
+    out
+}
+
+/// A NURBS curve in the plane. Each control point has (x, y, weight).
+pub struct DxfSpline {
+    priv degree: u64
+    priv knots: Vec<f64>
+    priv points: Vec<(f64, f64, f64)>
+}
+
+/// The point at the parameter t: the rule of de Boor on (x * weight, y * weight, weight).
+priv fn DxfSpline.at(s: DxfSpline, t: f64) -> (f64, f64) {
+    let p = s.degree
+    // the last knot that is not more than t
+    let k = p
+    for i in p..s.points.len() { if s.knots[i] <= t { k = i } }
+    let d: Vec<(f64, f64, f64)> = [(q.0 * q.2, q.1 * q.2, q.2) for q in s.points[k - p..k + 1]]
+    for r in 1..p + 1 {
+        for down in 0..p + 1 - r {
+            let j = p - down
+            let i = j + k - p
+            let span = s.knots[i + p + 1 - r] - s.knots[i]
+            let a: f64 = if span == 0.0 { 0.0 } else { (t - s.knots[i]) / span }
+            d[j] = plus3(times3(d[j - 1], 1.0 - a), times3(d[j], a))
+        }
+    }
+    (d[p].0 / d[p].2, d[p].1 / d[p].2)
+}
+
+/// The spline of an entity: control points (group codes 10 and 20), weights (41), knots (40), and the degree (71).
+pub fn DxfEntity.spline(e: DxfEntity) -> DxfSpline fails { Error } {
+    let (x, y, weights, knots) = (e.numbers("10")?, e.numbers("20")?, e.numbers("41")?, e.numbers("40")?)
+    let degree: u64 = if e.get("71") is .Some(v) { std.num.parse_u64(v) ?? 0 } else { 3 }
+    if x.is_empty() { fail dxf_error("SPLINE without control points (bloodcad does not read a spline with only fit points)") }
+    if degree == 0 || x.len() <= degree || knots.len() != x.len() + degree + 1 {
+        fail dxf_error("SPLINE has ${knots.len()} knots for ${x.len()} control points of degree $degree")
+    }
+    if y.len() != x.len() || !weights.is_empty() && weights.len() != x.len() || weights.any({ w => !(w > 0.0) }) {
+        fail dxf_error("SPLINE with incorrect control points or weights")
+    }
+    for i in 1..knots.len() { if knots[i] < knots[i - 1] { fail dxf_error("SPLINE with knots that go down") } }
+    let points = [(x[i], y[i], if weights.is_empty() { 1.0 } else { weights[i] }) for i in 0..x.len()]
+    DxfSpline { degree, knots, points }
+}
+
+/// Points on the spline, so that the lines between them are not more than `tolerance` (mm) from it.
+pub fn DxfSpline.points_within(s: DxfSpline, tolerance: f64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = [s.at(s.knots[s.degree])]
+    // each part between two knots is one polynomial
+    for i in s.degree..s.points.len() {
+        let (t0, t1) = (s.knots[i], s.knots[i + 1])
+        if t1 > t0 { s.split(mut out, t0, t1, tolerance, 0) }
+    }
+    out
+}
+
+/// Add the points from t0 to t1. The point at t0 is the last point of the list.
+priv fn DxfSpline.split(s: DxfSpline, mut out: Vec<(f64, f64)>, t0: f64, t1: f64, tolerance: f64, depth: u64) {
+    let (a, b, tm) = (out[out.len() - 1], s.at(t1), (t0 + t1) / 2.0)
+    let most: f64 = 0.0
+    for t in [(t0 + tm) / 2.0, tm, (tm + t1) / 2.0] { most = std.num.max(most, line_distance(a, b, s.at(t))) }
+    if depth >= 16 || most <= tolerance {
+        out.push(b)
+        return
+    }
+    s.split(mut out, t0, tm, tolerance, depth + 1)
+    s.split(mut out, tm, t1, tolerance, depth + 1)
+}
+
+/// The distance from q to the line through a and b, or to a if the two points are the same.
+priv fn line_distance(a: (f64, f64), b: (f64, f64), q: (f64, f64)) -> f64 {
+    let (side, v) = (minus(b, a), minus(q, a))
+    let n = size_of(side)
+    if n == 0.0 { size_of(v) } else { std.f64.abs(side.0 * v.1 - side.1 * v.0) / n }
+}
+
+test "the points of an arc" {
+    let v = dxf_arc((1.0, 0.0), 2.0, 0.0, std.f64.PI / 2.0, 8)
+    assert v.len() == 3 && v[0] == (3.0, 0.0) && size_of(minus(v[2], (1.0, 2.0))) < 1e-12
+    // from 270 degrees to 90 degrees, through 0
+    let w = dxf_arc((0.0, 0.0), 1.0, 1.5 * std.f64.PI, std.f64.PI / 2.0, 4)
+    assert w.len() == 3 && size_of(minus(w[1], (1.0, 0.0))) < 1e-12
+    assert arc_part((0.0, 0.0), 1.0, 0.0, -std.f64.PI / 2.0, 4).len() == 2
+}
+
+test "the arc of a bulge" {
+    let half = bulge_arc((0.0, 0.0), (2.0, 0.0), 1.0, 8)
+    // counterclockwise from the left to the right: the arc is below the line
+    assert half.len() == 5 && size_of(minus(half[2], (1.0, -1.0))) < 1e-12 && half[4] == (2.0, 0.0)
+    let other = bulge_arc((0.0, 0.0), (2.0, 0.0), -1.0, 8)
+    assert size_of(minus(other[2], (1.0, 1.0))) < 1e-12
+    assert bulge_arc((0.0, 0.0), (2.0, 0.0), 0.0, 8) == [(0.0, 0.0), (2.0, 0.0)]
+    // a quarter of a circle, and the other three quarters
+    let v = std.f64.sqrt(0.5)
+    let quarter = bulge_arc((1.0, 0.0), (0.0, 1.0), std.f64.sqrt(2.0) - 1.0, 8)
+    assert quarter.len() == 3 && size_of(minus(quarter[1], (v, v))) < 1e-12
+    let rest = bulge_arc((1.0, 0.0), (0.0, 1.0), -std.f64.sqrt(2.0) - 1.0, 8)
+    assert rest.len() == 7 && size_of(minus(rest[3], (-v, -v))) < 1e-12
+}
+
+test "a spline with weights is a true arc" {
+    // a quarter of a circle: degree 2, and the weight cos(45 degrees) in the middle
+    let e = dxf_entities(dxf_text(["SPLINE 71 2 40 0 40 0 40 0 40 1 40 1 40 1 41 1 41 0.7071067811865476 41 1 10 5 20 0 10 5 20 5 10 0 20 5"])[..])?
+    let s = e[0].spline()?
+    assert size_of(minus(s.at(0.5), (5.0 * std.f64.sqrt(0.5), 5.0 * std.f64.sqrt(0.5)))) < 1e-12
+    let v = s.points_within(0.001)
+    assert v.len() > 16 && v.all({ p => near(size_of(p), 5.0) }) && v[0] == (5.0, 0.0) && size_of(minus(v[v.len() - 1], (0.0, 5.0))) < 1e-12
+    assert s.points_within(0.1).len() < v.len()
+}
+
+test "a spline with two parts goes through its points" {
+    // degree 1: the points are the control points
+    let e = dxf_entities(dxf_text(["SPLINE 71 1 40 0 40 0 40 1 40 2 40 2 10 0 20 0 10 4 20 0 10 4 20 4"])[..])?
+    assert e[0].spline()?.points_within(0.01) == [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)]
+    assert line_distance((0.0, 0.0), (4.0, 0.0), (9.0, -3.0)) == 3.0 && line_distance((0.0, 0.0), (0.0, 0.0), (3.0, 4.0)) == 5.0
+    assert near(line_distance((1.0, 0.0), (4.0, 4.0), (5.0, -3.0)), 5.0)
+}
+
+/// The error for the spline of this entity.
+priv fn spline_error(text: str) -> str fails { Error } { refused_because(try dxf_entities(dxf_text([text.clone()])[..])?[0].spline()) }
+
+test "an incorrect spline is an error" {
+    
+    assert spline_error("SPLINE 11 5 21 5")?.contains("without control points")
+    assert spline_error("SPLINE 71 2 40 0 40 1 10 0 20 0 10 1 20 0 10 2 20 0")? == "dxf: SPLINE has 2 knots for 3 control points of degree 2"
+    assert spline_error("SPLINE 71 1 40 0 40 1 40 0 40 2 10 0 20 0 10 1 20 0")?.contains("go down")
+    assert spline_error("SPLINE 71 1 40 0 40 0 40 1 40 1 41 1 41 0 10 0 20 0 10 1 20 0")?.contains("weights")
+}

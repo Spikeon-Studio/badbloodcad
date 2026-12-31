@@ -1,0 +1,122 @@
+/// Move each point of a solid with a function.
+namespace bloodcad
+
+/// Move each point of the mesh. The result is a mesh. Use `refine_edges` first, so that a flat face can become curved.
+pub fn Solid.warp(a: Solid, place: ((f64, f64, f64)) -> (f64, f64, f64)) -> Solid needs { Kernel } fails { Error } {
+    let m = Kernel.mesh(a)?
+    for i in 0..m.points.len() / 3 {
+        let (x, y, z) = place((m.points[3 * i], m.points[3 * i + 1], m.points[3 * i + 2]))
+        m.points[3 * i] = x
+        m.points[3 * i + 1] = y
+        m.points[3 * i + 2] = z
+    }
+    Kernel.of_mesh(m)?
+}
+
+@derive(Copy)
+pub struct Threads {
+    pub d: f64 = 8.0
+    pub h: f64 = 8.0
+    pub pitch: f64 = 1.0
+    /// The depth of the thread, as a part of the pitch.
+    pub depth_ratio: f64 = 0.6
+    /// More than 1: a flat top and a flat bottom, as on a trapezoid.
+    pub trap_scale: f64 = 1.0
+    pub starts: u32 = 1
+    pub segments: u32 = 0
+    /// The number of layers for each turn of the thread.
+    pub pitch_segments: u32 = 8
+    pub lefty: bool = false
+}
+
+/// The factor of the radius at the angle (0 to 1, a full turn) and the height of a point.
+priv fn thread_scale(size: Threads, turn: f64, z: f64) -> f64 {
+    let c = (turn + z / size.pitch / size.starts.to_f64()) * size.starts.to_f64()
+    let wave = std.f64.abs(c - std.f64.floor(c) - 0.5) * 2.0
+    let flat = if size.trap_scale > 1.0 { std.num.clamp(0.5 + (wave - 0.5) * size.trap_scale, 0.0, 1.0) } else { wave }
+    1.0 - 2.0 * size.depth_ratio * size.pitch / size.d * flat
+}
+
+/// The triangles of a post: `layers` rings with `n` points each, from the bottom to the top.
+priv fn post_triangles(n: u64, layers: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for k in 0..layers - 1 {
+        for i in 0..n {
+            let (a, b) = (k * n + i, k * n + (i + 1) % n)
+            push_all(mut out, [a, b, a + n, b, b + n, a + n])
+        }
+    }
+    let top = (layers - 1) * n
+    for i in 1..n - 1 { push_all(mut out, [0, i + 1, i, top, top + i, top + i + 1]) }
+    out
+}
+
+/// A post with a thread. The result is a mesh.
+pub fn threads(size: Threads = Threads {}) -> Solid needs { Kernel } fails { Error } {
+    if !(size.pitch > 0.0 && size.h > 0.0 && size.d > 0.0) || size.starts < 1 || size.pitch_segments < 1 {
+        fail Error { op: "threads", message: "the sizes must be more than 0" }
+    }
+    if 2.0 * size.depth_ratio * size.pitch >= size.d { fail Error { op: "threads", message: "the thread is deeper than the post" } }
+    let n = segments_of(size.segments).to_u64()
+    let steps = std.f64.floor(size.h / size.pitch * size.pitch_segments.to_f64()).to_u64() + 1
+    let out = Mesh { points: [], triangles: post_triangles(n, steps + 1) }
+    let hand: f64 = if size.lefty { 1.0 } else { -1.0 }
+    for k in 0..steps + 1 {
+        let z = size.h * k.to_f64() / steps.to_f64()
+        for i in 0..n {
+            let turn = i.to_f64() / n.to_f64()
+            let (r, a) = (size.d / 2.0 * thread_scale(size, turn, z), 2.0 * std.f64.PI * turn)
+            push_all(mut out.points, [hand * r * std.f64.cos(a), r * std.f64.sin(a), z])
+        }
+    }
+    from_mesh(out)?
+}
+
+priv fn check_warp() needs { Kernel } fails { Error } {
+    let a = cube(2.0, 2.0, 2.0)?
+    // twice as long in x, and moved in z
+    let b = a.warp({ p => (2.0 * p.0, p.1, p.2 + 5.0) })?
+    assert !b.is_exact()? && is_box(b.bounds()?, [0.0, 0.0, 5.0, 4.0, 2.0, 7.0]) && near(b.volume()?, 16.0)
+    let high = 3.0f64
+    assert near(a.warp({ p => (p.0, p.1, p.2 * high) })?.volume()?, 24.0)
+}
+
+test "warp moves each point" {
+    provide { Kernel.Exact } { check_warp()? }
+    provide { Kernel.Mesh } { check_warp()? }
+}
+
+test "the factor of a thread is a wave" {
+    let t = Threads { d: 10.0, pitch: 2.0, depth_ratio: 0.5 }
+    // the crest is half a turn from the root, and one pitch higher the thread is the same
+    assert near(thread_scale(t, 0.0, 0.0), 0.8) && near(thread_scale(t, 0.5, 0.0), 1.0)
+    assert near(thread_scale(t, 0.3, 0.7), thread_scale(t, 0.3, 2.7)) && near(thread_scale(t, 0.0, 1.0), 1.0)
+    // two starts: the thread is the same after half a turn
+    let two = Threads { d: 10.0, pitch: 2.0, starts: 2 }
+    assert near(thread_scale(two, 0.1, 0.4), thread_scale(two, 0.6, 0.4))
+    // a trapezoid has a flat crest
+    let flat = Threads { d: 10.0, pitch: 2.0, trap_scale: 2.0 }
+    assert thread_scale(flat, 0.45, 0.0) == 1.0 && thread_scale(flat, 0.05, 0.0) == thread_scale(flat, 0.0, 0.0)
+}
+
+test "the triangles of a post close it" {
+    let m = Mesh { points: [], triangles: post_triangles(4, 3) }
+    for k in 0..3 { push_all(mut m.points, [0.0, 0.0, k.to_f64(), 2.0, 0.0, k.to_f64(), 2.0, 2.0, k.to_f64(), 0.0, 2.0, k.to_f64()]) }
+    assert m.triangle_count() == 20 && m.is_closed() && near(m.volume(), 8.0)
+}
+
+priv fn check_threads() needs { Kernel, Engine } fails { Error } {
+    let a = threads()?
+    let b = a.bounds()?
+    assert !a.is_exact()? && near(b.z0, 0.0) && near(b.z1, 8.0) && b.x1 <= 4.0 + 1e-9 && b.x1 > 3.9
+    // the volume is between the root and the crest
+    assert a.volume()? > 8.0 * disc_area(3.4) && a.volume()? < 8.0 * disc_area(4.0)
+    let left = threads(lefty: true)?
+    assert near(left.volume()?, a.volume()?) && !near(a.cut(left)?.volume()?, 0.0) && near(a.mirror(x: 1.0)?.cut(left)?.volume()?, 0.0)
+    assert (try threads(pitch: 0.0)) is .Err(_) && (try threads(starts: 0)) is .Err(_) && (try threads(pitch: 9.0)) is .Err(_)
+}
+
+test "a post with a thread, for the right hand and for the left hand" {
+    provide { Kernel.Exact } { check_threads()? }
+    provide { Kernel.Mesh } { check_threads()? }
+}

@@ -1,0 +1,58 @@
+/// The parts of `src/partgrimoire/shell.py`.
+namespace parity
+
+const PLAN: [(f64, f64); 6] = [(0.0, 0.0), (90.0, 0.0), (110.0, 30.0), (90.0, 60.0), (40.0, 70.0), (0.0, 50.0)]
+const BOSSES: [(f64, f64); 3] = [(9.0, 9.0), (80.0, 12.0), (45.0, 58.0)]
+
+priv fn plan() -> bloodcad.Shape needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let points: Vec<(f64, f64)> = []
+    for p in PLAN { points.push(p) }
+    bloodcad.polygon(points)?
+}
+
+pub fn pocket() -> bloodcad.Shape needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let p = plan()?.offset(-5.0, join: .Round)?.cut(bloodcad.square(20.0, 25.0)?.translate(x: 55.0, y: 45.0)?)?
+    p.offset(-4.0, join: .Round)?.offset(4.0, join: .Round)?
+}
+
+priv fn slab(shape: bloodcad.Shape, z0: f64, z1: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    shape.extrude(z1 - z0)?.translate(z: z0)?
+}
+
+pub fn shell() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let bosses = bloodcad.empty()?
+    for (x, y) in BOSSES { bosses = bosses.add(bloodcad.cylinder(h: 25.5, d: 10.0)?.translate(x: x, y: y, z: 3.0)?)? }
+    let cut = slab(pocket()?, -1.0, 28.0)?.cut(bosses)?
+    let recess = pocket()?.offset(2.0, join: .Round)?.offset(0.2, join: .Round)?
+    slab(plan()?, 0.0, 30.0)?.cut(cut)?.cut(slab(recess, -1.0, 3.0)?)?
+}
+
+pub fn shell_cover() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    slab(pocket()?.offset(2.0, join: .Round)?, 0.0, 3.0)?
+}
+
+/// A profile in the xz plane, as a solid along y.
+priv fn across(shape: bloodcad.Shape, width: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    shape.extrude(width)?.rotate(x: 90.0)?.translate(y: width / 2.0)?
+}
+
+/// The room for a hinge lug of a cover, 0.2 mm larger than the lug.
+pub fn lug_room() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let r = 1.7
+    let block = bloodcad.cube(r + 1.0, 15.4, r)?.translate(x: -r, y: -7.7, z: 1.5)?
+    let head = block.common(across(bloodcad.circle(r: r)?.translate(y: 1.5)?, 15.4)?)?
+    let d = 0.2 * std.f64.sqrt(2.0)
+    head.add(across(bloodcad.polygon([(1.0, -1.0 - d), (1.0, 1.51), (-1.5 - d, 1.51)])?, 15.4)?)?
+}
+
+priv fn shell_parts() needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+    check_solid("shell", shell()?)?
+    check_solid("shell_cover", shell_cover()?)?
+    check_solid("lug_room", lug_room()?)?
+    check_shape("pocket", pocket()?)?
+}
+
+test "the shell agrees with Python" {
+    provide { std.sys.SystemFs, bloodcad.Kernel.Exact } { shell_parts()? }
+    provide { std.sys.SystemFs, bloodcad.Kernel.Mesh } { shell_parts()? }
+}

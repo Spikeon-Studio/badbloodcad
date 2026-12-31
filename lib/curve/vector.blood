@@ -1,0 +1,32 @@
+/// Vectors in the plane and in space.
+namespace bloodcad
+
+priv fn minus(a: (f64, f64), b: (f64, f64)) -> (f64, f64) { (a.0 - b.0, a.1 - b.1) }
+priv fn plus(a: (f64, f64), b: (f64, f64)) -> (f64, f64) { (a.0 + b.0, a.1 + b.1) }
+priv fn times(a: (f64, f64), k: f64) -> (f64, f64) { (a.0 * k, a.1 * k) }
+priv fn dot(a: (f64, f64), b: (f64, f64)) -> f64 { a.0 * b.0 + a.1 * b.1 }
+/// More than 0 if b is on the left of a.
+priv fn left_of(a: (f64, f64), b: (f64, f64)) -> f64 { a.0 * b.1 - a.1 * b.0 }
+priv fn size_of(a: (f64, f64)) -> f64 { std.f64.sqrt(dot(a, a)) }
+
+priv fn minus3(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64, f64) { (a.0 - b.0, a.1 - b.1, a.2 - b.2) }
+priv fn plus3(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64, f64) { (a.0 + b.0, a.1 + b.1, a.2 + b.2) }
+priv fn times3(a: (f64, f64, f64), k: f64) -> (f64, f64, f64) { (a.0 * k, a.1 * k, a.2 * k) }
+priv fn dot3(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 { a.0 * b.0 + a.1 * b.1 + a.2 * b.2 }
+
+/// The angle between two directions, from 0 to pi (radians).
+priv fn angle_between(a: (f64, f64), b: (f64, f64)) -> f64 { std.f64.abs(std.f64.atan2(left_of(a, b), dot(a, b))) }
+
+test "the functions for vectors in the plane" {
+    let (a, b) = ((3.0f64, 4.0f64), (-4.0f64, 3.0f64))
+    assert minus(a, b) == (7.0, 1.0) && plus(a, b) == (-1.0, 7.0) && times(a, 2.0) == (6.0, 8.0)
+    assert dot(a, b) == 0.0 && left_of(a, b) == 25.0 && left_of(b, a) == -25.0 && size_of(a) == 5.0
+    assert near(angle_between(a, b), std.f64.PI / 2.0) && near(angle_between(b, a), std.f64.PI / 2.0)
+    assert angle_between(a, a) == 0.0 && near(angle_between(a, times(a, -1.0)), std.f64.PI)
+}
+
+test "the functions for vectors in space" {
+    let (a, b) = ((1.0f64, 2.0f64, 2.0f64), (2.0f64, 0.0f64, -1.0f64))
+    assert minus3(a, b) == (-1.0, 2.0, 3.0) && plus3(a, b) == (3.0, 2.0, 1.0) && times3(a, 3.0) == (3.0, 6.0, 6.0)
+    assert dot3(a, b) == 0.0
+}

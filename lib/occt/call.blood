@@ -1,0 +1,65 @@
+/// Call OCCT, and make a failure of a call a failure of Blood.
+namespace bloodcad
+
+/// True if the step gave a shape, and false if OCCT gave no shape. Each other result is a failure.
+priv fn done(c: Ctx, op: str, rc: i32) -> bool needs { Occt } fails { Error } {
+    if rc == 0 { return true }
+    if rc == 1 { return false }
+    let buf = std.Vec.zeroed_u8(Occt.error_len(c))
+    let n = buf.len()
+    Occt.take_error(c, mut buf.slice_mut(0, n))
+    let message = std.text.from_utf8(buf) ?? "OCCT gave an error message that is not text"
+    fail Error { op: op.clone(), message }
+}
+
+priv fn must(c: Ctx, op: str, rc: i32) needs { Occt } fails { Error } {
+    if !done(c, op, rc)? { fail Error { op: op.clone(), message: "OCCT gave no shape" } }
+}
+
+priv fn take_arrays(c: Ctx) -> (Vec<f64>, Vec<u64>) needs { Occt } {
+    let np: u64 = 0
+    let ni: u64 = 0
+    Occt.sizes(c, mut np, mut ni)
+    let points: Vec<f64> = Vec.filled(np, 0.0)
+    let index: Vec<u64> = Vec.filled(ni, 0)
+    Occt.take_arrays(c, mut points.slice_mut(0, np), mut index.slice_mut(0, ni))
+    (points, index)
+}
+
+priv fn take_bytes(c: Ctx) -> Vec<u8> needs { Occt } {
+    let buf = std.Vec.zeroed_u8(Occt.bytes_len(c))
+    let n = buf.len()
+    Occt.take_bytes(c, mut buf.slice_mut(0, n))
+    buf
+}
+
+/// The message of OCCT for a cone with the height -1.
+priv fn failed_cone() -> str needs { Occt } fails { Error } {
+    let .Some(c) = Occt.ctx_new() else { fail Error { op: "open", message: "OCCT did not start" } }
+    defer Occt.ctx_free(c)
+    let id: u32 = 0
+    try { must(c, "cylinder", Occt.cone(c, -1.0, 2.0, 1.0, mut id))?; "" } catch {
+        Error { op, message } => "$op: $message",
+    }
+}
+
+test "a failure of OCCT has the message of OCCT" {
+    assert provide { Occt } { failed_cone()? } == "cylinder: Standard_DomainError: cone with negative or null height"
+}
+
+test "take_arrays and take_bytes give the result of the last call" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let id: u32 = 0
+        must(c, "cube", Occt.block(c, 1.0, 2.0, 3.0, mut id))?
+        let m = occ_mesh(c, id)?
+        assert m.triangle_count() == 12 && near(m.volume(), 6.0)
+        must(c, "step", Occt.step(c, id))?
+        let text = std.text.from_utf8(take_bytes(c))?
+        assert text.starts_with("ISO-10303-21;") && text.trim().ends_with("END-ISO-10303-21;")
+        // the call gave its result to the caller, so nothing is left
+        let (points, index) = take_arrays(c)
+        assert points.is_empty() && index.is_empty() && take_bytes(c).is_empty()
+    }
+}

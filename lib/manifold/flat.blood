@@ -1,0 +1,60 @@
+/// The flat shapes of Manifold.
+namespace bloodcad
+
+const EVEN_ODD: i32 = 0
+const POSITIVE: i32 = 2
+
+priv fn loops_from(loops: Vec<Vec<(f64, f64)>>) -> Loops needs { Manifold } {
+    let raws: Vec<u64> = []
+    for l in loops {
+        let values: Vec<f64> = Vec.with_capacity(2 * l.len())
+        for p in l {
+            values.push(p.0)
+            values.push(p.1)
+        }
+        raws.push(Manifold.loop_new(Manifold.loop_alloc(), values, l.len()).raw)
+    }
+    let out = Manifold.loops_new(Manifold.loops_alloc(), raws)
+    for raw in raws { Manifold.loop_free(Loop { raw }) }
+    out
+}
+
+priv fn flat_from(loops: Vec<Vec<(f64, f64)>>, fill: i32) -> FlatMan needs { Manifold } {
+    let p = loops_from(loops)
+    let out = Manifold.flat_new(Manifold.flat_alloc(), p, fill)
+    Manifold.loops_free(p)
+    out
+}
+
+priv fn loops_of(s: FlatMan) -> Vec<Vec<(f64, f64)>> needs { Manifold } {
+    let p = Manifold.flat_loops(Manifold.loops_alloc(), s)
+    let out: Vec<Vec<(f64, f64)>> = []
+    for i in 0..Manifold.loops_len(p) {
+        let l: Vec<(f64, f64)> = []
+        for k in 0..Manifold.loop_len(p, i) {
+            let q = Manifold.loop_point(p, i, k)
+            l.push((q.x, q.y))
+        }
+        out.push(l)
+    }
+    Manifold.loops_free(p)
+    out
+}
+
+priv fn flat_bounds_of(s: FlatMan) -> Bounds needs { Manifold } {
+    let r = Manifold.area(Manifold.area_alloc(), s)
+    let lo = Manifold.area_min(r)
+    let hi = Manifold.area_max(r)
+    Manifold.area_free(r)
+    Bounds { x0: lo.x, y0: lo.y, z0: 0.0, x1: hi.x, y1: hi.y, z1: 0.0 }
+}
+
+test "loops go to Manifold and come back" {
+    provide { Manifold } {
+        let s = flat_from([[(0.0, 0.0), (9.0, 0.0), (9.0, 9.0), (0.0, 9.0)], [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]], EVEN_ODD)
+        defer Manifold.flat_free(s)
+        assert Manifold.flat_area(s) == 80.0
+        assert loops_of(s).len() == 2
+        assert flat_bounds_of(s).x1 == 9.0
+    }
+}

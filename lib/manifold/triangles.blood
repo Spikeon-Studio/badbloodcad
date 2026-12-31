@@ -1,0 +1,29 @@
+/// Triangles that fill polygons.
+namespace bloodcad
+
+/// The point numbers of the triangles, counterclockwise from +z. The first loop has the numbers 0, 1, ..., and the next
+/// loop goes on with the next number.
+priv fn triangulate(loops: Vec<Vec<(f64, f64)>>) -> Vec<u64> needs { Manifold } {
+    let p = loops_from(loops)
+    let t = Manifold.triangulate(Manifold.triangles_alloc(), p, -1.0)
+    let n = Manifold.triangles_len(t)
+    let data: Vec<i32> = Vec.filled(3 * n, 0)
+    if n > 0 { let _ = Manifold.triangles_data(mut data.slice_mut(0, 3 * n), t) }
+    Manifold.triangles_free(t)
+    Manifold.loops_free(p)
+    [i.to_u64() for i in data]
+}
+
+test "the triangles of a square with a hole have its area" {
+    let outline: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+    let hole: Vec<(f64, f64)> = [(1.0, 1.0), (1.0, 2.0), (2.0, 2.0), (2.0, 1.0)]
+    provide { Manifold } {
+        assert triangulate([outline.clone()]).len() == 6 && triangulate([]).is_empty()
+        let all = outline.clone()
+        push_all(mut all, hole)
+        let t = triangulate([outline.clone(), hole.clone()])
+        let sum: f64 = 0.0
+        for i in 0..t.len() / 3 { sum += signed_area([all[t[3 * i]], all[t[3 * i + 1]], all[t[3 * i + 2]]]) }
+        assert t.len() == 24 && near(sum, 15.0)
+    }
+}

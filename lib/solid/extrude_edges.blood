@@ -1,0 +1,69 @@
+/// Extrude a shape with round or sloped edges at the ends. This is `extrude_edges` of `badcad.contrib`.
+namespace bloodcad
+
+@derive(Copy, Eq)
+pub enum EdgeStyle {
+    Round
+    /// A slope of 45 degrees.
+    Chamfer
+}
+
+@derive(Copy)
+pub struct EndEdges {
+    pub style: EdgeStyle = .Round
+    /// False: this end keeps its sharp edges, for example for the face on the print bed.
+    pub top: bool = true
+    pub bottom: bool = true
+    pub segments: u32 = 0
+}
+
+/// Extrude the shape to the height `h`, with edges of the given radius. The side faces follow the shape, and its convex
+/// corners also get the radius. With round edges, the result of an exact shape is exact.
+pub fn Shape.extrude_edges(a: Shape, h: f64, radius: f64, options: EndEdges = EndEdges {}) -> Solid needs { Kernel } fails { Error } {
+    let c = radius
+    if !(c > 0.0) || 2.0 * c >= h && options.top && options.bottom {
+        fail Error { op: "extrude_edges", message: "the radius must be more than 0 and less than half of the height" }
+    }
+    let z0: f64 = if options.bottom { c } else { -c }
+    let z1: f64 = if options.top { h - c } else { h + c }
+    let core = a.offset(-c, join: .Round)?.extrude(z1 - z0)?.translate(z: z0)?
+    let tool = if options.style == .Round { sphere(r: c, segments: options.segments)? } else { double_cone(c, options.segments)? }
+    core.minkowski_sum(tool)?.trim_by_plane(z: 1.0)?.trim_by_plane(z: -1.0, offset: -h)?
+}
+
+/// Two cones with a common base in the plane z = 0. The radius and each height are c.
+priv fn double_cone(c: f64, segments: u32) -> Solid needs { Kernel } fails { Error } {
+    let n = segments_of(segments)
+    let points: Vec<(f64, f64, f64)> = [(0.0, 0.0, c), (0.0, 0.0, -c)]
+    for i in 0..n {
+        let turn = 2.0 * std.f64.PI * i.to_f64() / n.to_f64()
+        points.push((c * std.f64.cos(turn), c * std.f64.sin(turn), 0.0))
+    }
+    hull_points(points)?
+}
+
+priv fn check_extrude_edges() needs { Kernel, Engine } fails { Error } {
+    let a = square(20.0, 10.0)?
+    let whole = a.extrude(6.0)?
+    // a radius on all 12 edges removes (1 - pi / 4) r2 for each mm of edge, and more at the 8 corners
+    let round = a.extrude_edges(6.0, 1.0)?
+    let want = 18.0 * 8.0 * 4.0 + 2.0 * (18.0 * 8.0 + 18.0 * 4.0 + 8.0 * 4.0) + 30.0 * std.f64.PI + 4.0 / 3.0 * std.f64.PI
+    assert std.f64.abs(round.volume()? - want) < if Engine.is_exact() { 1e-6 } else { 0.4 }
+    assert is_box(round.bounds()?, [0.0, 0.0, 0.0, 20.0, 10.0, 6.0]) && round.is_exact()? == Engine.is_exact()
+    assert near(round.cut(whole)?.volume()?, 0.0)
+    // only the top: the bottom face is as large as the shape less its corners
+    let top = a.extrude_edges(6.0, 1.0, bottom: false)?
+    assert top.volume()? > round.volume()? && near(top.slice(0.001)?.area()?, top.slice(3.0)?.area()?)
+    let sloped = a.extrude_edges(6.0, 1.0, style: .Chamfer)?
+    assert sloped.volume()? < round.volume()? && is_box(sloped.bounds()?, [0.0, 0.0, 0.0, 20.0, 10.0, 6.0])
+    // a shape with a hole, and with two parts
+    let two = a.cut(circle(d: 4.0)?.translate(x: 10.0, y: 5.0)?)?.add(square(5.0, 5.0)?.translate(x: 30.0)?)?
+    let s = two.extrude_edges(6.0, 1.0)?
+    assert s.decompose()?.len() == 2 && s.volume()? < two.area()? * 6.0 && s.volume()? > two.area()? * 5.0
+    assert (try a.extrude_edges(6.0, 3.0)) is .Err(_) && a.extrude_edges(6.0, 3.0, top: false)?.volume()? > 0.0
+}
+
+test "round edges and sloped edges at the ends" {
+    provide { Kernel.Exact } { check_extrude_edges()? }
+    provide { Kernel.Mesh } { check_extrude_edges()? }
+}

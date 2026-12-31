@@ -1,0 +1,136 @@
+/// A picture of a solid.
+namespace bloodcad
+
+/// The direction to the light.
+const TO_LIGHT: (f64, f64, f64) = (0.4, -0.6, 0.8)
+
+@derive(Copy)
+pub struct Render {
+    /// The angles of the camera in degrees. `elev`: 0 is from the side, and 90 is from the top. `azim`: -90 is from the front.
+    pub elev: f64 = 25.0
+    pub azim: f64 = -60.0
+    /// The width and the height of the picture in pixels.
+    pub size: u32 = 800
+    /// `#RRGGBB`.
+    pub color: view str = "#6aa0c8"
+    pub light: (f64, f64, f64) = TO_LIGHT
+}
+
+/// The bytes of a PNG file with a picture of the solid on a white background.
+pub fn Solid.png(a: Solid, options: Render = Render {}) -> Vec<u8> needs { Kernel } fails { Error } {
+    let size = options.size.to_u64()
+    png_file(render(a, options)?, size, size)?
+}
+
+/// The number of small pixels in each direction of a pixel. The mean of the small pixels makes smooth edges.
+const FINER: u64 = 2
+/// The empty part at each side of the picture.
+const MARGIN: f64 = 0.04
+
+/// The red, green, and blue values of each pixel.
+priv fn render(a: Solid, options: Render) -> Vec<u8> needs { Kernel } fails { Error } {
+    if a.is_empty()? { fail Error { op: "png", message: "the solid is empty" } }
+    if options.size == 0 || options.size > 8000 { fail Error { op: "png", message: "the size must be from 1 to 8000" } }
+    let color = color_values(options.color)?
+    let m = a.mesh()?
+    let camera = camera_at(a.bounds()?, options.elev, options.azim)
+    let points = [seen(camera, m.corner(i)) for i in 0..m.triangles.len()]
+    let fine = options.size.to_u64() * FINER
+    let shows = nearest_triangles(on_picture(points, fine.to_f64()), fine, fine)
+    let light = with_length_1(options.light)
+    let shades = [0.3 + 0.7 * std.num.max(dot3(n, light), 0.0) for n in m.normals()]
+    small_picture(shows, shades, color, fine)
+}
+
+/// Move the points to the middle of a square picture, with the largest size that fits. In a picture, y goes down.
+priv fn on_picture(points: Vec<(f64, f64, f64)>, size: f64) -> Vec<(f64, f64, f64)> {
+    let (x0, y0, x1, y1) = (std.f64.INFINITY, std.f64.INFINITY, -std.f64.INFINITY, -std.f64.INFINITY)
+    for p in points {
+        x0 = std.num.min(x0, p.0)
+        x1 = std.num.max(x1, p.0)
+        y0 = std.num.min(y0, p.1)
+        y1 = std.num.max(y1, p.1)
+    }
+    let scale = size * (1.0 - 2.0 * MARGIN) / std.num.max(x1 - x0, y1 - y0)
+    [(size / 2.0 + (p.0 - (x0 + x1) / 2.0) * scale, size / 2.0 - (p.1 - (y0 + y1) / 2.0) * scale, p.2) for p in points]
+}
+
+/// One pixel for each square of small pixels. `shades`: the light on each triangle, from 0 to 1.
+priv fn small_picture(shows: Vec<u32>, shades: Vec<f64>, color: (f64, f64, f64), fine: u64) -> Vec<u8> {
+    let size = fine / FINER
+    let out: Vec<u8> = Vec.with_capacity(3 * size * size)
+    let n = (FINER * FINER).to_f64()
+    for row in 0..size {
+        for column in 0..size {
+            let (light, white) = (0.0f64, 0.0f64)
+            for i in 0..FINER {
+                for k in 0..FINER {
+                    let t = shows[(row * FINER + i) * fine + column * FINER + k]
+                    if t == NO_TRIANGLE { white += 1.0 } else { light += shades[t.to_u64()] }
+                }
+            }
+            for part in [color.0, color.1, color.2] { out.push(std.f64.round(255.0 * (white + light * part) / n).to_u8()) }
+        }
+    }
+    out
+}
+
+/// The red, green, and blue values of the pixel in the column x and the row y of a picture with 100 x 100 pixels.
+priv fn pixel_at(v: Vec<u8>, x: u64, y: u64) -> (u8, u8, u8) {
+    let at = 3 * (100 * y + x)
+    (v[at], v[at + 1], v[at + 2])
+}
+
+const WHITE: (u8, u8, u8) = (255, 255, 255)
+
+priv fn check_render() needs { Kernel } fails { Error } {
+    let block = cube(20.0, 10.0, 5.0)?
+    // from the top, the block has 92 x 46 of the 100 x 100 pixels
+    let top = render(block, elev: 90.0, azim: -90.0, size: 100, color: "#ff8000", light: (0.0, 0.0, 9.0))?
+    let orange: (u8, u8, u8) = (255, 128, 0)
+    assert top.len() == 30000
+    for (x, y) in [(4u64, 27u64), (95, 27), (4, 72), (95, 72), (50, 50)] { assert pixel_at(top, x, y) == orange }
+    for (x, y) in [(3u64, 50u64), (96, 50), (50, 26), (50, 73), (0, 0), (99, 99)] { assert pixel_at(top, x, y) == WHITE }
+    // from the front, with the light from the top: the front has 0.3 of the light
+    let front = render(block, elev: 0.0, azim: -90.0, size: 100, color: "#ff8000", light: (0.0, 0.0, 1.0))?
+    assert pixel_at(front, 50, 50) == (77, 38, 0) && pixel_at(front, 50, 35) == WHITE
+    // the usual picture shows three sides with three shades
+    let usual = render(block, size: 100)?
+    let seen_colors: Vec<(u8, u8, u8)> = []
+    for i in 0..usual.len() / 3 {
+        let p = pixel_at(usual, i % 100, i / 100)
+        if !seen_colors.contains(p) && count_of(usual, p) > 100 { seen_colors.push(p) }
+    }
+    assert seen_colors.len() == 4 && block.png(size: 50)?[16..24] == [0, 0, 0, 50, 0, 0, 0, 50]
+}
+
+/// The number of pixels with this color in a picture with 100 x 100 pixels.
+priv fn count_of(v: Vec<u8>, p: (u8, u8, u8)) -> u64 {
+    let n: u64 = 0
+    for i in 0..v.len() / 3 { if pixel_at(v, i % 100, i / 100) == p { n += 1 } }
+    n
+}
+
+test "an incorrect picture is an error" {
+    provide { Kernel.Mesh } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert refused_because(try a.png(size: 0)) == "png: the size must be from 1 to 8000"
+        assert refused_because(try a.png(color: "red")) == "color: 'red' is not #RRGGBB"
+        assert refused_because(try a.common(a.translate(x: 5.0)?)?.png()) == "png: the solid is empty"
+    }
+}
+
+test "the picture has the largest size that fits, and small pixels become one pixel" {
+    let v = on_picture([(0.0, 0.0, 1.0), (10.0, 0.0, 2.0), (0.0, 5.0, 3.0)], 100.0)
+    assert v == [(4.0, 73.0, 1.0), (96.0, 73.0, 2.0), (4.0, 27.0, 3.0)]
+    // the same for a picture that is high, away from the point (0, 0)
+    let high = on_picture([(10.0, 20.0, 1.0), (15.0, 20.0, 2.0), (10.0, 30.0, 3.0)], 100.0)
+    for (p, x, y) in [(high[0], 27.0f64, 96.0f64), (high[1], 73.0, 96.0), (high[2], 27.0, 4.0)] { assert near(p.0, x) && near(p.1, y) }
+    // three small pixels show the background
+    assert small_picture([NO_TRIANGLE, NO_TRIANGLE, 0, NO_TRIANGLE], [0.5], (1.0, 0.0, 0.0), 2) == [223, 191, 191]
+}
+
+test "a picture of a block" {
+    provide { Kernel.Exact } { check_render()? }
+    provide { Kernel.Mesh } { check_render()? }
+}

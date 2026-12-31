@@ -1,0 +1,90 @@
+/// Remove the triangles that close no volume.
+namespace bloodcad
+
+/// A triangle with its point numbers in increasing order. `even` tells which way it turns.
+@derive(Copy)
+priv struct Corners {
+    priv low: u64
+    priv high: u64
+    priv at: u64
+    priv even: bool
+}
+
+priv fn corners(t: Vec<u64>, at: u64) -> Corners {
+    let a = t[3 * at]
+    let b = t[3 * at + 1]
+    let c = t[3 * at + 2]
+    let least = std.num.min(a, std.num.min(b, c))
+    let most = std.num.max(a, std.num.max(b, c))
+    let even = a < b && b < c || b < c && c < a || c < a && a < b
+    Corners { low: least << 32 | a ^ b ^ c ^ least ^ most, high: most, at, even }
+}
+
+/// Two triangles on the same three points with opposite turns have no volume: remove both. Of two triangles with the
+/// same turn, keep one.
+priv fn without_flaps(t: Vec<u64>) -> Vec<u64> {
+    let n = t.len() / 3
+    let rows: Vec<Corners> = Vec.with_capacity(n)
+    for i in 0..n { rows.push(corners(t, i)) }
+    rows.sort_by { a, b =>
+        let first = a.low.cmp(b.low)
+        let second = if first == .Equal { a.high.cmp(b.high) } else { first }
+        if second == .Equal { a.at.cmp(b.at) } else { second }
+    }
+    let keep: Vec<bool> = Vec.filled(n, true)
+    let whole = true
+    let i: u64 = 0
+    while i < n {
+        let end: u64 = i + 1
+        while end < n && rows[end].low == rows[i].low && rows[end].high == rows[i].high { end += 1 }
+        if end > i + 1 {
+            whole = false
+            let evens: u64 = 0
+            for k in i..end {
+                if rows[k].even { evens += 1 }
+            }
+            let odds = end - i - evens
+            // the turn that has more triangles keeps one of them
+            let kept = evens == odds
+            for k in i..end {
+                let more = rows[k].even == (evens > odds)
+                if kept || !more { keep[rows[k].at] = false } else { kept = true }
+            }
+        }
+        i = end
+    }
+    if whole { return t.clone() }
+    let out: Vec<u64> = Vec.with_capacity(t.len())
+    for at in 0..n {
+        if keep[at] {
+            for k in 0..3 { out.push(t[3 * at + k]) }
+        }
+    }
+    out
+}
+
+test "two triangles with opposite turns go away" {
+    assert without_flaps([0, 1, 2, 5, 6, 7, 1, 0, 2]) == [5, 6, 7]
+}
+
+test "of two equal triangles, one stays" {
+    assert without_flaps([0, 1, 2, 1, 2, 0]) == [0, 1, 2]
+}
+
+test "two triangles with one turn and one with the other turn give one triangle" {
+    assert without_flaps([0, 2, 1, 0, 1, 2, 2, 0, 1]) == [0, 1, 2]
+}
+
+test "the order of the triangles stays the same" {
+    let t: Vec<u64> = [7, 8, 9, 0, 1, 2, 3, 2, 1]
+    assert without_flaps(t) == t
+}
+
+test "triangles that have only two equal points are not a flap" {
+    assert without_flaps([0, 1, 2, 0, 1, 3, 1, 0, 2]) == [0, 1, 3]
+}
+
+test "the flap can be after a good triangle, and the other turn can have more triangles" {
+    assert without_flaps([0, 1, 2, 5, 6, 7, 6, 5, 7]) == [0, 1, 2]
+    assert without_flaps([0, 1, 2, 5, 6, 7, 6, 5, 7, 5, 7, 6]) == [0, 1, 2, 6, 5, 7]
+}

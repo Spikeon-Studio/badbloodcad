@@ -1,0 +1,73 @@
+# The native libraries of bloodcad: OCCT, Manifold, and the shim.
+# Ubuntu 24.04 is the oldest system that bloodcad supports, so the libraries come from there.
+FROM ubuntu:24.04 AS tools
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    ca-certificates git cmake ninja-build g++ python3 >/dev/null && rm -rf /var/lib/apt/lists/*
+
+FROM tools AS manifold
+ARG MANIFOLD=v3.5.5
+RUN set -eu; git clone -q --depth 1 -b $MANIFOLD https://github.com/elalish/manifold /src; cd /src; \
+    cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+      -DMANIFOLD_PAR=OFF -DMANIFOLD_TEST=OFF -DMANIFOLD_PYBIND=OFF -DMANIFOLD_JSBIND=OFF -DMANIFOLD_CBIND=ON \
+      -DMANIFOLD_CROSS_SECTION=ON -DCMAKE_INSTALL_PREFIX=/opt/manifold >/tmp/c.log 2>&1 || { tail -30 /tmp/c.log; exit 1; }; \
+    cmake --build b >/tmp/b.log 2>&1 || { tail -30 /tmp/b.log; exit 1; }; cmake --install b >/dev/null; \
+    mkdir -p /out/lib /out/include; { echo "create /out/lib/libbloodcad_manifold.a"; \
+      find /opt/manifold -name '*.a' | sort | sed 's/^/addlib /'; echo save; echo end; } | ar -M; \
+    ranlib /out/lib/libbloodcad_manifold.a; cp -r /opt/manifold/include/manifold /out/include/; cp LICENSE /out/LICENSE.manifold
+
+# BUILD_RELEASE_DISABLE_EXCEPTIONS=OFF keeps the range checks of OCCT, which a release build removes. With them, a wrong
+# index is an error with a message, and not a read of the wrong memory. The library is 17 % larger.
+FROM tools AS occt
+ARG OCCT=V8_0_1
+ARG COMMIT=b8f597c677811d1f9f4d8a97f5ae2825c0353a42
+RUN set -eu; git clone -q --depth 1 -b $OCCT https://github.com/Open-Cascade-SAS/OCCT /src 2>/dev/null; cd /src; \
+    test "$(git rev-parse HEAD)" = $COMMIT; \
+    cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_RELEASE_DISABLE_EXCEPTIONS=OFF \
+      -DBUILD_LIBRARY_TYPE=Static -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+      -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF -DBUILD_MODULE_Draw=OFF \
+      -DBUILD_MODULE_FoundationClasses=OFF -DBUILD_MODULE_ModelingAlgorithms=OFF -DBUILD_MODULE_ModelingData=OFF \
+      -DBUILD_MODULE_Visualization=OFF -DBUILD_MODULE_DETools=OFF \
+      "-DBUILD_ADDITIONAL_TOOLKITS=TKDESTEP TKBO TKBool TKMesh TKPrim TKOffset TKXCAF" -DBUILD_DOC_Overview=OFF \
+      -DBUILD_GTEST=OFF -DUSE_FREETYPE=OFF -DUSE_TK=OFF -DUSE_TCL=OFF -DUSE_OPENGL=OFF -DUSE_GLES2=OFF -DUSE_XLIB=OFF \
+      -DUSE_TBB=OFF -DUSE_FREEIMAGE=OFF -DUSE_RAPIDJSON=OFF -DUSE_VTK=OFF >/tmp/c.log 2>&1 || { tail -40 /tmp/c.log; exit 1; }; \
+    ! grep -q DNo_Exception b/build.ninja
+RUN set -eu; cd /src; nice ninja -C b -j20 >/tmp/b.log 2>&1 || { tail -40 /tmp/b.log; exit 1; }; \
+    mkdir -p /out/lib; { echo "create /out/lib/libbloodcad_occt.a"; \
+      ls b/lin64/gcc/lib/*.a | sed 's/^/addlib /'; echo save; echo end; } | ar -M; \
+    strip --strip-debug /out/lib/libbloodcad_occt.a; ranlib /out/lib/libbloodcad_occt.a; \
+    cp LICENSE_LGPL_21.txt OCCT_LGPL_EXCEPTION.txt /out/
+
+# The headers in the build folder only include the source files by their absolute path, so copy the source files.
+RUN set -eu; I=/out/include/opencascade; mkdir -p $I; \
+    find /src/src \( -name '*.hxx' -o -name '*.lxx' -o -name '*.gxx' -o -name '*.pxx' -o -name '*.h' \) -exec cp -t $I {} +; \
+    cp /src/b/include/opencascade/Standard_Version.hxx $I/
+
+# FreeType reads the outlines of a font. It gets the bytes of the font, and needs no other library.
+FROM tools AS freetype
+ARG FREETYPE=VER-2-14-3
+RUN set -eu; git clone -q --depth 1 -b $FREETYPE https://github.com/freetype/freetype /src 2>/dev/null; cd /src; \
+    cmake -S . -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+      -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON \
+      -DCMAKE_INSTALL_PREFIX=/opt/freetype >/tmp/c.log 2>&1 || { tail -30 /tmp/c.log; exit 1; }; \
+    cmake --build b >/tmp/b.log 2>&1 || { tail -30 /tmp/b.log; exit 1; }; cmake --install b >/dev/null; \
+    mkdir -p /out/lib /out/include; cp /opt/freetype/lib/libfreetype.a /out/lib/libbloodcad_freetype.a; \
+    strip --strip-debug /out/lib/libbloodcad_freetype.a; ranlib /out/lib/libbloodcad_freetype.a; \
+    cp -r /opt/freetype/include/freetype2 /out/include/; cp docs/FTL.TXT /out/LICENSE.freetype
+
+FROM scratch AS kernels
+COPY --from=manifold /out/lib /out/LICENSE.manifold /lib/
+COPY --from=freetype /out/lib /out/LICENSE.freetype /lib/
+COPY --from=occt /out/lib /out/LICENSE_LGPL_21.txt /out/OCCT_LGPL_EXCEPTION.txt /lib/
+
+FROM tools AS shim-build
+COPY --from=occt /out/include/opencascade /usr/include/opencascade
+COPY --from=manifold /out/include/manifold /usr/include/manifold
+COPY --from=freetype /out/include/freetype2 /usr/include/freetype2
+COPY shim /shim
+RUN set -eu; mkdir -p /out/lib /o; cd /shim; \
+    ls *.cpp | xargs -P 16 -I F g++ -std=c++17 -O2 -fPIC -Wall -Wno-deprecated-declarations -I/usr/include/opencascade \
+      -I/usr/include/freetype2 -c F -o /o/F.o; \
+    ar rcs /out/lib/libbloodcad_shim.a /o/*.o
+
+FROM scratch AS shim
+COPY --from=shim-build /out /

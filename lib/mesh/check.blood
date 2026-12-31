@@ -1,0 +1,74 @@
+/// The checks on the size of an exact boolean.
+namespace bloodcad
+
+/// The size (volume or area) of a mesh boolean: the result, and the first input.
+@derive(Copy)
+pub struct Expected {
+    pub result: f64
+    pub base: f64
+}
+
+/// True if the size of an exact result does not agree with the mesh result. `before` is the exact size of the first
+/// input. The change that the boolean made must also agree, so that the check finds a small lost feature on a large part.
+pub fn is_off(size: f64, before: f64, want: Expected, small: f64) -> bool {
+    let change = std.f64.abs(want.result - want.base)
+    let error = std.f64.abs(size - before - (want.result - want.base))
+    let most = std.num.max(std.f64.abs(size), std.f64.abs(want.result))
+    error > std.num.max(0.02 * change, 0.00001 * std.num.max(std.f64.abs(before), 1.0) + small)
+        || std.f64.abs(size - want.result) > std.num.max(0.02 * most, small)
+}
+
+/// True if the size of the result is possible for the operation on inputs of the sizes a and b.
+pub fn is_possible(op: Op, a: f64, b: f64, size: f64) -> bool {
+    let t = 0.000001 * std.num.max(1.0, a + b)
+    match op {
+        .Add => std.num.max(a, b) - t <= size && size <= a + b + t,
+        .Cut => 0.0 - t <= size && size <= a + t,
+        .Common => 0.0 - t <= size && size <= std.num.min(a, b) + t,
+    }
+}
+
+test "a small lost feature on a large part is off" {
+    // the cut must remove 400 of 400000, and it removed nothing
+    let want = Expected { result: 399600.0, base: 400000.0 }
+    assert is_off(400000.0, 400000.0, want, 1.0)
+    assert !is_off(399600.5, 400000.0, want, 1.0)
+}
+
+test "an empty result is off" { assert is_off(0.0, 1000.0, Expected { result: 700.0, base: 1000.0 }, 1.0) }
+
+test "the size must be possible for the operation" {
+    assert is_possible(.Add, 10.0, 4.0, 12.0)
+    assert !is_possible(.Add, 10.0, 4.0, 9.0)
+    assert !is_possible(.Add, 10.0, 4.0, 15.0)
+    assert is_possible(.Cut, 10.0, 4.0, 6.0)
+    assert !is_possible(.Cut, 10.0, 4.0, 10.1)
+    assert is_possible(.Common, 10.0, 4.0, 4.0)
+    assert !is_possible(.Common, 10.0, 4.0, 4.1)
+}
+
+test "the limits of the check of the change" {
+    // the change is 100, and 2 % of it is 2
+    let want = Expected { result: 900.0, base: 1000.0 }
+    assert !is_off(901.9, 1000.0, want, 0.0) && is_off(902.1, 1000.0, want, 0.0)
+    assert !is_off(898.1, 1000.0, want, 0.0) && is_off(897.9, 1000.0, want, 0.0)
+    // no change: 10 for a body of 1000000, and `small`
+    let same = Expected { result: 1000000.0, base: 1000000.0 }
+    assert !is_off(1000010.9, 1000000.0, same, 1.0) && is_off(1000011.1, 1000000.0, same, 1.0)
+}
+
+test "the size must also agree, not only the change" {
+    // the exact body has 100 more than its mesh, and each change is 100
+    assert is_off(900.0, 1000.0, Expected { result: 800.0, base: 900.0 }, 1.0)
+    assert !is_off(900.0, 1000.0, Expected { result: 885.0, base: 985.0 }, 1.0)
+}
+
+test "a possible size has a tolerance of 1 millionth" {
+    // for the volumes 1500000 and 500000 the tolerance is 2
+    let (a, b) = (1500000.0f64, 500000.0f64)
+    assert is_possible(.Add, a, b, a - 1.9) && !is_possible(.Add, a, b, a - 2.1)
+    assert is_possible(.Add, a, b, a + b + 1.9) && !is_possible(.Add, a, b, a + b + 2.1)
+    assert is_possible(.Cut, a, b, a + 1.9) && !is_possible(.Cut, a, b, a + 2.1)
+    assert is_possible(.Common, a, b, b + 1.9) && !is_possible(.Common, a, b, b + 2.1)
+    for op in [Op.Cut, Op.Common] { assert is_possible(op, a, b, -1.9) && !is_possible(op, a, b, -2.1) }
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="60mm" height="40mm" viewBox="0 0 120 80">
+  <defs>
+    <g id="leaf"><path d="M0,0 C10,-12 30,-12 40,0 S30,12 0,0 Z M8 0 l4 -2 v4 z"/></g>
+  </defs>
+  <rect width="120" height="80" fill="#fff"/>
+  <use xlink:href="#leaf" x="10" y="20"/>
+  <g transform="translate(60 30) rotate(30)">
+    <use xlink:href="#leaf" transform="scale(0.5 1.5)"/>
+    <path transform="skewX(10)" d="M0 20 h20 v10 H4 L-3 27"/>
+  </g>
+  <path d="m20,50 h30 v20 h-30 z m5,5 v10 h20 v-10 z"/>
+</svg>

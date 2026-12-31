@@ -1,0 +1,26 @@
+/// The block. The names and the default values are those of badcad.
+namespace bloodcad
+
+@derive(Copy)
+pub struct BlockOptions {
+    pub center: bool = false
+}
+
+pub fn cube(x: f64, y: f64, z: f64, options: BlockOptions = BlockOptions {}) -> Solid needs { Kernel } fails { Error } {
+    let a = Kernel.block(x, y, z)?
+    if options.center { Kernel.translate(a, -x / 2.0, -y / 2.0, -z / 2.0)? } else { a }
+}
+
+priv fn check_cube() needs { Kernel } fails { Error } {
+    let a = cube(2.0, 3.0, 4.0)?
+    assert near(a.volume()?, 24.0)
+    assert is_box(a.bounds()?, [0.0, 0.0, 0.0, 2.0, 3.0, 4.0])
+    let c = cube(2.0, 3.0, 4.0, center: true)?
+    assert near(c.volume()?, 24.0)
+    assert is_box(c.bounds()?, [-1.0, -1.5, -2.0, 1.0, 1.5, 2.0])
+}
+
+test "a cube starts at (0, 0, 0), or has its center there" {
+    provide { Kernel.Exact } { check_cube()? }
+    provide { Kernel.Mesh } { check_cube()? }
+}

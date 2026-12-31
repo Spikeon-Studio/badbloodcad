@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Run a command in the development container. The command gets this folder at /w and has no network.
+# NET=1 gives it the network, for `blood pkg lock`. IMAGE selects a different image.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+net=(--network none); [ -n "${NET:-}" ] && net=()
+exec docker run --rm "${net[@]}" --cpus 12 --memory 12g --user "$(id -u):$(id -g)" -e HOME=/cache -e BLOOD_CC=/usr/bin/clang \
+    -v bloodcad-cache:/cache -v "$PWD:/w" -w /w "${IMAGE:-bloodcad:dev}" bash -c "$*"

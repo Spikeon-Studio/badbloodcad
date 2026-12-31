@@ -1,4 +1,4 @@
-# The native libraries. `container/archive.sh` makes them.
+# The native libraries. `container/native.sh` makes them.
 vendor/
 *.a
 *.o

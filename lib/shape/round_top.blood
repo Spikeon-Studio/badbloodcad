@@ -1,0 +1,65 @@
+/// A solid from a flat shape, with round top edges.
+namespace bloodcad
+
+/// `height`: the height of the solid. 0 is the radius. `walls`: only the top edges on the outline of this shape
+/// become round.
+@derive(Copy)
+pub struct RoundTop {
+    pub height: f64 = 0.0
+    pub walls: Option<Shape> = .None
+}
+
+/// The shape goes up, and each top edge becomes round with the radius r. The radius of each convex corner of the outline
+/// must be more than r. Only for the exact kernel.
+pub fn Shape.round_top(a: Shape, r: f64, options: RoundTop = RoundTop {}) -> Solid needs { Kernel } fails { Error } {
+    let height = if options.height > 0.0 { options.height } else { r }
+    if (try Kernel.round_top(a, r, height, options.walls)) is .Ok(s) { return s }
+    // OCCT fails for some outlines if the round edge uses all the height, so make a higher solid, and cut its lower part
+    let high = Kernel.round_top(a, r, height + r, options.walls)?
+    high.trim_by_plane(z: 1.0, offset: r)?.translate(z: -r)?
+}
+
+/// The volume that a round edge with the radius r removes from a straight edge of the length 1.
+const LOST: f64 = 1.0 - 3.141592653589793 / 4.0
+
+test "a disc with a round edge" {
+    provide { Kernel.Exact } {
+        let s = circle(r: 5.0)?.round_top(2.0)?
+        // the disc of the top has a radius of 3, and the side is a quarter of a ring
+        let want = std.f64.PI * (9.0 * 2.0 + 3.0 * std.f64.PI * 2.0 + 2.0 / 3.0 * 8.0)
+        assert s.is_exact()? && std.f64.abs(s.volume()? - want) < 1e-4
+        let high = circle(r: 5.0)?.round_top(2.0, height: 6.0)?
+        assert std.f64.abs(high.volume()? - want - 100.0 * std.f64.PI) < 1e-4
+    }
+}
+
+test "a round edge that uses all the height" {
+    provide { Kernel.Exact } {
+        // the direct method of OCCT fails for these sizes
+        let s = circle(r: 3.0)?.round_top(1.0)?
+        let want = std.f64.PI * (4.0 + 2.0 * std.f64.PI / 2.0 + 2.0 / 3.0)
+        assert s.is_exact()? && near(s.bounds()?.z0, 0.0) && near(s.bounds()?.z1, 1.0) && std.f64.abs(s.volume()? - want) < 1e-4
+        assert circle(r: 9.0)?.cut(circle(r: 4.0)?)?.round_top(1.0)?.genus()? == 1
+    }
+}
+
+test "only the edges on the walls become round" {
+    provide { Kernel.Exact } {
+        let plate = square(20.0, 10.0)?
+        let hole = circle(r: 3.0)?.translate(x: 10.0, y: 5.0)?
+        let part = plate.cut(hole)?
+        let one = part.round_top(1.0, height: 4.0, walls: .Some(hole))?
+        let full = part.extrude(4.0)?
+        // the edge of the hole is concave, so its middle line is 3 mm plus a part of the radius
+        let lost = full.volume()? - one.volume()?
+        assert lost > LOST * 6.0 * std.f64.PI && lost < LOST * 8.0 * std.f64.PI && near(one.slice(3.999)?.bounds()?.x0, 0.0)
+        // two parts, each with its round edges
+        let two = circle(r: 3.0)?.add(circle(r: 3.0)?.translate(x: 10.0)?)?.round_top(1.5)?
+        assert two.decompose()?.len() == 2
+    }
+}
+
+test "a radius that is too large, or a mesh, is an error" {
+    provide { Kernel.Exact } { assert refused_because(try square(4.0, 4.0)?.round_top(9.0)).starts_with("round_top: ") }
+    provide { Kernel.Mesh } { assert refused_because(try square(4.0, 4.0)?.round_top(1.0)) == "round_top: the shape is not exact" }
+}

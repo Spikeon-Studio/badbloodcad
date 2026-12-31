@@ -1,0 +1,48 @@
+/// A solid from a flat shape.
+namespace bloodcad
+
+const SAME_SIZE: (f64, f64) = (1.0, 1.0)
+
+/// `twist`: the angle (degrees) that the top turns, in `slices` steps (0: about one step for each 6 degrees).
+/// `scale_top`: the size of the top, as a factor for x and y. (0, 0) makes a point.
+/// `center`: put the middle of the solid at z = 0.
+@derive(Copy)
+pub struct Extrude {
+    pub twist: f64 = 0.0
+    pub slices: u32 = 0
+    pub scale_top: (f64, f64) = SAME_SIZE
+    pub center: bool = false
+}
+
+/// The shape goes up from z = 0 to the height h. With a twist, the result is a mesh.
+pub fn Shape.extrude(a: Shape, h: f64, options: Extrude = Extrude {}) -> Solid needs { Kernel } fails { Error } {
+    let steps = std.f64.ceil(std.f64.abs(options.twist) / 6.0)
+    let slices = if options.slices > 0 || options.twist == 0.0 { options.slices } else { std.num.max(steps, 1.0).to_u32() - 1 }
+    let s = Kernel.extrude(a, h, slices, options.twist, options.scale_top)?
+    if options.center { Kernel.translate(s, 0.0, 0.0, -h / 2.0)? } else { s }
+}
+
+priv fn check_extrude() needs { Kernel, Engine } fails { Error } {
+    let a = square(4.0, 4.0, center: true)?
+    assert is_box(a.extrude(6.0, center: true)?.bounds()?, [-2.0, -2.0, -3.0, 2.0, 2.0, 3.0])
+    let pyramid = a.extrude(6.0, scale_top: (0.5, 0.5))?
+    assert pyramid.is_exact()? == Engine.is_exact() && near(pyramid.volume()?, 56.0)
+    assert near(pyramid.slice(6.0 - 1e-9)?.area()?, 4.0)
+    assert near(a.extrude(6.0, scale_top: (0.0, 0.0))?.volume()?, 32.0)
+    // different factors: the area at the part u of the height is 16 (1 - u / 2)
+    assert near(a.extrude(6.0, scale_top: (0.5, 1.0))?.volume()?, 72.0)
+    // a hole goes with the outline, and each part gets the scale from (0, 0)
+    let ring = a.cut(square(2.0, 2.0, center: true)?)?
+    assert near(ring.extrude(6.0, scale_top: (0.5, 0.5))?.volume()?, 42.0)
+    let two = a.add(a.translate(x: 10.0)?)?.extrude(6.0, scale_top: (0.5, 0.5))?
+    assert near(two.volume()?, 112.0) && near(two.bounds()?.x1, 12.0) && near(two.slice(5.999999)?.bounds()?.x1, 6.000001)
+    // a twist of 90 degrees puts a square on itself. The sides have flat triangles, so the volume is not the exact 96
+    let turned = a.extrude(6.0, twist: 90.0)?
+    assert !turned.is_exact()? && std.f64.abs(turned.volume()? - 96.0) < 4.0 && turned.mesh()?.triangle_count() == 2 * 2 + 15 * 8
+    assert near(turned.slice(6.0 - 1e-9)?.area()?, 16.0) && turned.mesh()?.is_closed()
+}
+
+test "extrude with a scale, with a twist, and from the middle" {
+    provide { Kernel.Exact } { check_extrude()? }
+    provide { Kernel.Mesh } { check_extrude()? }
+}

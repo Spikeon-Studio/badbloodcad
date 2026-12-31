@@ -1,0 +1,120 @@
+/// STEP files. Only an exact solid can be in a STEP file.
+namespace bloodcad
+
+priv fn step_id(t: Table, a: Solid, name: str) -> u32 fails { Error } {
+    let .Some(id) = solid_at(t, a)?.occ else {
+        fail Error { op: "step", message: "$name is not exact (a mesh made it), so it can not be a STEP file" }
+    }
+    id
+}
+
+priv fn solid_step(t: Table, a: Solid) -> Vec<u8> needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    must(c, "step", Occt.step(c, step_id(t, a, "the solid")?))?
+    take_bytes(c)
+}
+
+priv fn assembly(t: Table, name: str, parts: Vec<Part>) -> Vec<u8> needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let ids: Vec<u32> = []
+    let names: std.bytes.Bytes = std.bytes.Bytes.new()
+    let sizes: Vec<u64> = [name.len()]
+    let rgb: Vec<f64> = []
+    names.push_str(name)
+    for p in parts {
+        ids.push(step_id(t, p.solid, "the part '${p.name}'")?)
+        names.push_str(p.name)
+        sizes.push(p.name.len())
+        let none: (f64, f64, f64) = (-1.0, -1.0, -1.0)
+        let (r, g, b) = if p.color.is_empty() { none } else { color_values(p.color)? }
+        rgb.push(r)
+        rgb.push(g)
+        rgb.push(b)
+    }
+    must(c, "step", Occt.step_assembly(c, ids, names, sizes, rgb))?
+    take_bytes(c)
+}
+
+/// The mesh kernel makes a mesh of the solid in the file.
+priv fn solid_from_step(mut t: Table, bytes: Vec<u8>) -> Solid needs { Engine, Occt, Manifold } fails { Error } {
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    must(c, "read_step", Occt.read_step(c, bytes, mut id))?
+    if Engine.is_exact() { add_exact(mut t, id) } else { add_solid(mut t, .None, .Some(man_of(occ_mesh(c, id)?)?)) }
+}
+
+/// The STEP file of a plate with a hole. Its volume is 24 - pi/2.
+priv fn plate_step() -> Vec<u8> needs { Kernel } fails { Error } {
+    cube(4.0, 3.0, 2.0)?.cut(cylinder(h: 4.0, d: 1.0)?.translate(x: 2.0, y: 1.5, z: -1.0)?)?.step()?
+}
+
+test "a solid goes to a STEP file and back" {
+    let bytes = provide { Kernel.Exact } { plate_step()? }
+    let want = 24.0 - std.f64.PI / 2.0
+    provide { Kernel.Exact } {
+        let s = read_step(bytes)?
+        assert s.is_exact()? && near(s.volume()?, want) && is_box(s.bounds()?, [0.0, 0.0, 0.0, 4.0, 3.0, 2.0])
+        // the solid is good for the next operation
+        let half = s.cut(cube(2.0, 3.0, 2.0)?)?
+        assert half.is_exact()? && near(half.volume()?, want / 2.0)
+    }
+    provide { Kernel.Mesh } {
+        let s = read_step(bytes)?
+        // the mesh of the hole has straight sides, so the hole is smaller
+        assert !s.is_exact()? && s.volume()? >= want && s.volume()? < want + 0.02
+    }
+}
+
+test "a STEP file with many solids is one solid with many bodies" {
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 1.0, 1.0)?
+        let s = read_step(step_assembly("two", [Part { name: "a", solid: a }, Part { name: "b", solid: a.translate(x: 5.0)? }])?)?
+        assert s.decompose()?.len() == 2 && near(s.volume()?, 2.0)
+    }
+}
+
+/// The error of a text that is not a STEP file.
+priv fn step_error(text: str) -> str needs { Kernel } {
+    try { read_step(std.bytes.of_str(text))?; "" } catch { Error { op, message } => "$op: $message" }
+}
+
+test "a wrong STEP file is an error" {
+    provide { Kernel.Exact } {
+        for text in ["", "solid x", "ISO-10303-21;\nHEADER;\n"] { assert step_error(text).starts_with("read_step: ") }
+        let head = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\n"
+        assert step_error("${head}DATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n") == "read_step: the STEP file has no solid"
+        // the kernel works after an error
+        assert near(read_step(plate_step()?)?.volume()?, 24.0 - std.f64.PI / 2.0)
+    }
+}
+
+test "the STEP file has the names and the colors of the parts" {
+    provide { Kernel.Exact } {
+        let block = cube(1.0, 1.0, 1.0)?
+        let parts: Vec<Part> = [
+            Part { name: "base", solid: block, color: "#ff0000" }
+            Part { name: "cap <2>", solid: block.translate(z: 1.0)?, color: "" }
+        ]
+        let text = std.text.from_utf8(step_assembly("holder", parts)?)?
+        assert text.starts_with("ISO-10303-21;")
+        for name in ["'holder'", "'base'", "'cap <2>'", "COLOUR"] { assert text.contains(name) }
+    }
+}
+
+test "a mesh can not be in a STEP file, and the message has the name of the part" {
+    provide { Kernel.Mesh } {
+        let block = cube(1.0, 1.0, 1.0)?
+        assert (try block.step()) is .Err(_)
+        let text = try { step_assembly("holder", [Part { name: "base", solid: block, color: "" }])?; "" } catch {
+            Error { op: _, message } => message,
+        }
+        assert text.contains("the part 'base' is not exact")
+    }
+}
+
+test "an assembly with no color has no color in the file" {
+    provide { Kernel.Exact } {
+        let text = std.text.from_utf8(step_assembly("holder", [Part { name: "base", solid: cube(1.0, 1.0, 1.0)? }])?)?
+        assert text.contains("'base'") && !text.contains("COLOUR")
+    }
+}

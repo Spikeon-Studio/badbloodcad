@@ -1,0 +1,89 @@
+/// A solid through outlines at different heights.
+namespace bloodcad
+
+// How OCCT finds the pairs of edges of two outlines (`Match` in shim/loft.hpp).
+const AS_THEY_ARE: i32 = 0
+const BY_OCCT: i32 = 1
+const BY_CORNERS: i32 = 2
+
+priv fn exact_loft(mut t: Table, rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, pairs: i32) -> Solid needs { Occt } fails { Error } {
+    let points: Vec<f64> = []
+    for ring in rings {
+        for p in ring {
+            points.push(p.0)
+            points.push(p.1)
+        }
+    }
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    must(c, "loft", Occt.loft_polygons(c, points, [r.len() for r in rings], heights, pairs, mut id))?
+    add_exact(mut t, id)
+}
+
+/// The mesh of a loft: the sides between the rings, and the two ends.
+priv fn loft_mesh(rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, stitch: Stitch) -> Mesh needs { Manifold } {
+    let points: Vec<f64> = []
+    let triangles: Vec<u64> = []
+    let from: u64 = 0
+    for i in 0..rings.len() {
+        for p in rings[i] { push_all(mut points, [p.0, p.1, heights[i]]) }
+        if i + 1 < rings.len() { triangles.append_move(stitch_rings(rings[i], rings[i + 1], from, stitch)) }
+        if i == 0 {
+            let down = triangulate([rings[0].clone()])
+            for k in 0..down.len() / 3 { push_all(mut triangles, [down[3 * k], down[3 * k + 2], down[3 * k + 1]]) }
+        }
+        if i + 1 == rings.len() { triangles.append_move([from + k for k in triangulate([rings[i].clone()])]) }
+        from += rings[i].len()
+    }
+    Mesh { points, triangles }
+}
+
+priv fn loft_rings(mut t: Table, rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, stitch: Stitch) -> Solid needs { Engine, Occt, Manifold } fails { Error } {
+    if Engine.is_exact() { return exact_loft(mut t, rings, heights, BY_OCCT)? }
+    let m = man_of(loft_mesh(rings, heights, stitch))?
+    add_solid(mut t, .None, .Some(m))
+}
+
+priv fn needs_exact(op: str) needs { Engine } fails { Error } {
+    if !Engine.is_exact() { fail Error { op: op.clone(), message: "this function needs the exact kernel" } }
+}
+
+priv fn loft_ruled(mut t: Table, rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>) -> Solid needs { Engine, Occt } fails { Error } {
+    needs_exact("ruled_loft")?
+    exact_loft(mut t, rings, heights, AS_THEY_ARE)?
+}
+
+/// The result if it is valid, or a repaired copy of it.
+priv fn valid_or_repaired(c: Ctx, op: str, id: u32) -> u32 needs { Occt } fails { Error } {
+    if is_valid(c, id)? { return id }
+    let .Some(fixed) = repaired(c, id)? else { fail Error { op: op.clone(), message: "the result is not a valid solid" } }
+    fixed
+}
+
+priv fn loft_shapes(mut t: Table, shapes: Vec<Shape>, heights: Vec<f64>, how: LoftFaces) -> Solid needs { Engine, Occt } fails { Error } {
+    needs_exact("loft_faces")?
+    let ids: Vec<u32> = []
+    for s in shapes {
+        let .Some(id) = shape_at(t, s)?.occ else { fail Error { op: "loft_faces", message: "a shape is not exact" } }
+        ids.push(id)
+    }
+    // two insets of one outline can have a different number of edges
+    let pairs: i32 = if how.same_edges { AS_THEY_ARE } else if ids.len() == 2 || how.by_corners { BY_CORNERS } else { BY_OCCT }
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    let r: i32 = if how.ruled { 1 } else { 0 }
+    must(c, "loft_faces", Occt.loft_shapes(c, ids, heights, r, pairs, how.limit, mut id))?
+    let good = valid_or_repaired(c, "loft_faces", id)?
+    add_exact(mut t, good)
+}
+
+test "the mesh of a loft is closed, and its triangles look outside" {
+    let low: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+    let high: Vec<(f64, f64)> = [(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (2.0, 3.5), (1.0, 3.0)]
+    provide { Manifold } {
+        let m = loft_mesh([low.clone(), high.clone(), high], [0.0, 3.0, 5.0], .Arc)
+        // the top has the area 4.5
+        assert m.is_closed() && m.volume() > 9.0 + 27.0 && m.volume() < 9.0 + 48.0
+        assert near(loft_mesh([low.clone(), low], [0.0, 3.0], .Shortest).volume(), 48.0)
+    }
+}

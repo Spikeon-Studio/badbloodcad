@@ -1,0 +1,42 @@
+/// Find a hole in a mesh.
+namespace bloodcad
+
+/// True if the mesh has triangles and no hole: each edge is in 2 triangles, or in 4 where two parts touch along a line.
+pub fn Mesh.is_closed(m: Mesh) -> bool {
+    let n = m.triangle_count()
+    let edges: Vec<u64> = Vec.with_capacity(3 * n)
+    for t in 0..n {
+        for k in 0..3 {
+            let a = m.triangles[3 * t + k]
+            let b = m.triangles[3 * t + (k + 1) % 3]
+            edges.push(std.num.min(a, b) << 32 | std.num.max(a, b))
+        }
+    }
+    edges.sort()
+    let i: u64 = 0
+    while i < edges.len() {
+        let end: u64 = i + 1
+        while end < edges.len() && edges[end] == edges[i] { end += 1 }
+        if (end - i) % 2 == 1 { return false }
+        i = end
+    }
+    n > 0
+}
+
+test "a block is closed, and a block with a lost triangle is not" {
+    let m = block_mesh(1.0, 2.0, 3.0)
+    assert m.is_closed()
+    m.triangles.truncate(33)
+    assert !m.is_closed()
+}
+
+test "a mesh with no triangles is not closed" { assert !(Mesh { points: [], triangles: [] }).is_closed() }
+
+test "two parts that touch along a line are closed" {
+    // two tetrahedra that share the edge 0-1
+    let m = Mesh {
+        points: []
+        triangles: [0, 1, 2, 1, 0, 3, 0, 2, 3, 2, 1, 3, 0, 1, 4, 1, 0, 5, 0, 4, 5, 4, 1, 5]
+    }
+    assert m.is_closed()
+}

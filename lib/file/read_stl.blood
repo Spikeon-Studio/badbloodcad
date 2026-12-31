@@ -1,0 +1,38 @@
+/// Read a binary STL file.
+namespace bloodcad
+
+priv fn little(b: Vec<u8>, at: u64) -> u32 {
+    let out: u32 = 0
+    for i in 0..4 { out = out << 8 | b[at + 3 - i].to_u32() }
+    out
+}
+
+/// The triangles of the file. Each triangle has its own 3 points.
+pub fn read_stl(b: Vec<u8>) -> Mesh fails { Error } {
+    if b.len() < 84 { fail Error { op: "read_stl", message: "the file is too short for an STL file" } }
+    let n = little(b, 80).to_u64()
+    if b.len() < 84 + 50 * n {
+        let text = "the file has fewer triangles than its header tells. It can be an STL text file, which bloodcad does not read"
+        fail Error { op: "read_stl", message: text }
+    }
+    let points: Vec<f64> = Vec.with_capacity(9 * n)
+    for t in 0..n {
+        // the first 3 numbers are the normal
+        for k in 3..12 { points.push(std.f32.from_bits(little(b, 84 + 50 * t + 4 * k)).to_f64()) }
+    }
+    Mesh { points, triangles: [i for i in 0..3 * n] }
+}
+
+test "the points of an STL file" {
+    let m = read_stl(stl_bytes(block_mesh(1.0, 2.0, 4.0)))?
+    assert m.triangle_count() == 12 && m.points.len() == 108 && near(m.volume(), 8.0)
+}
+
+test "a short file and a text file are errors" {
+    let good = stl_bytes(block_mesh(1.0, 2.0, 4.0))
+    good.truncate(500)
+    assert (try read_stl(good)) is .Err(_) && (try read_stl([])) is .Err(_)
+    let line = "facet normal 0 0 1 outer loop vertex 0 0 0 endloop endfacet "
+    let assert .Err(e) = try read_stl(std.slice.to_vec(std.bytes.of_str("solid block $line$line$line")))
+    assert e.message.contains("text file")
+}

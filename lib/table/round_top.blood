@@ -1,0 +1,36 @@
+/// A flat shape that goes up, with round top edges.
+namespace bloodcad
+
+/// `walls`: only the top edges on the outline of this shape become round.
+priv fn shape_round_top(mut t: Table, a: Shape, r: f64, h: f64, walls: Option<Shape>) -> Solid needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let outline: Option<u32> = if walls is .Some(w) { .Some(exact_shape(t, w, "round_top")?) } else { .None }
+    let solids: Vec<u32> = []
+    for f in occ_parts(c, exact_shape(t, a, "round_top")?, FACES)? {
+        let prism: u32 = 0
+        must(c, "round_top", Occt.extrude(c, f, h, mut prism))?
+        let edges = top_edges(c, prism, h, outline ?? prism)?
+        solids.push(if edges.is_empty() { prism } else { rounded(c, prism, r, edges)? })
+    }
+    let all = if solids.len() == 1 { solids[0] } else { occ_compound(c, solids)? }
+    add_exact(mut t, all)
+}
+
+priv fn top_edges(c: Ctx, prism: u32, h: f64, walls: u32) -> Vec<u32> needs { Occt } fails { Error } {
+    let first: u32 = 0
+    let count: u64 = 0
+    must(c, "round_top", Occt.top_edges(c, prism, h, walls, mut first, mut count))?
+    [first + i.to_u32() for i in 0..count]
+}
+
+/// The fillet makes the solid smaller. OCCT can also give a solid that is wrong.
+priv fn rounded(c: Ctx, prism: u32, r: f64, edges: Vec<u32>) -> u32 needs { Occt } fails { Error } {
+    let id: u32 = 0
+    // a little less than r: with a height of r, the side faces would have no height
+    if !done(c, "round_top", Occt.fillet(c, prism, edges, r * (1.0 - 1e-9), mut id))? || !is_valid(c, id)? {
+        fail Error { op: "round_top", message: "OCCT can not make the round edges: the radius can be too large for a corner" }
+    }
+    let volume = occ_volume(c, id)?
+    if !(volume > 0.0 && volume < occ_volume(c, prism)?) { fail Error { op: "round_top", message: "OCCT gave a wrong solid" } }
+    id
+}

@@ -1,0 +1,46 @@
+/// The solids in the table.
+namespace bloodcad
+
+priv fn solid_at(t: Table, a: Solid) -> Item fails { Error } {
+    let .Some(x) = t.solids.get_cloned(a.id.to_u64()) else {
+        fail Error { op: "find", message: "the kernel has no solid with this number" }
+    }
+    x
+}
+
+priv fn add_solid(mut t: Table, occ: Option<u32>, man: Option<Man>) -> Solid {
+    t.solids.push(Item { occ, man })
+    Solid { id: (t.solids.len() - 1).to_u32() }
+}
+
+priv fn add_exact(mut t: Table, id: u32) -> Solid { add_solid(mut t, .Some(id), .None) }
+
+priv fn add_man(mut t: Table, op: str, m: Man) -> Solid needs { Manifold } fails { Error } {
+    let checked = good(op, m)?
+    add_solid(mut t, .None, .Some(checked))
+}
+
+/// The mesh of the solid. The kernel makes the mesh of an exact solid the first time that it is necessary.
+priv fn man_at(mut t: Table, a: Solid) -> Man needs { Occt, Manifold } fails { Error } {
+    let x = solid_at(t, a)?
+    if x.man is .Some(m) { return m }
+    let m = man_of(occ_mesh(ctx_of(t)?, x.occ ?? 0)?)?
+    t.solids[a.id.to_u64()] = Item { occ: x.occ, man: .Some(m) }
+    m
+}
+
+/// True for an empty solid that is not exact. It does not make an exact result a mesh.
+priv fn is_void(x: Item) -> bool needs { Manifold } {
+    if x.occ.is_some() { return false }
+    if x.man is .Some(m) { Manifold.is_empty(m) != 0 } else { true }
+}
+
+test "the empty solid has no volume, no box, and no mesh" {
+    provide { Kernel.Exact } {
+        let e = empty()?
+        assert e.is_empty()? && !e.is_exact()?
+        assert e.volume()? == 0.0
+        assert (try e.bounds()) is .Err(_)
+        assert e.mesh()?.triangle_count() == 0
+    }
+}

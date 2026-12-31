@@ -1,0 +1,44 @@
+/// Move the points of a solid with a polynomial.
+namespace bloodcad
+
+/// Move each point with `f`, where each coordinate of the result is a polynomial of x, y, and z with this degree or less.
+/// An exact solid stays exact, and each face becomes a spline surface. For a mesh, or if the map is not such a
+/// polynomial, this is `warp`.
+pub fn Solid.warp_poly(a: Solid, degree: u32, f: ((f64, f64, f64)) -> (f64, f64, f64)) -> Solid needs { Kernel } fails { Error } {
+    if degree == 0 { fail Error { op: "warp_poly", message: "the degree must be 1 or more" } }
+    if (try Kernel.warp_points(a, degree)) is .Ok(.Some(work)) {
+        let moved: Vec<(f64, f64, f64)> = [f(p) for p in work.points]
+        if (try Kernel.warp_poly(work, moved)) is .Ok(s) { return s }
+    }
+    a.warp(f)?
+}
+
+/// A beam that bends: the volume does not change, because each section only moves up.
+priv fn bent(p: (f64, f64, f64)) -> (f64, f64, f64) { (p.0, p.1 + 0.02 * p.0 * p.0, p.2) }
+
+test "a beam with a round hole bends, and stays exact" {
+    provide { Kernel.Exact } {
+        let beam = cube(20.0, 4.0, 4.0)?.cut(cylinder(h: 6.0, d: 2.0)?.translate(x: 10.0, y: 2.0, z: -1.0)?)?
+        let s = beam.warp_poly(2, bent)?
+        assert s.is_exact()? && s.mesh()?.is_closed() && std.f64.abs(s.volume()? - beam.volume()?) < 1e-6
+        assert std.f64.abs(s.bounds()?.y1 - 12.0) < 1e-4 && near(s.bounds()?.x1, 20.0)
+        // the middle of the lower edge is on the parabola
+        assert s.contains((10.0, 2.0 + 0.5, 2.0))? && !s.contains((10.0, 1.9, 2.0))?
+        // a ball and a cone have surfaces with weights and with a seam
+        let ball = sphere(r: 3.0)?.add(conic(h: 6.0, d1: 4.0, d2: 1.0)?)?
+        let round = ball.warp_poly(2, bent)?
+        assert round.is_exact()? && std.f64.abs(round.volume()? - ball.volume()?) < 1e-4 && round.mesh()?.is_closed()
+    }
+}
+
+test "a map with a too high degree, and a mesh, give a mesh" {
+    provide { Kernel.Exact } {
+        let s = cube(4.0, 4.0, 4.0)?.warp_poly(1, bent)?
+        assert !s.is_exact()? && s.mesh()?.is_closed()
+        assert refused_because(try cube(1.0, 1.0, 1.0)?.warp_poly(0, bent)) == "warp_poly: the degree must be 1 or more"
+    }
+    provide { Kernel.Mesh } {
+        let s = cube(20.0, 4.0, 4.0)?.refine_to_length(1.0)?.warp_poly(2, bent)?
+        assert near(s.volume()?, 320.0) && near(s.bounds()?.y1, 12.0)
+    }
+}

@@ -1,0 +1,24 @@
+/// The two kernels. Give one of them to `provide`: `bloodcad.Kernel.Exact` or `bloodcad.Kernel.Mesh`. They differ only
+/// in the first shapes (a cube, a circle, ...): `Kernel.Exact` makes them with OCCT, and `Kernel.Mesh` with Manifold.
+namespace bloodcad
+
+pub service Engine {
+    fn is_exact() -> bool;
+}
+
+pub layer Engine.Occt: Engine { fn is_exact() -> bool { true } }
+pub layer Engine.Manifold: Engine { fn is_exact() -> bool { false } }
+
+pub bundle Kernel.Exact = { Occt, Manifold, Engine.Occt, Live }
+pub bundle Kernel.Mesh = { Occt, Manifold, Engine.Manifold, Live }
+
+test "the two kernels differ only in the first shapes" {
+    provide { Kernel.Exact } {
+        assert cube(1.0, 1.0, 1.0)?.is_exact()?
+        assert circle(r: 1.0)?.is_exact()?
+    }
+    provide { Kernel.Mesh } {
+        assert !cube(1.0, 1.0, 1.0)?.is_exact()?
+        assert !circle(r: 1.0)?.is_exact()?
+    }
+}

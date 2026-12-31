@@ -1,0 +1,136 @@
+/// The exact boolean, with a check of each result.
+namespace bloodcad
+
+/// The inputs of an exact boolean, and the size (volume or area) that the result must have.
+@derive(Copy)
+priv struct Job {
+    priv a: u32
+    priv b: u32
+    priv op: Op
+    priv solid: bool
+    priv want: Option<Expected>
+}
+
+priv struct Found {
+    priv id: u32
+    /// The mesh that closed, so that the caller does not make it again. Only for a solid.
+    priv mesh: Option<Mesh>
+    /// The number of tries that this result needed.
+    priv tries: u64
+}
+
+/// OCCT can give a wrong result with no error, for example the union of two slabs that touch. So each result must be
+/// valid, must have a possible size that agrees with the mesh boolean, and must have a mesh with no hole. If no try
+/// passes, the result is `.None`, and the caller uses the mesh.
+priv fn occ_boolean(c: Ctx, job: Job) -> Option<Found> needs { Occt } fails { Error } {
+    let va = occ_size(c, job.a, job.solid)?
+    let vb = occ_size(c, job.b, job.solid)?
+    let clip: Option<u32> = .None
+    let tries: u64 = 0
+    for t in TRIES {
+        if t.clip && job.op == .Add { continue }
+        if t.clip && clip.is_none() {
+            clip = .Some(try { clipped(c, job.a, job.b)? } catch { Error { .. } => job.b })
+        }
+        tries += 1
+        let b = if t.clip { clip ?? job.b } else { job.b }
+        // a try that stops with an error is a try that did not pass
+        let made = try { run_try(c, job.a, b, job.op, t)? } catch { Error { .. } => Option<u32>.None }
+        let .Some(id) = made else { continue }
+        let good = try { checked(c, job, id, va, vb)? } catch { Error { .. } => Option<Checked>.None }
+        if good is .Some(g) { return .Some(Found { id: g.id, mesh: g.mesh, tries }) }
+    }
+    .None
+}
+
+priv struct Checked {
+    priv id: u32
+    priv mesh: Option<Mesh>
+}
+
+/// The result of a try if it passes all the checks. A solid that is not valid gets one repair.
+priv fn checked(c: Ctx, job: Job, made: u32, va: f64, vb: f64) -> Option<Checked> needs { Occt } fails { Error } {
+    let id = made
+    if is_wrong(job, occ_size(c, id, job.solid)?, va, vb) { return .None }
+    if !is_valid(c, id)? {
+        if !job.solid { return .None }
+        let .Some(fixed) = repaired(c, id)? else { return .None }
+        if is_wrong(job, occ_volume(c, fixed)?, va, vb) { return .None }
+        id = fixed
+    }
+    if !job.solid { return .Some(Checked { id, mesh: .None }) }
+    let m = occ_mesh(c, id)?
+    if m.is_closed() { .Some(Checked { id, mesh: .Some(m) }) } else { .None }
+}
+
+priv fn is_wrong(job: Job, size: f64, va: f64, vb: f64) -> bool {
+    if job.want is .Some(want) && is_off(size, va, want, if job.solid { 1.0 } else { 0.1 }) { return true }
+    !is_possible(job.op, va, vb, size)
+}
+
+test "a result with the size of a different boolean does not pass" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let a: u32 = 0
+        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
+        let b: u32 = 0
+        must(c, "cube", Occt.block(c, 5.0, 10.0, 10.0, mut b))?
+        let good = Job { a, b, op: .Cut, solid: true, want: .Some(Expected { result: 500.0, base: 1000.0 }) }
+        let small = Job { a, b, op: .Cut, solid: true, want: .Some(Expected { result: 700.0, base: 1000.0 }) }
+        // b has the volume 500, and so has the correct result
+        assert checked(c, good, b, 1000.0, 500.0)?.is_some()
+        assert checked(c, small, b, 1000.0, 500.0)?.is_none()
+        // a cut can not make the body larger
+        assert checked(c, good, a, 900.0, 500.0)?.is_none()
+        assert occ_boolean(c, good)? is .Some(_)
+        // if no result can pass, all the tries run, and there is no exact result
+        assert occ_boolean(c, small)?.is_none()
+    }
+}
+
+test "the smallest error that stops a result" {
+    // the volume must not change, and the limit for a volume of 1000 is 0.01 and 1, or 0.1 for an area
+    let job = Job { a: 0, b: 0, op: .Add, solid: true, want: .Some(Expected { result: 1000.0, base: 1000.0 }) }
+    assert !is_wrong(job, 1001.0, 1000.0, 5.0) && is_wrong(job, 1001.1, 1000.0, 5.0)
+    job.solid = false
+    assert !is_wrong(job, 1000.1, 1000.0, 5.0) && is_wrong(job, 1000.2, 1000.0, 5.0)
+    // with no size to compare, the size must only be possible
+    job.want = .None
+    assert !is_wrong(job, 1004.0, 1000.0, 5.0) && is_wrong(job, 1006.0, 1000.0, 5.0)
+}
+
+/// A solid with its center at (0, 0, 0) and the height 10, after a turn and a move.
+priv fn placed(c: Ctx, first: u32, turn: (f64, f64, f64), by: (f64, f64, f64), corner: f64) -> u32 needs { Occt } fails { Error } {
+    let center: u32 = 0
+    let turned: u32 = 0
+    let out: u32 = 0
+    must(c, "translate", Occt.translate(c, first, -corner, -corner, -5.0, mut center))?
+    must(c, "rotate", Occt.rotate(c, center, turn.0, turn.1, turn.2, mut turned))?
+    must(c, "translate", Occt.translate(c, turned, by.0, by.1, by.2, mut out))?
+    out
+}
+
+// Python found these pairs. OCCT gives a correct result only with a tolerance of 0.001 or 0.002 mm.
+test "a cut has 10 tries, and a union has 8, because it has no try with a smaller tool" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let zero = (0.0f64, 0.0f64, 0.0f64)
+        let base = 250.0 * std.f64.PI
+        let post: u32 = 0
+        let block: u32 = 0
+        let cone: u32 = 0
+        must(c, "cylinder", Occt.cone(c, 10.0, 5.0, 5.0, mut post))?
+        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut block))?
+        must(c, "cylinder", Occt.cone(c, 10.0, 5.0, 0.0005, mut cone))?
+        let a = placed(c, post, zero, zero, 0.0)?
+        let side = placed(c, block, (0.0, 0.001, 0.0), (-5.003, -0.001, -4.99999), 5.0)?
+        let cut = occ_boolean(c, Job { a, b: side, op: .Cut, solid: true, want: .Some(Expected { result: 589.2, base }) })?
+        let tip = placed(c, cone, (45.0, 0.0, 90.0001), (0.000001, 0.0015, 10.001), 0.0)?
+        let sum = occ_boolean(c, Job { a, b: tip, op: .Add, solid: true, want: .Some(Expected { result: 1032.3, base }) })?
+        let assert (.Some(x), .Some(y)) = (cut, sum)
+        assert x.tries == 9 && std.f64.abs(occ_volume(c, x.id)? - 589.1998503943234) < 0.01
+        assert y.tries == 8 && std.f64.abs(occ_volume(c, y.id)? - 1032.3221880112792) < 0.01
+    }
+}

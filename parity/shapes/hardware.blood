@@ -1,0 +1,49 @@
+/// The parts of `src/partgrimoire/hardware.py`.
+namespace parity
+
+pub fn screw(d: f64, length: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let head = bloodcad.cylinder(h: d, d: 1.8 * d)?.cut(hexagon(0.9 * d, 0.4 * d + 0.01, 0.6 * d)?)?
+    head.add(rod(d, -length, length, 0)?)?
+}
+
+pub fn bolt(d: f64, length: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    hexagon(1.6 * d, 0.0, 0.7 * d)?.add(rod(d, -length, length, 0)?)?
+}
+
+pub fn nut(d: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let h = 0.8 * d
+    hexagon(1.6 * d + 0.5, 0.0, h)?.cut(rod(d, -0.5, h + 1.0, 0)?)?.translate(z: -h)?
+}
+
+pub fn insert(d: f64, length: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    bloodcad.cylinder(h: length, d: d)?.cut(rod(0.65 * d, -0.5, length + 1.0, 0)?)?.translate(z: -length)?
+}
+
+pub fn strap_button() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let base = bloodcad.cylinder(h: 3.6, d: 14.0)?
+    let stem = rod(8.0, 3.6, 4.8, 0)?
+    let head = rod(14.0, 8.4, 3.6, 0)?
+    base.add(stem)?.add(head)?.cut(rod(5.5, 9.5, 14.0, 0)?)?
+}
+
+pub fn jack() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let sleeve = bloodcad.cylinder(h: 10.0, d: 9.5)?.cut(rod(6.65, 0.5, 11.0, 0)?)?
+    rod(15.2, -20.0, 20.0, 0)?.add(sleeve)?.add(hexagon(14.0, 0.5, 2.5)?)?
+}
+
+priv fn jack_view() -> bloodcad.Shape needs { bloodcad.Kernel } fails { bloodcad.Error } { jack()?.project()? }
+
+priv fn hardware_parts() needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+    check_solid("screw", screw(3.0, 10.0)?)?
+    check_solid("bolt", bolt(5.0, 20.0)?)?
+    check_solid("nut", nut(3.0)?)?
+    check_solid("insert", insert(4.6, 5.7)?)?
+    check_solid("strap_button", strap_button()?)?
+    check_solid("jack", jack()?)?
+    check_shape("jack_view", jack_view()?)?
+}
+
+test "the hardware agrees with Python" {
+    provide { std.sys.SystemFs, bloodcad.Kernel.Exact } { hardware_parts()? }
+    provide { std.sys.SystemFs, bloodcad.Kernel.Mesh } { hardware_parts()? }
+}

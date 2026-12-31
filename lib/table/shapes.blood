@@ -1,0 +1,44 @@
+/// The flat shapes in the table.
+namespace bloodcad
+
+priv fn shape_at(t: Table, a: Shape) -> FlatItem fails { Error } {
+    let .Some(x) = t.shapes.get_cloned(a.id.to_u64()) else {
+        fail Error { op: "find", message: "the kernel has no shape with this number" }
+    }
+    x
+}
+
+priv fn add_shape(mut t: Table, occ: Option<u32>, flat: Option<FlatMan>) -> Shape {
+    t.shapes.push(FlatItem { occ, flat })
+    Shape { id: (t.shapes.len() - 1).to_u32() }
+}
+
+priv fn add_flat(mut t: Table, s: FlatMan) -> Shape { add_shape(mut t, .None, .Some(s)) }
+
+/// The exact shape, or an empty shape if OCCT gave none.
+priv fn add_faces(mut t: Table, occ: Option<u32>) -> Shape needs { Manifold } {
+    if occ.is_some() { add_shape(mut t, occ, .None) } else { add_flat(mut t, Manifold.flat_empty(Manifold.flat_alloc())) }
+}
+
+/// The polygons of the shape. The kernel makes the polygons of an exact shape the first time that they are necessary.
+priv fn flat_at(mut t: Table, a: Shape) -> FlatMan needs { Occt, Manifold } fails { Error } {
+    let x = shape_at(t, a)?
+    if x.flat is .Some(s) { return s }
+    let s = flat_from(occ_loops(ctx_of(t)?, x.occ ?? 0)?, POSITIVE)
+    t.shapes[a.id.to_u64()] = FlatItem { occ: x.occ, flat: .Some(s) }
+    s
+}
+
+priv fn is_void_shape(x: FlatItem) -> bool needs { Manifold } {
+    if x.occ.is_some() { return false }
+    if x.flat is .Some(s) { Manifold.flat_is_empty(s) != 0 } else { true }
+}
+
+test "the empty shape has no area, no box, and no loops" {
+    provide { Kernel.Exact } {
+        let e = empty_shape()?
+        assert e.is_empty()? && e.area()? == 0.0 && e.to_polygons()?.is_empty()
+        assert (try e.bounds()) is .Err(_)
+        assert near(e.add(square(2.0, 3.0)?)?.area()?, 6.0)
+    }
+}

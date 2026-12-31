@@ -1,0 +1,55 @@
+/// Closed outlines from the open lines of a DXF file.
+namespace bloodcad
+
+/// Join the ends of the paths. `gap`: the largest distance (mm) between two ends that touch.
+priv fn dxf_chain(paths: Vec<Vec<(f64, f64)>>, gap: f64) -> Vec<Vec<(f64, f64)>> fails { Error } {
+    let used = [p.len() < 2 for p in paths]
+    let out: Vec<Vec<(f64, f64)>> = []
+    for k in 0..paths.len() {
+        if used[k] { continue }
+        used[k] = true
+        let outline = paths[k].clone()
+        while outline.len() < 3 || size_of(minus(outline[0], outline[outline.len() - 1])) >= gap {
+            let end = outline[outline.len() - 1]
+            let .Some((i, turned)) = next_path(paths, used, end, gap) else {
+                fail dxf_error("open outline, no segment continues at (${short(end.0)}, ${short(end.1)})")
+            }
+            used[i] = true
+            let next = paths[i].clone()
+            if turned { next.reverse() }
+            for p in next[1..] { outline.push(p) }
+        }
+        outline.truncate(outline.len() - 1)
+        out.push(outline)
+    }
+    out
+}
+
+/// The first path without a use that starts at `end`, or that ends there (then `true`).
+priv fn next_path(paths: Vec<Vec<(f64, f64)>>, used: Vec<bool>, end: (f64, f64), gap: f64) -> Option<(u64, bool)> {
+    for i in 0..paths.len() {
+        if used[i] { continue }
+        let p = paths[i][..]
+        if size_of(minus(p[0], end)) < gap { return .Some((i, false)) }
+        if size_of(minus(p[p.len() - 1], end)) < gap { return .Some((i, true)) }
+    }
+    .None
+}
+
+/// A number with 3 digits after the point.
+priv fn short(value: f64) -> str { std.text.fmt_f64_fixed_ties_even(value, 3) }
+
+test "lines in any order and direction become one outline" {
+    let v = dxf_chain([[(0.0, 0.0), (4.0, 0.0)], [(0.0, 3.0), (0.0, 0.0)], [(0.0, 3.0), (4.0, 0.0002)], [(9.0, 9.0)]], 0.001)?
+    assert v == [[(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)]]
+    // a closed path stays, and two lines that go there and back are also closed
+    assert dxf_chain([[(0.0, 0.0), (4.0, 0.0), (0.0, 3.0), (0.0, 0.0)]], 0.001)?[0].len() == 3 && dxf_chain([], 0.001)?.is_empty()
+}
+
+test "an open outline is an error" {
+    let text = refused_because(try dxf_chain([[(0.0, 0.0), (4.0, 0.0)], [(4.0, 0.0), (4.0, 2.5)]], 0.001))
+    assert text == "dxf: open outline, no segment continues at (4.000, 2.500)"
+    let line: Vec<Vec<(f64, f64)>> = [[(0.0, 0.0), (1.0, 0.0)]]
+    assert next_path(line, [false], (1.0, 0.0), 0.001) == .Some((0, true)) && next_path(line, [true], (1.0, 0.0), 0.001) == .None
+    assert short(1.0) == "1.000"
+}

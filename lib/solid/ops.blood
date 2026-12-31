@@ -1,0 +1,129 @@
+/// The methods of a solid.
+namespace bloodcad
+
+/// A distance (mm) or an angle (degrees) for each axis.
+@derive(Copy)
+pub struct Axes {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub z: f64 = 0.0
+}
+
+pub fn Solid.add(a: Solid, b: Solid) -> Solid needs { Kernel } fails { Error } { Kernel.boolean(a, b, .Add)? }
+pub fn Solid.cut(a: Solid, b: Solid) -> Solid needs { Kernel } fails { Error } { Kernel.boolean(a, b, .Cut)? }
+pub fn Solid.common(a: Solid, b: Solid) -> Solid needs { Kernel } fails { Error } { Kernel.boolean(a, b, .Common)? }
+
+pub fn Solid.translate(a: Solid, by: Axes) -> Solid needs { Kernel } fails { Error } {
+    Kernel.translate(a, by.x, by.y, by.z)?
+}
+
+/// Angles in degrees. The axes of the rotation go through `origin`.
+@derive(Copy)
+pub struct Rotation {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub z: f64 = 0.0
+    pub origin: (f64, f64, f64) = ORIGIN
+}
+
+/// Rotate about the world axes: x first, then y, then z.
+pub fn Solid.rotate(a: Solid, by: Rotation) -> Solid needs { Kernel } fails { Error } {
+    let (x, y, z) = by.origin
+    if by.origin == ORIGIN { return Kernel.rotate(a, by.x, by.y, by.z)? }
+    Kernel.translate(Kernel.rotate(Kernel.translate(a, -x, -y, -z)?, by.x, by.y, by.z)?, x, y, z)?
+}
+
+pub fn Solid.volume(a: Solid) -> f64 needs { Kernel } fails { Error } { Kernel.volume(a)? }
+pub fn Solid.bounds(a: Solid) -> Bounds needs { Kernel } fails { Error } { Kernel.bounds(a)? }
+pub fn Solid.is_empty(a: Solid) -> bool needs { Kernel } fails { Error } { Kernel.is_empty(a)? }
+
+/// True if the solid has exact surfaces, so that `step` can write it.
+pub fn Solid.is_exact(a: Solid) -> bool needs { Kernel } fails { Error } { Kernel.is_exact(a)? }
+
+/// The bodies that do not touch, as different solids.
+pub fn Solid.decompose(a: Solid) -> Vec<Solid> needs { Kernel } fails { Error } { Kernel.decompose(a)? }
+
+/// The outline of the solid from +z, as polygons.
+pub fn Solid.project(a: Solid) -> Shape needs { Kernel } fails { Error } { Kernel.project(a)? }
+
+/// The cut of the solid at the height z.
+pub fn Solid.slice(a: Solid, z: f64) -> Shape needs { Kernel } fails { Error } { Kernel.slice(a, z)? }
+
+pub fn Solid.mesh(a: Solid) -> Mesh needs { Kernel } fails { Error } { Kernel.mesh(a)? }
+
+/// The binary STL file as bytes.
+pub fn Solid.stl(a: Solid) -> Vec<u8> needs { Kernel } fails { Error } { stl_bytes(Kernel.mesh(a)?) }
+
+/// The STEP file as bytes. The solid must be exact.
+pub fn Solid.step(a: Solid) -> Vec<u8> needs { Kernel } fails { Error } { Kernel.step(a)? }
+
+/// The STEP file of an assembly. Each part keeps its name and its color. Each part must be exact.
+pub fn step_assembly(name: str, parts: Vec<Part>) -> Vec<u8> needs { Kernel } fails { Error } {
+    Kernel.step_assembly(name, parts)?
+}
+
+/// The solid of a STEP file, in mm. A file with many solids gives one solid with many bodies.
+pub fn read_step(bytes: Vec<u8>) -> Solid needs { Kernel } fails { Error } { Kernel.read_step(bytes)? }
+
+priv fn check_booleans() needs { Kernel } fails { Error } {
+    let a = cube(4.0, 4.0, 4.0)?
+    let b = cube(4.0, 4.0, 4.0)?.translate(x: 3.0)?
+    assert near(a.add(b)?.volume()?, 112.0) && is_box(a.add(b)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 4.0])
+    assert near(a.cut(b)?.volume()?, 48.0) && is_box(a.cut(b)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 4.0, 4.0])
+    assert near(a.common(b)?.volume()?, 16.0) && is_box(a.common(b)?.bounds()?, [3.0, 0.0, 0.0, 4.0, 4.0, 4.0])
+}
+
+test "add, cut, and common" {
+    provide { Kernel.Exact } { check_booleans()? }
+    provide { Kernel.Mesh } { check_booleans()? }
+}
+
+priv fn check_moves() needs { Kernel } fails { Error } {
+    let a = cube(1.0, 2.0, 3.0)?
+    assert is_box(a.translate(x: 10.0, y: 20.0, z: 30.0)?.bounds()?, [10.0, 20.0, 30.0, 11.0, 22.0, 33.0])
+    assert is_box(a.translate(y: 5.0)?.bounds()?, [0.0, 5.0, 0.0, 1.0, 7.0, 3.0])
+    assert is_box(a.rotate(x: 90.0)?.bounds()?, [0.0, -3.0, 0.0, 1.0, 0.0, 2.0])
+    assert is_box(a.rotate(y: 90.0)?.bounds()?, [0.0, 0.0, -1.0, 3.0, 2.0, 0.0])
+    assert is_box(a.rotate(z: 90.0)?.bounds()?, [-2.0, 0.0, 0.0, 0.0, 1.0, 3.0])
+    // x is first, then z. The other order gives a different box
+    assert is_box(a.rotate(x: 90.0, z: 90.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 1.0, 2.0])
+    // about a point: the corner at that point does not move
+    assert is_box(a.rotate(z: 90.0, origin: (1.0, 2.0, 3.0))?.bounds()?, [1.0, 1.0, 0.0, 3.0, 2.0, 3.0])
+    // the first solid does not change
+    assert is_box(a.bounds()?, [0.0, 0.0, 0.0, 1.0, 2.0, 3.0])
+}
+
+test "translate and rotate" {
+    provide { Kernel.Exact } { check_moves()? }
+    provide { Kernel.Mesh } { check_moves()? }
+}
+
+priv fn check_measures() needs { Kernel, Engine } fails { Error } {
+    let a = cube(4.0, 3.0, 2.0)?.add(cube(1.0, 1.0, 1.0)?.translate(x: 9.0)?)?
+    assert !a.is_empty()? && a.is_exact()? == Engine.is_exact()
+    let bodies = a.decompose()?
+    assert bodies.len() == 2 && near(bodies[0].volume()? + bodies[1].volume()?, 25.0)
+    assert near(a.project()?.area()?, 13.0)
+    assert near(a.slice(0.5)?.area()?, 13.0) && near(a.slice(1.5)?.area()?, 12.0) && a.slice(5.0)?.is_empty()?
+    let m = a.mesh()?
+    assert m.is_closed() && near(m.volume(), 25.0) && m.triangle_count() == 24
+    assert a.stl()?.len() == 84 + 50 * 24
+}
+
+test "measure a solid, and look at it from the top" {
+    provide { Kernel.Exact } { check_measures()? }
+    provide { Kernel.Mesh } { check_measures()? }
+}
+
+test "only the exact kernel writes a STEP file" {
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert std.text.from_utf8(a.step()?)?.starts_with("ISO-10303-21;")
+        assert std.text.from_utf8(step_assembly("two", [Part { name: "one", solid: a }])?)?.contains("'one'")
+    }
+    provide { Kernel.Mesh } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert (try a.step()) is .Err(_)
+        assert (try step_assembly("two", [Part { name: "one", solid: a }])) is .Err(_)
+    }
+}

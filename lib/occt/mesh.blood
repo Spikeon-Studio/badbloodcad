@@ -1,0 +1,18 @@
+/// The mesh of an exact solid.
+namespace bloodcad
+
+priv fn occ_mesh(c: Ctx, a: u32) -> Mesh needs { Occt } fails { Error } {
+    must(c, "mesh", Occt.mesh(c, a))?
+    let (points, triangles) = take_arrays(c)
+    let raw = Mesh { points, triangles }
+    raw.tidy()
+}
+
+test "the mesh of a cylinder is closed, and its volume is a little too small" {
+    provide { Kernel.Exact } {
+        let m = cylinder(h: 10.0, d: 20.0)?.mesh()?
+        let lost = 1000.0 * std.f64.PI - m.volume()
+        assert m.is_closed()
+        assert lost > 0.0 && lost < 10.0 * 2.0 * std.f64.PI * 10.0 * 0.01
+    }
+}

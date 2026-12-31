@@ -1,0 +1,57 @@
+/// Move, turn, and transform a solid.
+namespace bloodcad
+
+priv fn solid_translate(mut t: Table, a: Solid, x: f64, y: f64, z: f64) -> Solid needs { Occt, Manifold } fails { Error } {
+    if solid_at(t, a)?.occ is .Some(o) {
+        let c = ctx_of(t)?
+        let id: u32 = 0
+        must(c, "translate", Occt.translate(c, o, x, y, z, mut id))?
+        return add_exact(mut t, id)
+    }
+    let m = man_at(mut t, a)?
+    add_man(mut t, "translate", Manifold.translate(Manifold.alloc(), m, x, y, z))?
+}
+
+priv fn solid_rotate(mut t: Table, a: Solid, x: f64, y: f64, z: f64) -> Solid needs { Occt, Manifold } fails { Error } {
+    if solid_at(t, a)?.occ is .Some(o) {
+        let c = ctx_of(t)?
+        let id: u32 = 0
+        must(c, "rotate", Occt.rotate(c, o, x, y, z, mut id))?
+        return add_exact(mut t, id)
+    }
+    let m = man_at(mut t, a)?
+    add_man(mut t, "rotate", Manifold.rotate(Manifold.alloc(), m, x, y, z))?
+}
+
+/// Apply a matrix: 3 rows of 4 numbers. If OCCT gives no valid solid, the result is a mesh.
+priv fn solid_transform(mut t: Table, a: Solid, k: [f64; 12]) -> Solid needs { Occt, Manifold } fails { Error } {
+    let n = cross((k[0], k[1], k[2]), (k[4], k[5], k[6]))
+    let size = n.0 * k[8] + n.1 * k[9] + n.2 * k[10]
+    if !(std.f64.abs(size) > 1e-12) { fail Error { op: "transform", message: "the matrix makes the solid flat" } }
+    if solid_at(t, a)?.occ is .Some(o) {
+        let c = ctx_of(t)?
+        let id: u32 = 0
+        let made = try { done(c, "transform", Occt.transform(c, o, k, mut id))? } catch { Error { .. } => false }
+        if made { return add_exact(mut t, id) }
+    }
+    let m = man_at(mut t, a)?
+    // Manifold wants the columns
+    let out = Manifold.transform(Manifold.alloc(), m, k[0], k[4], k[8], k[1], k[5], k[9], k[2], k[6], k[10], k[3], k[7], k[11])
+    add_man(mut t, "transform", out)?
+}
+
+/// The box of a block after a move, a rotation around two axes, and `orient`.
+priv fn moved_box() -> Bounds needs { Kernel } fails { Error } {
+    let a = cube(1.0, 2.0, 3.0)?.translate(x: 10.0)?.rotate(x: 90.0, z: 90.0)?
+    a.orient((0.0, 1.0, 0.0), origin: (0.0, 0.0, 5.0), x_axis: .Some((1.0, 0.0, 0.0)))?.bounds()?
+}
+
+/// The rotation gives x 0 to 3, y 10 to 11, z 0 to 2. Then y becomes -z, z becomes y, and the solid goes up by 5.
+priv fn is_moved_box(b: Bounds) -> bool {
+    near(b.x0, 0.0) && near(b.x1, 3.0) && near(b.y0, 0.0) && near(b.y1, 2.0) && near(b.z0, -6.0) && near(b.z1, -5.0)
+}
+
+test "a move, a rotation, and orient give the same box in the two kernels" {
+    provide { Kernel.Exact } { assert is_moved_box(moved_box()?) }
+    provide { Kernel.Mesh } { assert is_moved_box(moved_box()?) }
+}

@@ -1,0 +1,86 @@
+/// The functions that change only the mesh of a solid. The result is a mesh.
+namespace bloodcad
+
+priv fn solid_remesh(mut t: Table, a: Solid, how: Remesh) -> Solid needs { Occt, Manifold } fails { Error } {
+    let m = man_at(mut t, a)?
+    match how {
+        .Original => add_man(mut t, "as_original", Manifold.as_original(Manifold.alloc(), m))?,
+        .Refine(n) => {
+            if n < 1 { fail Error { op: "refine", message: "the number of parts must be 1 or more" } }
+            add_man(mut t, "refine", Manifold.refine(Manifold.alloc(), m, n.to_i32()))?
+        },
+        .RefineTo(length) => {
+            if !(length > 0.0) { fail Error { op: "refine_edges", message: "the length must be more than 0" } }
+            add_man(mut t, "refine_edges", Manifold.refine_to(Manifold.alloc(), m, length))?
+        },
+        .Simplify(tolerance) => add_man(mut t, "simplify", Manifold.simplify(Manifold.alloc(), m, tolerance))?,
+        .Smooth(sharp_angle, smoothness) => {
+            add_man(mut t, "smooth", Manifold.smooth(Manifold.alloc(), m, sharp_angle, smoothness))?
+        },
+    }
+}
+
+/// A solid from triangles. The points at one place become one point.
+priv fn solid_of_mesh(mut t: Table, m: Mesh) -> Solid needs { Manifold } fails { Error } {
+    if m.triangles.is_empty() { return add_solid(mut t, .None, .Some(Manifold.empty(Manifold.alloc()))) }
+    let n = m.points.len() / 3
+    if m.points.len() % 3 != 0 || m.triangles.len() % 3 != 0 || m.triangles.any({ i => i >= n }) {
+        fail Error { op: "mesh", message: "a triangle does not have 3 points of the mesh" }
+    }
+    let gl = Manifold.gl_new(Manifold.gl_alloc(), m.points, n, 3, m.triangles, m.triangle_count())
+    let merged = Manifold.gl_merge(Manifold.gl_alloc(), gl)
+    Manifold.gl_free(gl)
+    let out = Manifold.gl_solid(Manifold.alloc(), merged)
+    Manifold.gl_free(merged)
+    add_man(mut t, "mesh", out)?
+}
+
+/// The mesh, and the Gaussian and the mean curvature at each of its points.
+priv fn solid_curvature(mut t: Table, a: Solid) -> Curvature needs { Occt, Manifold } fails { Error } {
+    let m = Manifold.curvature(Manifold.alloc(), man_at(mut t, a)?, 0, 1)
+    defer Manifold.free(m)
+    let (values, n, triangles) = values_of(m)
+    let points = values.len() / std.num.max(n, 1)
+    let out = Curvature { mesh: Mesh { points: [], triangles }, gaussian: [], mean: [] }
+    for i in 0..points {
+        push_all(mut out.mesh.points, [values[n * i], values[n * i + 1], values[n * i + 2]])
+        out.gaussian.push(values[n * i + 3])
+        out.mean.push(values[n * i + 4])
+    }
+    out
+}
+
+test "a mesh with 3 points for each triangle becomes closed" {
+    let b = block_mesh(2.0, 3.0, 4.0)
+    let soup = Mesh { points: [], triangles: [i for i in 0..36] }
+    for k in b.triangles { push_all(mut soup.points, [b.points[3 * k], b.points[3 * k + 1], b.points[3 * k + 2]]) }
+    provide { Occt, Manifold, Engine.Manifold } {
+        let m = open_table()
+        defer close_table(move m)
+        let ran = std.sync.Mutex.with(m) { mut t =>
+            let s = solid_of_mesh(mut t, soup)?
+            assert solid_volume(mut t, s)? == 24.0 && Manifold.point_count(man_at(mut t, s)?) == 8
+            assert solid_is_empty(t, solid_of_mesh(mut t, Mesh { points: [], triangles: [] })?)?
+            let lost = Mesh { points: soup.points.clone(), triangles: [0, 1, 99] }
+            assert (try solid_of_mesh(mut t, lost)) is .Err(_)
+            soup.triangles.truncate(33)
+            assert (try solid_of_mesh(mut t, soup)) is .Err(_)
+            true
+        }
+        assert ran
+    }
+}
+
+test "a ball of 2 mm has the Gaussian curvature 1/4 and the mean curvature 1" {
+    provide { Kernel.Mesh } {
+        let c = Kernel.curvature(sphere(r: 2.0, segments: 128)?)?
+        let n = c.gaussian.len()
+        assert n > 1000 && c.mean.len() == n && c.mesh.points.len() == 3 * n && c.mesh.is_closed()
+        let (gaussian, mean): (f64, f64) = (0.0, 0.0)
+        for i in 0..n {
+            gaussian += c.gaussian[i] / n.to_f64()
+            mean += c.mean[i] / n.to_f64()
+        }
+        assert std.f64.abs(gaussian - 0.25) < 0.01 && std.f64.abs(mean - 1.0) < 0.02
+    }
+}

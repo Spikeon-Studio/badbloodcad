@@ -1,0 +1,72 @@
+/// The directions of the triangles of a mesh.
+namespace bloodcad
+
+/// The direction to the outside for each triangle, with the length 1. A triangle with no area has (0, 0, 0).
+pub fn Mesh.normals(m: Mesh) -> Vec<(f64, f64, f64)> {
+    let out: Vec<(f64, f64, f64)> = []
+    for t in 0..m.triangle_count() {
+        let (a, b, c) = (m.corner(3 * t), m.corner(3 * t + 1), m.corner(3 * t + 2))
+        out.push(with_length_1(cross(minus3(b, a), minus3(c, a))))
+    }
+    out
+}
+
+@derive(Copy)
+pub struct SmoothNormals {
+    /// The largest angle (degrees) between two triangles of a smooth surface. An edge with a larger angle stays sharp.
+    pub angle: f64 = 30.0
+}
+
+/// A direction for each corner of each triangle, for a picture of a smooth surface: the mean of the directions of the
+/// triangles at the point that are not more than `angle` degrees from the direction of the triangle.
+pub fn Mesh.smooth_normals(m: Mesh, options: SmoothNormals = SmoothNormals {}) -> Vec<(f64, f64, f64)> {
+    let flat = m.normals()
+    let at_point: Vec<Vec<u64>> = [[] for _ in 0..m.points.len() / 3]
+    for t in 0..flat.len() { for k in 0..3 { at_point[m.triangles[3 * t + k]].push(t) } }
+    let limit = std.f64.cos(options.angle * std.f64.PI / 180.0) - 1e-12
+    let out: Vec<(f64, f64, f64)> = []
+    for t in 0..flat.len() {
+        for k in 0..3 {
+            let sum: (f64, f64, f64) = (0.0, 0.0, 0.0)
+            for other in at_point[m.triangles[3 * t + k]] { if dot3(flat[t], flat[other]) >= limit { sum = plus3(sum, flat[other]) } }
+            out.push(with_length_1(sum))
+        }
+    }
+    out
+}
+
+/// The point at place i of the list `triangles`.
+pub fn Mesh.corner(m: Mesh, i: u64) -> (f64, f64, f64) {
+    let p = 3 * m.triangles[i]
+    (m.points[p], m.points[p + 1], m.points[p + 2])
+}
+
+priv fn with_length_1(v: (f64, f64, f64)) -> (f64, f64, f64) {
+    let n = length(v)
+    if n > 0.0 { times3(v, 1.0 / n) } else { (0.0, 0.0, 0.0) }
+}
+
+test "the directions of the sides of a block" {
+    let n = block_mesh(1.0, 2.0, 3.0).normals()
+    assert n.len() == 12 && n.all({ v => near(std.f64.abs(v.0) + std.f64.abs(v.1) + std.f64.abs(v.2), 1.0) })
+    let sum: (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for v in n { sum = plus3(sum, v) }
+    assert length(sum) < 1e-12
+    let flat = Mesh { points: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0], triangles: [0, 1, 2] }
+    assert flat.normals() == [(0.0, 0.0, 0.0)] && flat.corner(1) == (1.0, 0.0, 0.0)
+}
+
+test "a block stays sharp, and a ball becomes smooth" {
+    let block = block_mesh(1.0, 2.0, 3.0)
+    let flat = block.normals()
+    let v = block.smooth_normals()
+    for i in 0..v.len() { assert length(minus3(v[i], flat[i / 3])) < 1e-12 }
+    // with a limit of more than 90 degrees, the corners of the block are round
+    let round = block.smooth_normals(angle: 91.0)
+    assert round.all({ n => std.f64.abs(n.0) > 0.1 && std.f64.abs(n.1) > 0.1 && std.f64.abs(n.2) > 0.1 })
+    provide { Kernel.Mesh } {
+        let ball = sphere(r: 1.0, segments: 48)?.mesh()?
+        let smooth = ball.smooth_normals()
+        for i in 0..smooth.len() { assert dot3(smooth[i], ball.corner(i)) > 0.999 }
+    }
+}

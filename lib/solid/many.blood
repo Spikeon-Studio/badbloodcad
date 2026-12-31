@@ -1,0 +1,33 @@
+/// Booleans of many solids.
+namespace bloodcad
+
+/// Remove all the cutters from `base`.
+pub fn difference(base: Solid, cutters: Vec<Solid>) -> Solid needs { Kernel } fails { Error } {
+    let out = base
+    for s in cutters { out = out.cut(s)? }
+    out
+}
+
+/// The part that all the solids have in common. It is empty if the list is empty.
+pub fn intersection(items: Vec<Solid>) -> Solid needs { Kernel } fails { Error } {
+    if items.is_empty() { return empty()? }
+    let out = items[0]
+    for i in 1..items.len() { out = out.common(items[i])? }
+    out
+}
+
+priv fn check_many() needs { Kernel, Engine } fails { Error } {
+    let a = cube(4.0, 4.0, 2.0)?
+    let (b, c) = (a.translate(x: 1.0)?, a.translate(y: 3.0)?)
+    let left = difference(a, [b, c])?
+    assert near(left.volume()?, 3.0 * 2.0) && left.is_exact()? == Engine.is_exact()
+    assert difference(a, [])? == a && difference(a, [a])?.is_empty()?
+    let all = intersection([a, b, c])?
+    assert near(all.volume()?, 3.0 * 2.0) && all.is_exact()? == Engine.is_exact()
+    assert intersection([a])? == a && intersection([])?.is_empty()? && intersection([a, a.translate(x: 9.0)?, b])?.is_empty()?
+}
+
+test "remove many solids, and the common part of many solids" {
+    provide { Kernel.Exact } { check_many()? }
+    provide { Kernel.Mesh } { check_many()? }
+}

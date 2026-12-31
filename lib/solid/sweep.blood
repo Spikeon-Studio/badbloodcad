@@ -1,0 +1,120 @@
+/// A flat shape that moves along a path.
+namespace bloodcad
+
+/// `twist`: a turn (degrees) of the shape from the start to the end of the path. `closed`: the last point joins the first,
+/// and the solid has no end faces. `smooth`: the path of an exact solid is a smooth curve through the points, not lines
+/// with round corners. `x_axis`: the direction of the x axis of the shape at the start. The default is the world z axis,
+/// or x if the path starts along z.
+@derive(Copy)
+pub struct Sweep {
+    pub twist: f64 = 0.0
+    pub closed: bool = false
+    pub smooth: bool = true
+    pub x_axis: Option<(f64, f64, f64)> = .None
+}
+
+/// Move the shape along the path. The shape is square to the path, and its (0, 0) is on the path. The shape turns as little
+/// as it can, so a bent tube does not twist. The radius of a bend must be larger than the shape.
+/// With a twist, or if OCCT gives no valid solid, the result is a mesh with lines between the points. Thus use many points
+/// for a curve.
+pub fn sweep(shape: Shape, path: Vec<(f64, f64, f64)>, options: Sweep = Sweep {}) -> Solid needs { Kernel } fails { Error } {
+    let p = path.clone()
+    if options.closed && p.len() > 1 && length(minus3(p[0], p[p.len() - 1])) < 1e-9 { p.truncate(p.len() - 1) }
+    if p.len() < if options.closed { 3 } else { 2 } { fail Error { op: "sweep", message: "the path has too few points" } }
+    let f = path_frames(p, options.closed, options.x_axis)?
+    if options.twist == 0.0 {
+        let start = frame(f.along[0], Orient { origin: p[0], x_axis: .Some(f.x[0]) })?
+        if Kernel.sweep(shape, start, p, options.closed, options.smooth)? is .Some(s) { return s }
+    }
+    let loops = Kernel.flat_loops(shape)?
+    if loops.is_empty() { return Kernel.empty()? }
+    Kernel.of_mesh(sweep_mesh(loops, Kernel.triangles(loops), p, f, options))?
+}
+
+/// The outlines at each point of the path, and the triangles between them. `ends` has the triangles of the flat shape.
+priv fn sweep_mesh(loops: Vec<Vec<(f64, f64)>>, ends: Vec<u64>, path: Vec<(f64, f64, f64)>, f: Frames, options: Sweep) -> Mesh {
+    let points: Vec<f64> = []
+    let triangles: Vec<u64> = []
+    let n = path.len()
+    let ring = loops.fold(0, { sum, l => sum + l.len() })
+    for i in 0..n {
+        let angle = f.part[i] * (options.twist * std.f64.PI / 180.0 - f.error)
+        let (c, s) = (std.f64.cos(angle), std.f64.sin(angle))
+        let y = cross(f.along[i], f.x[i])
+        let u = plus3(times3(f.x[i], c), times3(y, s))
+        let v = minus3(times3(y, c), times3(f.x[i], s))
+        for l in loops {
+            for q in l {
+                let at = plus3(path[i], plus3(times3(u, q.0), times3(v, q.1)))
+                push_all(mut points, [at.0, at.1, at.2])
+            }
+        }
+    }
+    for i in 0..if options.closed { n } else { n - 1 } {
+        let first = i * ring
+        let next = (i + 1) % n * ring
+        let from: u64 = 0
+        for l in loops {
+            for k in 0..l.len() {
+                let (a, b) = (from + k, from + (k + 1) % l.len())
+                push_all(mut triangles, [first + a, first + b, next + a, first + b, next + b, next + a])
+            }
+            from += l.len()
+        }
+    }
+    if !options.closed {
+        let last = (n - 1) * ring
+        for k in 0..ends.len() / 3 {
+            push_all(mut triangles, [ends[3 * k], ends[3 * k + 2], ends[3 * k + 1]])
+            push_all(mut triangles, [last + ends[3 * k], last + ends[3 * k + 1], last + ends[3 * k + 2]])
+        }
+    }
+    Mesh { points, triangles }
+}
+
+/// Points on a circle with the radius r around the z axis.
+priv fn hoop(r: f64, n: u64) -> Vec<(f64, f64, f64)> { [(p.0, p.1, 0.0) for p in on_circle(r, 0.0, 360.0 - 360.0 / n.to_f64(), n - 1)] }
+
+priv fn check_sweep() needs { Kernel, Engine } fails { Error } {
+    let tube = square(4.0, 4.0, center: true)?.cut(square(2.0, 2.0, center: true)?)?
+    let straight = sweep(tube, [(1.0, 0.0, 0.0), (1.0, 5.0, 0.0), (1.0, 9.0, 0.0)])?
+    assert straight.is_exact()? == Engine.is_exact() && near(straight.volume()?, 108.0)
+    assert is_box(straight.bounds()?, [-1.0, 0.0, -2.0, 3.0, 9.0, 2.0]) && straight.mesh()?.is_closed()
+    // a ring: the area of the shape, multiplied by the length of the path of its center
+    let ring = sweep(tube, hoop(10.0, 72), closed: true)?
+    assert std.f64.abs(ring.volume()? - 12.0 * 20.0 * std.f64.PI) < 2.0 && ring.mesh()?.is_closed()
+    assert ring.genus()? == 1
+    // x of the shape is y of the world
+    let bar = sweep(square(3.0, 1.0)?, [(0.0, 0.0, 0.0), (0.0, 0.0, 2.0)], x_axis: .Some((0.0, 1.0, 0.0)))?
+    assert is_box(bar.bounds()?, [-1.0, 0.0, 0.0, 0.0, 3.0, 2.0])
+    // a twist of 180 degrees along a straight path keeps the area of the ends. The volume is more than 60, because each
+    // side has two triangles for a step of 4.5 degrees
+    let up: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.5 * i.to_f64()) for i in 0..41]
+    let turned = sweep(square(3.0, 1.0, center: true)?, up, twist: 180.0)?
+    assert !turned.is_exact()? && std.f64.abs(turned.volume()? - 62.55365) < 1e-5 && near(turned.slice(20.0 - 1e-9)?.area()?, 3.0)
+}
+
+test "a tube along a line, a ring, and a twist" {
+    provide { Kernel.Exact } { check_sweep()? }
+    provide { Kernel.Mesh } { check_sweep()? }
+}
+
+test "a path with lines has round corners in the exact kernel" {
+    provide { Kernel.Exact } {
+        let path: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (10.0, 10.0, 0.0)]
+        let s = sweep(circle(r: 1.0)?, path, smooth: false)?
+        // the two rods, without the part that they have in common, and a quarter of a ball
+        assert s.is_exact()? && std.f64.abs(s.volume()? - std.f64.PI * (20.0 + 1.0 / 3.0) + 4.0 / 3.0) < 1e-3
+        assert near(s.bounds()?.x1, 11.0)
+    }
+}
+
+test "a wrong path is an error" {
+    provide { Kernel.Mesh } {
+        let a = square(1.0, 1.0)?
+        assert refused_because(try sweep(a, [(0.0, 0.0, 0.0)])) == "sweep: the path has too few points"
+        let two: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)]
+        assert refused_because(try sweep(a, two, closed: true)) == "sweep: the path has too few points"
+        assert sweep(empty_shape()?, [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)])?.is_empty()?
+    }
+}

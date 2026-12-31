@@ -1,0 +1,81 @@
+/// Change the points of a flat shape.
+namespace bloodcad
+
+/// The number of outlines and holes.
+pub fn Shape.num_contour(a: Shape) -> u64 needs { Kernel } fails { Error } { Kernel.flat_loops(a)?.len() }
+
+/// The number of points in the polygons.
+pub fn Shape.num_vert(a: Shape) -> u64 needs { Kernel } fails { Error } {
+    let n: u64 = 0
+    for l in Kernel.flat_loops(a)? { n += l.len() }
+    n
+}
+
+/// Remove the points that move no line more than `epsilon` (mm). An exact shape comes back unchanged.
+pub fn Shape.simplify(a: Shape, epsilon: f64) -> Shape needs { Kernel } fails { Error } {
+    if Kernel.flat_is_exact(a)? { a } else { Kernel.flat_simplify(a, epsilon)? }
+}
+
+/// Move each point of the polygons. The result is a mesh. Use `refine_to_length` first, so that a line can bend.
+pub fn Shape.warp(a: Shape, place: ((f64, f64)) -> (f64, f64)) -> Shape needs { Kernel } fails { Error } {
+    let out: Vec<Vec<(f64, f64)>> = []
+    for l in Kernel.flat_loops(a)? { out.push([place((p.0, p.1)) for p in l]) }
+    // a function can turn the loops, so the sum of a face can be negative
+    Kernel.flat_mesh(out, .NonZero)?
+}
+
+/// Divide the lines that are longer than `length` (mm) into equal parts. The result is a mesh.
+pub fn Shape.refine_to_length(a: Shape, length: f64) -> Shape needs { Kernel } fails { Error } {
+    if !(length > 0.0) { fail Error { op: "refine_to_length", message: "the length must be more than 0" } }
+    let out: Vec<Vec<(f64, f64)>> = []
+    for l in Kernel.flat_loops(a)? { out.push(refined_loop(l, length)) }
+    Kernel.flat_mesh(out, .EvenOdd)?
+}
+
+priv fn refined_loop(l: Vec<(f64, f64)>, length: f64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for i in 0..l.len() {
+        let (p, q) = (l[i], l[(i + 1) % l.len()])
+        let parts = std.num.max(std.f64.ceil(std.f64.sqrt(distance2(p, q)) / length), 1.0)
+        for k in 0..parts.to_u64() {
+            let s = k.to_f64() / parts
+            out.push((p.0 + (q.0 - p.0) * s, p.1 + (q.1 - p.1) * s))
+        }
+    }
+    out
+}
+
+test "a refined loop has short lines, and keeps its points" {
+    let l = refined_loop([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0)], 1.0)
+    assert l[0..5] == [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (3.0, 1.0)] && l.len() == 8
+    for i in 0..8 { assert distance2(l[i], l[(i + 1) % 8]) <= 1.0 + 1e-9 }
+}
+
+priv fn check_points() needs { Kernel, Engine } fails { Error } {
+    let frame = square(9.0, 9.0)?.cut(square(2.0, 2.0)?.translate(x: 3.0, y: 3.0)?)?
+    assert frame.num_contour()? == 2 && frame.num_vert()? == 8 && empty_shape()?.num_contour()? == 0
+    let fine = frame.refine_to_length(1.0)?
+    assert fine.num_vert()? == 44 && near(fine.area()?, 77.0) && !fine.is_exact()?
+    assert fine.simplify(0.001)?.num_vert()? == 8 && near(fine.simplify(0.001)?.area()?, 77.0)
+    assert (try frame.refine_to_length(0.0)) is .Err(_)
+    if Engine.is_exact() { assert circle(r: 3.0)?.simplify(1.0)?.is_exact()? }
+}
+
+test "count, divide, and remove points" {
+    provide { Kernel.Exact } { check_points()? }
+    provide { Kernel.Mesh } { check_points()? }
+}
+
+priv fn check_flat_warp() needs { Kernel } fails { Error } {
+    let frame = square(9.0, 9.0)?.cut(square(2.0, 2.0)?.translate(x: 3.0, y: 3.0)?)?
+    let wide = frame.warp({ p => (2.0 * p.0 + 1.0, p.1) })?
+    assert !wide.is_exact()? && near(wide.area()?, 154.0) && is_box(wide.bounds()?, [1.0, 0.0, 0.0, 19.0, 9.0, 0.0])
+    // a mirror turns each loop, and the hole stays a hole
+    let turned = frame.warp({ p => (-p.0, p.1) })?
+    assert near(turned.area()?, 77.0) && is_box(turned.bounds()?, [-9.0, 0.0, 0.0, 0.0, 9.0, 0.0])
+}
+
+test "warp moves each point of a shape" {
+    provide { Kernel.Exact } { check_flat_warp()? }
+    provide { Kernel.Mesh } { check_flat_warp()? }
+}

@@ -1,0 +1,53 @@
+/// The exact offset of a flat shape.
+namespace bloodcad
+
+/// Make each outline larger by delta, and each hole smaller. OCCT fails on a face with holes, so each wire is alone.
+priv fn occ_offset(c: Ctx, a: u32, delta: f64, join: Join) -> Option<u32> needs { Occt } fails { Error } {
+    let round: i32 = if join == .Round { 1 } else { 0 }
+    let out: Option<u32> = .None
+    for f in occ_parts(c, a, FACES)? {
+        let body: u32 = 0
+        if !done(c, "offset", Occt.offset_wire(c, f, 0, delta, round, mut body))? { continue }
+        let wires: u64 = 0
+        must(c, "offset", Occt.wire_count(c, f, mut wires))?
+        for i in 1..wires {
+            let hole: u32 = 0
+            if done(c, "offset", Occt.offset_wire(c, f, i, 0.0 - delta, round, mut hole))? {
+                body = flat_must(c, body, hole, .Cut)?
+            }
+        }
+        out = .Some(if out is .Some(o) { flat_must(c, o, body, .Add)? } else { body })
+    }
+    out
+}
+
+priv fn flat_must(c: Ctx, a: u32, b: u32, op: Op) -> u32 needs { Occt } fails { Error } {
+    let .Some(found) = occ_boolean(c, Job { a, b, op, solid: false, want: .None })? else {
+        fail Error { op: "offset", message: "no exact boolean passed the checks" }
+    }
+    found.id
+}
+
+test "the outline becomes larger, and the hole becomes smaller" {
+    provide { Kernel.Exact } {
+        let s = square(20.0, 20.0, center: true)?.cut(square(10.0, 10.0, center: true)?)?
+        let sharp = s.offset(1.0)?
+        assert sharp.is_exact()?
+        assert std.f64.abs(sharp.area()? - (22.0 * 22.0 - 8.0 * 8.0)) < 1e-6
+        // each round corner of the outline has the area of a quarter of a disc
+        let round = square(20.0, 20.0)?.offset(1.0, join: .Round)?
+        assert std.f64.abs(round.area()? - (400.0 + 80.0 + std.f64.PI)) < 1e-6
+    }
+}
+
+test "a hole that becomes too small goes away" {
+    provide { Kernel.Exact } {
+        let s = square(20.0, 20.0, center: true)?.cut(square(2.0, 2.0, center: true)?)?.offset(1.5)?
+        assert std.f64.abs(s.area()? - 529.0) < 1e-6
+        assert s.to_polygons()?.len() == 1
+    }
+}
+
+test "a shape that becomes too small is empty" {
+    provide { Kernel.Exact } { assert square(20.0, 20.0)?.offset(-11.0)?.is_empty()? }
+}

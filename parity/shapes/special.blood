@@ -1,0 +1,76 @@
+/// Shapes that test one special path of the kernel.
+namespace parity
+
+/// An outline with 240 points, as a drawing gives, and its offset.
+priv fn wave(d: f64) -> bloodcad.Shape needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let points: Vec<(f64, f64)> = []
+    for i in 0..240 {
+        let a = 2.0 * std.f64.PI * i.to_f64() / 240.0
+        let r = 60.0 + 12.0 * std.f64.cos(3.0 * a) + 4.0 * std.f64.sin(5.0 * a)
+        points.push((r * std.f64.cos(a), r * std.f64.sin(a)))
+    }
+    bloodcad.polygon(points)?.offset(d, join: .Round)?
+}
+
+pub fn wave_shell() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    slab(wave(0.0)?, 0.0, 50.0)?.cut(slab(wave(-7.0)?, -1.0, 47.0)?)?
+}
+
+/// Three slabs that touch on equal faces.
+pub fn stack() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let a = bloodcad.cube(30.0, 20.0, 5.0)?
+    bloodcad.union([a, a.translate(z: 5.0)?, a.translate(x: 10.0, z: 10.0)?])?
+}
+
+/// A ring with a disc in its hole, and a disc with a hole in that.
+pub fn island() -> bloodcad.Shape needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let ring = bloodcad.square(40.0, 40.0, center: true)?.cut(bloodcad.square(30.0, 30.0, center: true)?)?
+    ring.add(bloodcad.circle(r: 6.0)?.cut(bloodcad.circle(r: 4.0)?)?)?.add(bloodcad.circle(r: 2.0)?)?
+}
+
+pub fn island_solid() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } { island()?.extrude(8.0)? }
+
+/// Two bodies that do not touch, in one solid.
+pub fn two_bodies() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let a = bloodcad.sphere(r: 8.0)?
+    bloodcad.compose([a, bloodcad.cube(10.0, 10.0, 10.0)?.translate(x: 12.0)?])?
+}
+
+/// A tool with two bodies, and a common part with a sphere.
+pub fn sphere_cut() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    bloodcad.cube(30.0, 16.0, 16.0, center: true)?.common(bloodcad.sphere(r: 14.0)?)?.cut(two_bodies()?)?
+}
+
+/// A view of an exact solid is a mesh, so the plate is a mesh too, and it can not be a STEP file.
+pub fn mesh_only() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    jack()?.project()?.extrude(4.0)?.cut(bloodcad.cylinder(h: 6.0, d: 3.0)?.translate(z: -1.0)?)?
+}
+
+/// Two squares with a thin bridge.
+priv fn bridge() -> bloodcad.Shape needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    let a = bloodcad.square(20.0, 20.0)?
+    a.add(a.translate(x: 40.0)?)?.add(bloodcad.square(30.0, 4.0)?.translate(x: 15.0, y: 8.0)?)?
+}
+
+/// The bridge goes away, and two squares stay.
+priv fn split() -> bloodcad.Shape needs { bloodcad.Kernel } fails { bloodcad.Error } { bridge()?.offset(-3.0)? }
+
+/// Nothing stays.
+priv fn vanished() -> bloodcad.Shape needs { bloodcad.Kernel } fails { bloodcad.Error } { bridge()?.offset(-11.0)? }
+
+priv fn special_shapes() needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+    check_solid("wave_shell", wave_shell()?)?
+    check_solid("stack", stack()?)?
+    check_solid("island_solid", island_solid()?)?
+    check_solid("two_bodies", two_bodies()?)?
+    check_solid("sphere_cut", sphere_cut()?)?
+    check_solid("mesh_only", mesh_only()?)?
+    check_shape("island", island()?)?
+    check_shape("split", split()?)?
+    check_shape("vanished", vanished()?)?
+}
+
+test "the special shapes agree with Python" {
+    provide { std.sys.SystemFs, bloodcad.Kernel.Exact } { special_shapes()? }
+    provide { std.sys.SystemFs, bloodcad.Kernel.Mesh } { special_shapes()? }
+}

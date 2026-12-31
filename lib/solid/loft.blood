@@ -1,0 +1,142 @@
+/// A solid through flat shapes, each at its height.
+namespace bloodcad
+
+@derive(Copy)
+pub struct Loft {
+    pub stitch: Stitch = .Arc
+}
+
+/// `ruled`: straight sides between two outlines. If not, the sides are smooth through all the outlines.
+/// `same_edges`: the outlines have the same edges in the same order, so OCCT must not divide them.
+/// `by_corners`: use this for more than two outlines if some of them lose an edge at a corner, as the insets of an outline
+/// do. Two outlines always use it. `limit`: the longest time (s) for OCCT, in a second process (0: no limit).
+@derive(Copy)
+pub struct LoftFaces {
+    pub ruled: bool = false
+    pub same_edges: bool = false
+    pub by_corners: bool = false
+    pub limit: f64 = 0.0
+}
+
+/// One solid through the shapes. The heights must increase. Each shape must be one outline with no holes, and the
+/// outlines can have different numbers of points. The sides are straight between two outlines.
+pub fn loft(shapes: Vec<Shape>, heights: Vec<f64>, options: Loft = Loft {}) -> Solid needs { Kernel } fails { Error } {
+    check_heights(shapes.len(), heights)?
+    let rings: Vec<Vec<(f64, f64)>> = []
+    for s in shapes {
+        let ring = outline_of(s)?
+        rings.push(if rings.is_empty() { ring } else { rolled(ring, rings[rings.len() - 1][0]) })
+    }
+    Kernel.loft(rings, heights, options.stitch)?
+}
+
+/// An exact solid through polygons that all have the same number of points: the point i of a ring goes to the point i of
+/// the next ring. Only for the exact kernel.
+pub fn ruled_loft(rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>) -> Solid needs { Kernel } fails { Error } {
+    if rings.len() != heights.len() || rings.len() < 2 { fail Error { op: "ruled_loft", message: COUNT } }
+    if !rings.all({ r => r.len() == rings[0].len() }) {
+        fail Error { op: "ruled_loft", message: "each ring must have the same number of points" }
+    }
+    Kernel.ruled_loft(rings, heights)?
+}
+
+/// An exact solid through the true curves of the shapes. Each shape must be one outline with no holes. Only for the exact
+/// kernel.
+pub fn loft_faces(shapes: Vec<Shape>, heights: Vec<f64>, options: LoftFaces = LoftFaces {}) -> Solid needs { Kernel } fails { Error } {
+    if shapes.len() != heights.len() || shapes.len() < 2 { fail Error { op: "loft_faces", message: COUNT } }
+    Kernel.loft_faces(shapes, heights, options)?
+}
+
+const COUNT: str = "give two or more outlines, and one height for each"
+
+priv fn check_heights(n: u64, heights: Vec<f64>) fails { Error } {
+    if n != heights.len() || n < 2 { fail Error { op: "loft", message: COUNT } }
+    for i in 1..n {
+        if !(heights[i] > heights[i - 1]) { fail Error { op: "loft", message: "the heights must increase" } }
+    }
+}
+
+/// The one outline of the shape, counterclockwise.
+priv fn outline_of(s: Shape) -> Vec<(f64, f64)> needs { Kernel } fails { Error } {
+    let loops = s.to_polygons()?
+    if loops.len() != 1 { fail Error { op: "loft", message: "each shape must be one outline with no holes" } }
+    let ring = loops[0].clone()
+    if signed_area(ring) < 0.0 { ring.reverse() }
+    ring
+}
+
+/// The same ring, but it starts at the point that is nearest to `p`.
+priv fn rolled(ring: Vec<(f64, f64)>, p: (f64, f64)) -> Vec<(f64, f64)> {
+    let first: u64 = 0
+    for i in 1..ring.len() {
+        if distance2(ring[i], p) < distance2(ring[first], p) { first = i }
+    }
+    [ring[(first + i) % ring.len()] for i in 0..ring.len()]
+}
+
+test "a ring starts at the nearest point" {
+    let ring: Vec<(f64, f64)> = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]
+    assert rolled(ring, (2.0, 2.0)) == [(1.0, 1.0), (0.0, 0.0), (1.0, 0.0)] && rolled(ring, (0.1, 0.0)) == ring
+}
+
+priv fn check_loft() needs { Kernel, Engine } fails { Error } {
+    let (low, high) = (square(4.0, 4.0, center: true)?, square(2.0, 2.0, center: true)?)
+    // a pyramid with a flat top
+    let a = loft([low, high], [1.0, 4.0])?
+    assert a.is_exact()? == Engine.is_exact() && near(a.volume()?, 28.0)
+    assert is_box(a.bounds()?, [-2.0, -2.0, 1.0, 2.0, 2.0, 4.0])
+    assert near(loft([low, high], [1.0, 4.0], stitch: .Shortest)?.volume()?, 28.0)
+    // three outlines
+    assert near(loft([low, high, low], [0.0, 3.0, 6.0])?.volume()?, 56.0)
+    // a different number of points: a square and a circle
+    let round = loft([low, circle(r: 2.0)?], [0.0, 3.0])?
+    assert round.volume()? > 3.0 * 12.0 && round.volume()? < 3.0 * 16.0 && round.mesh()?.is_closed()
+}
+
+test "a loft through two and three outlines" {
+    provide { Kernel.Exact } { check_loft()? }
+    provide { Kernel.Mesh } { check_loft()? }
+}
+
+test "a loft with a wrong input is an error" {
+    provide { Kernel.Mesh } {
+        let a = square(1.0, 1.0)?
+        assert refused_because(try loft([a], [0.0])) == "loft: $COUNT"
+        assert refused_because(try loft([a, a], [0.0])) == "loft: $COUNT"
+        assert refused_because(try loft([a, a], [1.0, 1.0])) == "loft: the heights must increase"
+        let two = a.add(a.translate(x: 5.0)?)?
+        assert refused_because(try loft([a, two], [0.0, 1.0])) == "loft: each shape must be one outline with no holes"
+        assert refused_because(try ruled_loft([[(0.0, 0.0)], []], [0.0, 1.0])) == "ruled_loft: each ring must have the same number of points"
+        let ring: Vec<(f64, f64)> = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]
+        assert refused_because(try ruled_loft([ring.clone(), ring], [0.0, 1.0])) == "ruled_loft: this function needs the exact kernel"
+        assert refused_because(try loft_faces([a, a], [0.0, 1.0])) == "loft_faces: this function needs the exact kernel"
+    }
+}
+
+test "a ruled loft joins the points with the same number" {
+    provide { Kernel.Exact } {
+        let low: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+        let s = ruled_loft([low.clone(), [(p.0 / 2.0 + 1.0, p.1 / 2.0 + 1.0) for p in low]], [0.0, 3.0])?
+        assert s.is_exact()? && near(s.volume()?, 28.0) && s.edges()?.len() == 12
+        // the heights can also decrease
+        assert near(ruled_loft([low.clone(), low], [2.0, -1.0])?.volume()?, 48.0)
+    }
+}
+
+test "a loft through true curves" {
+    provide { Kernel.Exact } {
+        // a cone with a flat top has two circles and one side
+        let cone = loft_faces([circle(r: 2.0)?, circle(r: 1.0)?], [0.0, 3.0], ruled: true)?
+        assert near(cone.volume()?, 7.0 * std.f64.PI) && cone.edges()?.len() == 2
+        // the round corners of the outer square become sharp corners of the inner square
+        let outline = square(20.0, 20.0, center: true)?.offset(2.0, join: .Round)?
+        let inner = outline.offset(-3.0, join: .Round)?
+        assert outline.extrude(1.0)?.edges()?.len() == 16 && inner.extrude(1.0)?.edges()?.len() == 12
+        let s = loft_faces([outline, inner], [0.0, 3.0], ruled: true)?
+        let mean = (outline.area()? + inner.area()?) / 2.0
+        assert s.is_exact()? && s.mesh()?.is_closed() && std.f64.abs(s.volume()? - 3.0 * mean) < 0.02 * 3.0 * mean
+        assert refused_because(try loft_faces([outline], [0.0])) == "loft_faces: $COUNT"
+        let ring = outline.cut(inner)?
+        assert refused_because(try loft_faces([ring, inner], [0.0, 1.0])) == "loft_faces: each shape of a loft must be one outline with no holes"
+    }
+}

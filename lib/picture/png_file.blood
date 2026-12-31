@@ -1,0 +1,54 @@
+/// A picture as a PNG file.
+namespace bloodcad
+
+/// The bytes of a PNG file. `pixels` has red, green, and blue for each pixel, row after row from the top.
+pub fn png_file(pixels: Vec<u8>, width: u64, height: u64) -> Vec<u8> fails { Error } {
+    if width == 0 || height == 0 || pixels.len() != 3 * width * height {
+        fail Error { op: "png", message: "${pixels.len()} values are not a picture with $width x $height pixels" }
+    }
+    let out: Vec<u8> = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    let head: Vec<u8> = []
+    push32(mut head, width.to_i64())
+    push32(mut head, height.to_i64())
+    // 8 bits for each value, and the values are red, green, and blue
+    for b in [8u8, 2, 0, 0, 0] { head.push(b) }
+    png_part(mut out, "IHDR", head)
+    png_part(mut out, "IDAT", std.compress.deflate.deflate_zlib_level(row_differences(pixels, 3 * width), 6))
+    png_part(mut out, "IEND", [])
+    out
+}
+
+priv fn png_part(mut out: Vec<u8>, name: str, data: Vec<u8>) {
+    push32(mut out, data.len().to_i64())
+    let start = out.len()
+    for b in std.bytes.of_str(name) { out.push(b) }
+    for b in data { out.push(b) }
+    push32(mut out, std.hash.crc32(out[start..]).to_i64())
+}
+
+/// The rows with a mark 2 before each row: each value is the difference from the value above it. Then the file is small.
+priv fn row_differences(pixels: Vec<u8>, row: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(pixels.len() + pixels.len() / row)
+    for i in 0..pixels.len() {
+        if i % row == 0 { out.push(2) }
+        out.push(if i < row { pixels[i] } else { pixels[i].wrapping_sub(pixels[i - row]) })
+    }
+    out
+}
+
+test "the parts of a PNG file" {
+    let b = png_file([1, 2, 3, 4, 5, 6, 1, 2, 3, 3, 5, 7], 2, 2)?
+    assert b[0..16] == [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]
+    assert b[16..29] == [0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0]
+    // the end of each PNG file
+    assert b[b.len() - 12..] == [0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]
+    assert refused_because(try png_file([1, 2], 1, 1)) == "png: 2 values are not a picture with 1 x 1 pixels"
+    assert refused_because(try png_file([], 0, 4)) != "" && refused_because(try png_file([], 4, 0)) != ""
+}
+
+test "the differences of the rows" {
+    assert row_differences([1, 2, 3, 3, 2, 1], 3) == [2, 1, 2, 3, 2, 2, 0, 254]
+    let out: Vec<u8> = []
+    png_part(mut out, "IEND", [])
+    assert out == [0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]
+}

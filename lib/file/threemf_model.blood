@@ -1,0 +1,111 @@
+/// The model in a 3MF file, as XML text.
+namespace bloodcad
+
+const HEAD: str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>"#
+
+priv fn attribute(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        .replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;")
+}
+
+/// Write a point with 6 decimals (1 nm).
+priv fn push_vertex(mut xml: str, x: f64, y: f64, z: f64) {
+    xml.push("<vertex x=\"")
+    std.text.push_f64_trimmed(mut xml, x, 6)
+    xml.push("\" y=\"")
+    std.text.push_f64_trimmed(mut xml, y, 6)
+    xml.push("\" z=\"")
+    std.text.push_f64_trimmed(mut xml, z, 6)
+    xml.push("\"/>")
+}
+
+priv fn push_mesh(mut xml: str, m: Mesh) {
+    xml.push("<mesh><vertices>")
+    for i in 0..m.points.len() / 3 { push_vertex(mut xml, m.points[3 * i], m.points[3 * i + 1], m.points[3 * i + 2]) }
+    xml.push("</vertices><triangles>")
+    for t in 0..m.triangle_count() {
+        xml.push("<triangle v1=\"")
+        xml.push_u64(m.triangles[3 * t])
+        xml.push("\" v2=\"")
+        xml.push_u64(m.triangles[3 * t + 1])
+        xml.push("\" v3=\"")
+        xml.push_u64(m.triangles[3 * t + 2])
+        xml.push("\"/>")
+    }
+    xml.push("</triangles></mesh>")
+}
+
+/// One object of the file.
+pub struct Object {
+    pub name: str
+    pub color: str
+    pub mesh: Mesh
+}
+
+/// The model file in the 3MF file. The object numbers start at 2, because 1 is the list of the colors.
+priv fn model_xml(parts: Vec<Object>) -> str fails { Error } {
+    let colors = ""
+    let objects = ""
+    let items = ""
+    let count: u64 = 0
+    let id: u64 = 1
+    for p in parts {
+        id += 1
+        objects.push("<object id=\"$id\" name=\"${attribute(p.name)}\" type=\"model\"")
+        if !p.color.is_empty() {
+            let c = checked_color(p.color)?
+            colors.push("<base name=\"$c\" displaycolor=\"$c\"/>")
+            objects.push(" pid=\"1\" pindex=\"$count\"")
+            count += 1
+        }
+        objects.push(">")
+        push_mesh(mut objects, p.mesh)
+        objects.push("</object>")
+        items.push("<item objectid=\"$id\"/>")
+    }
+    let xml = HEAD.clone()
+    if count > 0 { xml.push("<basematerials id=\"1\">$colors</basematerials>") }
+    xml.push(objects)
+    xml.push("</resources><build>$items</build></model>")
+    xml
+}
+
+test "each color is one time in the list, and an object with no color has no color number" {
+    let xml = model_xml([
+        Object { name: "a", color: "", mesh: block_mesh(1.0, 1.0, 1.0) }
+        Object { name: "b", color: "#c9a54a", mesh: block_mesh(1.0, 1.0, 1.0) }
+    ])?
+    assert xml.contains("<object id=\"2\" name=\"a\" type=\"model\"><mesh>")
+    assert xml.contains("<object id=\"3\" name=\"b\" type=\"model\" pid=\"1\" pindex=\"0\"><mesh>")
+    assert xml.contains("<basematerials id=\"1\"><base name=\"#C9A54A\" displaycolor=\"#C9A54A\"/></basematerials>")
+    assert xml.contains("<build><item objectid=\"2\"/><item objectid=\"3\"/></build>")
+}
+
+priv fn block_object(color: str) -> Object { Object { name: "a", color: color.clone(), mesh: block_mesh(1.0, 1.0, 1.0) } }
+
+test "two colored parts have different color numbers, and with no color there is no list" {
+    let xml = model_xml([block_object("#000001"), block_object(""), block_object("#000002")])?
+    assert xml.contains("<base name=\"#000001\" displaycolor=\"#000001\"/><base name=\"#000002\" displaycolor=\"#000002\"/>")
+    assert xml.contains("<object id=\"2\" name=\"a\" type=\"model\" pid=\"1\" pindex=\"0\">")
+    assert xml.contains("<object id=\"4\" name=\"a\" type=\"model\" pid=\"1\" pindex=\"1\">")
+    assert !model_xml([block_object("")])?.contains("basematerials")
+}
+
+test "a mesh in the file has its points and its triangles" {
+    let xml = ""
+    push_mesh(mut xml, Mesh { points: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0], triangles: [0, 1, 2, 3, 2, 1] })
+    assert xml.starts_with("<mesh><vertices><vertex x=\"0\" y=\"1\" z=\"2\"/><vertex x=\"3\" y=\"4\" z=\"5\"/>")
+    assert xml.contains("<vertex x=\"9\" y=\"10\" z=\"11\"/></vertices><triangles>")
+    assert xml.ends_with("<triangles><triangle v1=\"0\" v2=\"1\" v3=\"2\"/><triangle v1=\"3\" v2=\"2\" v3=\"1\"/></triangles></mesh>")
+}
+
+test "a name can have each character" {
+    assert attribute("a <b> & \"c\"\n") == "a &lt;b&gt; &amp; &quot;c&quot;&#10;"
+}
+
+test "a vertex has 6 decimals and no zeros at the end" {
+    let xml = ""
+    push_vertex(mut xml, 1.0, -0.1234567, 20.5)
+    assert xml == "<vertex x=\"1\" y=\"-0.123457\" z=\"20.5\"/>"
+}

@@ -1,0 +1,20 @@
+/// The tolerances of the meshes and the polygons.
+namespace bloodcad
+
+/// Change the tolerances for the shapes that you make after this. A solid that has a mesh keeps it. The mesh kernel uses
+/// no tolerance.
+pub fn set_tolerance(to: Tolerance) needs { Kernel } fails { Error } { Kernel.set_tolerance(to)? }
+
+test "a smaller tolerance gives more points and more triangles" {
+    provide { Kernel.Exact } {
+        let points = circle(r: 10.0)?.to_polygons()?[0].len()
+        let triangles = cylinder(h: 1.0, r: 10.0)?.mesh()?.triangles.len()
+        set_tolerance(Tolerance { curve: 0.0002 })?
+        let more = circle(r: 10.0)?.to_polygons()?[0].len()
+        assert more > 2 * points && cylinder(h: 1.0, r: 10.0)?.mesh()?.triangles.len() == triangles
+        set_tolerance(Tolerance { linear: 0.0005, angular: 0.02 })?
+        assert cylinder(h: 1.0, r: 10.0)?.mesh()?.triangles.len() > 2 * triangles
+        // 0 changes nothing
+        assert circle(r: 10.0)?.to_polygons()?[0].len() == more
+    }
+}

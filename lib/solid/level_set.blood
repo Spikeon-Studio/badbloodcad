@@ -1,0 +1,55 @@
+/// A solid from a function of the place.
+namespace bloodcad
+
+/// The solid where `value` is more than `grid.level`. The solid stops at the sides of the box. The result is a mesh.
+pub fn level_set(box: Bounds, grid: Grid, value: ((f64, f64, f64)) -> f64) -> Solid needs { Kernel } fails { Error } {
+    if !(grid.edge_length > 0.0 && box.x1 > box.x0 && box.y1 > box.y0 && box.z1 > box.z0) {
+        fail Error { op: "level_set", message: "the box and the edge length must be larger than 0" }
+    }
+    let points: Vec<f64> = []
+    let values: Vec<f64> = []
+    // each pass asks for the points that it does not know. The number of passes grows only with a small tolerance
+    for _ in 0..200 {
+        match Kernel.level_set(points, values, box, grid)? {
+            .Done(s) => return s,
+            .Missing(more) => {
+                for i in 0..more.len() / 3 {
+                    let v = value((more[3 * i], more[3 * i + 1], more[3 * i + 2]))
+                    if std.f64.is_nan(v) { fail Error { op: "level_set", message: "the function gave a value that is not a number" } }
+                    values.push(v)
+                }
+                points.append_move(more)
+            },
+        }
+    }
+    fail Error { op: "level_set", message: "the surface did not reach the tolerance" }
+}
+
+/// The distance to the surface of a ball of 3 mm. It is positive inside.
+priv fn in_ball(p: (f64, f64, f64)) -> f64 { 3.0 - length(p) }
+
+const BOX: Bounds = Bounds { x0: -4.0, y0: -4.0, z0: -4.0, x1: 4.0, y1: 4.0, z1: 4.0 }
+
+priv fn check_level_set() needs { Kernel } fails { Error } {
+    let want = 36.0 * std.f64.PI
+    let rough = level_set(BOX, Grid { edge_length: 0.5 }, { p => in_ball(p) })?
+    assert !rough.is_exact()? && std.f64.abs(rough.volume()? - want) < 0.03 * want && rough.genus()? == 0
+    // the points of the second solid are nearer to the true surface
+    let fine = level_set(BOX, Grid { edge_length: 0.5, tolerance: 0.0001 }, { p => in_ball(p) })?
+    let p = fine.mesh()?.points
+    for i in 0..p.len() / 3 { assert std.f64.abs(in_ball((p[3 * i], p[3 * i + 1], p[3 * i + 2]))) < 0.001 }
+    // the level 1 is a ball of 2 mm
+    let small = level_set(BOX, Grid { edge_length: 0.25, level: 1.0 }, { p => in_ball(p) })?
+    assert std.f64.abs(small.volume()? - 32.0 / 3.0 * std.f64.PI) < 1.0
+    // the solid stops at the box, and a function that is always negative gives nothing
+    let full = level_set(BOX, Grid { edge_length: 1.0 }, { _ => 1.0 })?
+    assert near(full.volume()?, 512.0) && is_box(full.bounds()?, [-4.0, -4.0, -4.0, 4.0, 4.0, 4.0])
+    assert level_set(BOX, Grid { edge_length: 1.0 }, { _ => -1.0 })?.is_empty()?
+    assert (try level_set(BOX, Grid { edge_length: 0.0 }, { p => in_ball(p) })) is .Err(_)
+    assert (try level_set(BOX, Grid { edge_length: 1.0 }, { _ => std.f64.NAN })) is .Err(_)
+}
+
+test "a ball from the distance to its surface" {
+    provide { Kernel.Exact } { check_level_set()? }
+    provide { Kernel.Mesh } { check_level_set()? }
+}

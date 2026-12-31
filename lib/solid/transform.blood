@@ -1,0 +1,110 @@
+/// Scale, mirror, and transform a solid, and put it at a place.
+namespace bloodcad
+
+/// The factor for each axis.
+@derive(Copy)
+pub struct Scale {
+    pub x: f64 = 1.0
+    pub y: f64 = 1.0
+    pub z: f64 = 1.0
+}
+
+/// The place of a side (`xmin`, `xmax`, ...) or of the middle (`x`, ...) of the box of a solid. If an axis has more than
+/// one value, the last one wins, in the order `xmin`, `x`, `xmax`.
+pub struct Align {
+    pub xmin: Option<f64> = .None
+    pub x: Option<f64> = .None
+    pub xmax: Option<f64> = .None
+    pub ymin: Option<f64> = .None
+    pub y: Option<f64> = .None
+    pub ymax: Option<f64> = .None
+    pub zmin: Option<f64> = .None
+    pub z: Option<f64> = .None
+    pub zmax: Option<f64> = .None
+}
+
+/// Apply a matrix: 3 rows of 4 numbers. The last number of a row is a distance. A matrix with a slope or with different
+/// scales gives an exact solid with free-form surfaces. If OCCT can not make it, the result is a mesh.
+pub fn Solid.transform(a: Solid, matrix: [f64; 12]) -> Solid needs { Kernel } fails { Error } { Kernel.transform(a, matrix)? }
+
+pub fn Solid.scale(a: Solid, by: Scale) -> Solid needs { Kernel } fails { Error } {
+    Kernel.transform(a, [by.x, 0.0, 0.0, 0.0, 0.0, by.y, 0.0, 0.0, 0.0, 0.0, by.z, 0.0])?
+}
+
+/// Mirror the solid through the plane at (0, 0, 0) that is square to `normal`.
+pub fn Solid.mirror(a: Solid, normal: Axes) -> Solid needs { Kernel } fails { Error } {
+    Kernel.transform(a, mirror_matrix(unit((normal.x, normal.y, normal.z))?))?
+}
+
+/// The matrix I - 2 n n' for a normal with the length 1.
+priv fn mirror_matrix(n: (f64, f64, f64)) -> [f64; 12] {
+    let (x, y, z) = n
+    [
+        1.0 - 2.0 * x * x, -2.0 * x * y, -2.0 * x * z, 0.0,
+        -2.0 * y * x, 1.0 - 2.0 * y * y, -2.0 * y * z, 0.0,
+        -2.0 * z * x, -2.0 * z * y, 1.0 - 2.0 * z * z, 0.0,
+    ]
+}
+
+/// Move the solid, so that its box is at the given place.
+pub fn Solid.align(a: Solid, to: Align) -> Solid needs { Kernel } fails { Error } {
+    let b = Kernel.bounds(a)?
+    let x = shift(b.x0, b.x1, to.xmin, to.x, to.xmax)
+    let y = shift(b.y0, b.y1, to.ymin, to.y, to.ymax)
+    Kernel.translate(a, x, y, shift(b.z0, b.z1, to.zmin, to.z, to.zmax))?
+}
+
+/// The distance that puts the range from `lo` to `hi` at its place.
+priv fn shift(lo: f64, hi: f64, low: Option<f64>, middle: Option<f64>, high: Option<f64>) -> f64 {
+    if high is .Some(v) { return v - hi }
+    if middle is .Some(v) { return v - (lo + hi) / 2.0 }
+    if low is .Some(v) { v - lo } else { 0.0 }
+}
+
+test "the last value of an axis wins" {
+    assert shift(1.0, 3.0, .None, .None, .None) == 0.0 && shift(1.0, 3.0, .Some(5.0), .None, .None) == 4.0
+    assert shift(1.0, 3.0, .Some(5.0), .Some(0.0), .None) == -2.0 && shift(1.0, 3.0, .Some(5.0), .Some(0.0), .Some(0.0)) == -3.0
+}
+
+priv fn check_transform() needs { Kernel, Engine } fails { Error } {
+    let a = cube(1.0, 2.0, 3.0)?
+    // x gets z / 2 (a slope), and the solid moves up by 5
+    let s = a.transform([1.0, 0.0, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0])?
+    assert s.is_exact()? == Engine.is_exact() && near(s.volume()?, 6.0)
+    assert is_box(s.bounds()?, [0.0, 0.0, 5.0, 2.5, 2.0, 8.0])
+    assert is_box(a.scale(x: 2.0, z: 0.5)?.bounds()?, [0.0, 0.0, 0.0, 2.0, 2.0, 1.5]) && near(a.scale(y: 3.0)?.volume()?, 18.0)
+    assert is_box(a.mirror(x: 1.0)?.bounds()?, [-1.0, 0.0, 0.0, 0.0, 2.0, 3.0])
+    // through the plane x = y, with a normal that has not the length 1
+    assert is_box(a.mirror(x: 3.0, y: -3.0)?.bounds()?, [0.0, 0.0, 0.0, 2.0, 1.0, 3.0])
+    assert near(a.mirror(x: 1.0, y: 2.0, z: 3.0)?.volume()?, 6.0) && a.mirror(z: 1.0)?.mesh()?.volume() > 5.9
+    assert (try a.mirror(x: 0.0)) is .Err(_) && refused_because(try a.scale(z: 0.0)) == "transform: the matrix makes the solid flat"
+}
+
+test "a slope, a scale, and a mirror" {
+    provide { Kernel.Exact } { check_transform()? }
+    provide { Kernel.Mesh } { check_transform()? }
+}
+
+test "one scale for all the axes keeps a ball a ball, and different scales do not" {
+    provide { Kernel.Exact } {
+        let a = sphere(r: 1.0)?
+        assert near(a.scale(x: 2.0, y: 2.0, z: 2.0)?.volume()?, 32.0 / 3.0 * std.f64.PI)
+        let flat = a.scale(x: 2.0, y: 2.0)?
+        assert flat.is_exact()? && std.f64.abs(flat.volume()? - 16.0 / 3.0 * std.f64.PI) < 1e-4
+        // a rotation with rounded numbers is a rotation, so the result is still a ball with the correct radius
+        let turned = a.transform([0.8660, -0.5, 0.0, 0.0, 0.5, 0.8660, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])?
+        assert std.f64.abs(turned.volume()? - 4.0 / 3.0 * std.f64.PI) < 1e-3 && turned.edges()?.is_empty()
+    }
+}
+
+priv fn check_align() needs { Kernel } fails { Error } {
+    let a = cube(1.0, 2.0, 3.0)?.translate(x: 7.0, y: 7.0, z: 7.0)?
+    assert is_box(a.align(xmin: .Some(0.0), y: .Some(0.0), zmax: .Some(0.0))?.bounds()?, [0.0, -1.0, -3.0, 1.0, 1.0, 0.0])
+    assert is_box(a.align(xmax: .Some(0.0), ymin: .Some(5.0), z: .Some(0.0))?.bounds()?, [-1.0, 5.0, -1.5, 0.0, 7.0, 1.5])
+    assert is_box(a.align(x: .Some(0.0), ymax: .Some(0.0), zmin: .Some(1.0))?.bounds()?, [-0.5, -2.0, 1.0, 0.5, 0.0, 4.0])
+}
+
+test "align puts a side or the middle of the box at a place" {
+    provide { Kernel.Exact } { check_align()? }
+    provide { Kernel.Mesh } { check_align()? }
+}

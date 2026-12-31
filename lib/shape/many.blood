@@ -1,0 +1,33 @@
+/// Booleans of many shapes.
+namespace bloodcad
+
+/// Remove all the cutters from `base`.
+pub fn difference_shapes(base: Shape, cutters: Vec<Shape>) -> Shape needs { Kernel } fails { Error } {
+    let out = base
+    for s in cutters { out = out.cut(s)? }
+    out
+}
+
+/// The part that all the shapes have in common. It is empty if the list is empty.
+pub fn intersection_shapes(items: Vec<Shape>) -> Shape needs { Kernel } fails { Error } {
+    if items.is_empty() { return empty_shape()? }
+    let out = items[0]
+    for i in 1..items.len() { out = out.common(items[i])? }
+    out
+}
+
+priv fn check_many_shapes() needs { Kernel, Engine } fails { Error } {
+    let a = square(4.0, 4.0)?
+    let (b, c) = (a.translate(x: 1.0)?, a.translate(y: 3.0)?)
+    let left = difference_shapes(a, [b, c])?
+    assert near(left.area()?, 3.0) && left.is_exact()? == Engine.is_exact()
+    assert difference_shapes(a, [])? == a && difference_shapes(a, [a])?.is_empty()?
+    let all = intersection_shapes([a, b, c])?
+    assert near(all.area()?, 3.0) && all.is_exact()? == Engine.is_exact()
+    assert intersection_shapes([a])? == a && intersection_shapes([])?.is_empty()? && intersection_shapes([a, a.translate(x: 9.0)?, b])?.is_empty()?
+}
+
+test "remove many shapes, and the common part of many shapes" {
+    provide { Kernel.Exact } { check_many_shapes()? }
+    provide { Kernel.Mesh } { check_many_shapes()? }
+}

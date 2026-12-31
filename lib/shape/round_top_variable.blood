@@ -1,0 +1,135 @@
+/// A solid from a flat shape, with a round top edge that is smaller where the shape is narrow.
+namespace bloodcad
+
+/// `share`: the part of the largest disc that fits at a place. `smallest`: the smallest radius. `slope`: the largest change
+/// of the radius for each mm of the outline. `step`: the distance (mm) between two places where this measures the space.
+/// `limit`: the longest time (s) for OCCT.
+@derive(Copy)
+pub struct Variable {
+    pub share: f64 = 0.85
+    pub smallest: f64 = 0.2
+    pub slope: f64 = 0.3
+    pub step: f64 = 1.0
+    pub limit: f64 = 120.0
+}
+
+/// A point of an outline.
+@derive(Copy)
+priv struct OutlinePoint {
+    priv at: (f64, f64)
+    priv along: (f64, f64)
+    /// The length of the outline before the point.
+    priv s: f64
+    /// The center and the radius if the point is on an arc. If not, the radius is 0.
+    priv center: (f64, f64)
+    priv radius: f64
+}
+
+/// The number of places on each edge where OCCT gets a radius.
+const PLACES: u64 = 9
+
+/// The shape goes up by `height`, and each top edge becomes round. The radius is `most` where it fits, and smaller where the
+/// shape is narrow or has a small convex corner. It changes with no step. OCCT can not make this for each outline with
+/// sharp corners. Only for the exact kernel.
+pub fn Shape.round_top_variable(a: Shape, most: f64, height: f64, options: Variable = Variable {}) -> Solid needs { Kernel } fails { Error } {
+    let solids: Vec<Solid> = []
+    for f in Kernel.flat_decompose(a)? { solids.push(variable_top(f, most, height, options)?) }
+    if solids.len() == 1 { solids[0] } else { Kernel.compose(solids)? }
+}
+
+priv fn variable_top(f: Shape, most: f64, height: f64, options: Variable) -> Solid needs { Kernel } fails { Error } {
+    let prism = Kernel.extrude(f, height, 0, 0.0, SAME_SIZE)?
+    let edges = Kernel.top_edges(prism, height)?
+    let loops = Kernel.flat_loops(f)?
+    let places = Kernel.outline_points(f, options.step)?
+    let radii = [envelope(w, [radius_at(loops, p, most, options) for p in w], options.slope) for w in places]
+    let fine = Kernel.outline_points(f, 0.05)?
+    let values: Vec<f64> = []
+    for e in edges {
+        for q in Kernel.edge_steps(e, PLACES)? {
+            let (w, s) = nearest(fine, (q.0, q.1))
+            values.push(value_at(places[w], radii[w], s))
+        }
+    }
+    let made = Kernel.fillet_radii(prism, edges, values, options.limit)?
+    let volume = made.volume()?
+    if !(volume > 0.0 && volume < prism.volume()?) { fail Error { op: "round_top_variable", message: "OCCT gave a wrong solid" } }
+    made
+}
+
+/// The radius that fits at the point.
+priv fn radius_at(loops: Vec<Vec<(f64, f64)>>, p: OutlinePoint, most: f64, options: Variable) -> f64 {
+    let fits = options.share * clearance(loops, p.at, p.along, most / options.share)
+    // the radius must be smaller than the radius of a convex corner
+    let corner = if p.radius > 0.0 && is_inside(loops, p.center) { options.share * p.radius } else { most }
+    std.num.max(options.smallest, std.num.min(most, std.num.min(fits, corner)))
+}
+
+/// Make the values smaller where they change more than `slope` for each mm. The outline is closed, and its last point is
+/// the first point again.
+priv fn envelope(points: Vec<OutlinePoint>, values: Vec<f64>, slope: f64) -> Vec<f64> {
+    let whole = points[points.len() - 1].s
+    let out: Vec<f64> = []
+    for p in points {
+        let best = std.f64.INFINITY
+        for j in 0..points.len() {
+            let d = std.f64.abs(p.s - points[j].s)
+            best = std.num.min(best, values[j] + slope * std.num.min(d, whole - d))
+        }
+        out.push(best)
+    }
+    out
+}
+
+/// The number of the outline, and the length before the point of it that is nearest to q.
+priv fn nearest(outlines: Vec<Vec<OutlinePoint>>, q: (f64, f64)) -> (u64, f64) {
+    let best = std.f64.INFINITY
+    let found: (u64, f64) = (0, 0.0)
+    for w in 0..outlines.len() {
+        for p in outlines[w] {
+            let d = distance2(p.at, q)
+            if d < best { best = d; found = (w, p.s) }
+        }
+    }
+    found
+}
+
+/// The value at the length s, between the values of two points.
+priv fn value_at(points: Vec<OutlinePoint>, values: Vec<f64>, s: f64) -> f64 {
+    for i in 1..points.len() {
+        if s <= points[i].s {
+            let part = (s - points[i - 1].s) / std.num.max(points[i].s - points[i - 1].s, 1e-300)
+            return values[i - 1] + part * (values[i] - values[i - 1])
+        }
+    }
+    values[values.len() - 1]
+}
+
+test "the values change by the slope, also at the end of the outline" {
+    let points = [OutlinePoint { at: (s, 0.0), along: (1.0, 0.0), s, center: (0.0, 0.0), radius: 0.0 } for s in [0.0f64, 1.0, 2.0, 3.0, 4.0]]
+    let v = envelope(points, [1.0, 5.0, 5.0, 5.0, 1.0], 0.5)
+    assert v == [1.0, 1.5, 2.0, 1.5, 1.0]
+    assert value_at(points, v, 0.5) == 1.25 && value_at(points, v, 2.0) == 2.0 && value_at(points, v, 9.0) == 1.0
+    assert nearest([points.clone(), points], (2.2, 1.0)) == (0, 2.0)
+}
+
+test "the radius is smaller at the corners and where the plate is narrow" {
+    provide { Kernel.Exact } {
+        let plate = square(30.0, 16.0)?.offset(4.0, join: .Round)?
+        let s = plate.round_top_variable(3.0, 5.0)?
+        // the radius of 4 at the corners lets the radius be 3 along the full outline
+        assert s.is_exact()? && s.mesh()?.is_closed() && near(s.bounds()?.z1, 5.0)
+        assert std.f64.abs(s.volume()? - plate.round_top(3.0, height: 5.0)?.volume()?) < 0.5
+        // now the radius goes from 3.4 at the corners to 5 between them
+        let more = plate.round_top_variable(5.0, 6.0)?
+        let (low, high) = (plate.round_top(3.4, height: 6.0)?.volume()?, plate.extrude(6.0)?.volume()?)
+        let most = high - LOST * 25.0 * (2.0 * 46.0 + 8.0 * std.f64.PI)
+        assert more.volume()? < low && more.volume()? > most && more.mesh()?.is_closed()
+        // two parts
+        let two = plate.add(plate.translate(x: 60.0)?)?.round_top_variable(3.0, 5.0)?
+        assert std.f64.abs(two.volume()? - 2.0 * s.volume()?) < 1e-3
+    }
+    provide { Kernel.Mesh } {
+        assert refused_because(try square(9.0, 9.0)?.round_top_variable(1.0, 2.0)).contains("the solid is not exact")
+    }
+}

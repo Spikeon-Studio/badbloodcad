@@ -1,0 +1,245 @@
+/// The kernel. It frees all the solids when `provide` ends. The mutex lets one operation run at a time, because OCCT
+/// changes a shape when it makes the mesh.
+namespace bloodcad
+
+pub layer Live: Kernel needs { Engine, Occt, Manifold } {
+    let table: std.sync.Mutex<Table> = open_table()
+    defer close_table(move table)
+
+    fn empty() -> Solid {
+        std.sync.Mutex.with(table) { mut t => add_solid(mut t, .None, .Some(Manifold.empty(Manifold.alloc()))) }
+    }
+    fn block(x: f64, y: f64, z: f64) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_block(mut t, x, y, z)? }
+    }
+    fn cone(h: f64, r1: f64, r2: f64, segments: u32) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_cone(mut t, h, r1, r2, segments)? }
+    }
+    fn ball(r: f64, segments: u32) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_ball(mut t, r, segments)? }
+    }
+    fn translate(a: Solid, x: f64, y: f64, z: f64) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_translate(mut t, a, x, y, z)? }
+    }
+    fn rotate(a: Solid, x: f64, y: f64, z: f64) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_rotate(mut t, a, x, y, z)? }
+    }
+    fn transform(a: Solid, k: [f64; 12]) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_transform(mut t, a, k)? }
+    }
+    fn boolean(a: Solid, b: Solid, op: Op) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_boolean(mut t, a, b, op)? }
+    }
+    fn union(items: Vec<Solid>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_union(mut t, items)? }
+    }
+    fn compose(items: Vec<Solid>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_compose(mut t, items)? }
+    }
+    fn decompose(a: Solid) -> Vec<Solid> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_decompose(mut t, a)? }
+    }
+    fn volume(a: Solid) -> f64 fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_volume(mut t, a)? }
+    }
+    fn bounds(a: Solid) -> Bounds fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_bounds(mut t, a)? }
+    }
+    fn is_empty(a: Solid) -> bool fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_is_empty(t, a)? }
+    }
+    fn is_exact(a: Solid) -> bool fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_at(t, a)?.occ.is_some() }
+    }
+    fn mesh(a: Solid) -> Mesh fails { Error } {
+        std.sync.Mutex.with(table) { mut t => mesh_of(man_at(mut t, a)?) }
+    }
+    fn surface_area(a: Solid) -> f64 fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_surface(mut t, a)? }
+    }
+    fn count(a: Solid, what: Count) -> i64 fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_count(mut t, a, what)? }
+    }
+    fn precision(a: Solid) -> f64 fails { Error } {
+        std.sync.Mutex.with(table) { mut t => Manifold.tolerance(man_at(mut t, a)?) }
+    }
+    fn curvature(a: Solid) -> Curvature fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_curvature(mut t, a)? }
+    }
+    fn min_gap(a: Solid, b: Solid, limit: f64) -> f64 fails { Error } {
+        std.sync.Mutex.with(table) { mut t => Manifold.min_gap(man_at(mut t, a)?, man_at(mut t, b)?, limit) }
+    }
+    fn hits(a: Solid, p: (f64, f64, f64), q: (f64, f64, f64)) -> u64 fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_hits(mut t, a, p, q)? }
+    }
+    fn remesh(a: Solid, how: Remesh) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_remesh(mut t, a, how)? }
+    }
+    fn of_mesh(m: Mesh) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_of_mesh(mut t, m)? }
+    }
+    fn hull(items: Vec<Solid>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_hull(mut t, items)? }
+    }
+    fn hull_points(points: Vec<(f64, f64, f64)>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => hull_of_points(mut t, points)? }
+    }
+    fn minkowski(a: Solid, b: Solid, grow: bool) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_minkowski(mut t, a, b, grow)? }
+    }
+    fn level_set(points: Vec<f64>, values: Vec<f64>, box: Bounds, grid: Grid) -> Pass fails { Error } {
+        std.sync.Mutex.with(table) { mut t => level_set_pass(mut t, points, values, box, grid)? }
+    }
+    fn project(a: Solid) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_project(mut t, a)? }
+    }
+    fn slice(a: Solid, z: f64) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_slice(mut t, a, z)? }
+    }
+    fn step(a: Solid) -> Vec<u8> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_step(t, a)? }
+    }
+    fn step_assembly(name: str, parts: Vec<Part>) -> Vec<u8> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => assembly(t, name, parts)? }
+    }
+    fn read_step(bytes: Vec<u8>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_from_step(mut t, bytes)? }
+    }
+    fn set_tolerance(to: Tolerance) fails { Error } {
+        std.sync.Mutex.with(table) { mut t => Occt.set_tolerance(ctx_of(t)?, to.linear, to.angular, to.curve) }
+    }
+
+    fn tag(a: Solid, name: str) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_tag(mut t, a, name)? }
+    }
+    fn edges(a: Solid, between: (str, str), kind: EdgeKind) -> Vec<Edge> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_edges(t, a, between, kind)? }
+    }
+    fn edge_length(e: Edge) -> f64 fails { Error } {
+        std.sync.Mutex.with(table) { mut t => edge_length(t, e)? }
+    }
+    fn edge_points(e: Edge, step: f64) -> Vec<(f64, f64, f64)> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => edge_points(t, e, step)? }
+    }
+    fn fillet(a: Solid, radius: f64, edges: Vec<Edge>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_fillet(mut t, a, radius, edges)? }
+    }
+    fn chamfer(a: Solid, distance: f64, edges: Vec<Edge>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_chamfer(mut t, a, distance, edges)? }
+    }
+
+    fn loft(rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, stitch: Stitch) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => loft_rings(mut t, rings, heights, stitch)? }
+    }
+    fn ruled_loft(rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => loft_ruled(mut t, rings, heights)? }
+    }
+    fn loft_faces(shapes: Vec<Shape>, heights: Vec<f64>, how: LoftFaces) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => loft_shapes(mut t, shapes, heights, how)? }
+    }
+
+    fn sweep(a: Shape, start: [f64; 12], path: Vec<(f64, f64, f64)>, closed: bool, smooth: bool) -> Option<Solid> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_sweep(mut t, a, start, path, closed, smooth)? }
+    }
+    fn ball_sweep(a: Shape, r: f64) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_ball_sweep(mut t, a, r)? }
+    }
+    fn round_top(a: Shape, r: f64, h: f64, walls: Option<Shape>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_round_top(mut t, a, r, h, walls)? }
+    }
+    fn evolve(a: Shape, profile: Vec<ProfilePart>, seconds: f64) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_evolve(mut t, a, profile, seconds)? }
+    }
+    fn top_edges(a: Solid, z: f64) -> Vec<Edge> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_top_edges(t, a, z)? }
+    }
+    fn edge_steps(e: Edge, n: u64) -> Vec<(f64, f64, f64)> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => edge_step_points(t, e, n)? }
+    }
+    fn fillet_radii(a: Solid, edges: Vec<Edge>, radii: Vec<f64>, seconds: f64) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_fillet_radii(mut t, a, edges, radii, seconds)? }
+    }
+    fn outline_points(a: Shape, step: f64) -> Vec<Vec<OutlinePoint>> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_outline_points(t, a, step)? }
+    }
+    fn warp_points(a: Solid, degree: u32) -> Option<WarpWork> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_warp_points(t, a, degree)? }
+    }
+    fn warp_poly(work: WarpWork, moved: Vec<(f64, f64, f64)>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_warp_poly(mut t, work, moved)? }
+    }
+    fn fuse_all(items: Vec<Solid>) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_fuse_all(mut t, items)? }
+    }
+    fn join_touching(items: Vec<Solid>) -> Option<Solid> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_join_touching(mut t, items)? }
+    }
+
+    fn spline_fits(points: Vec<(f64, f64)>, tolerance: f64, step: f64) -> bool fails { Error } {
+        std.sync.Mutex.with(table) { mut t => curve_fits(t, points, tolerance, step)? }
+    }
+    fn text_outline(letters: str, font: Vec<u8>) -> (Vec<f64>, f64) fails { Error } {
+        std.sync.Mutex.with(table) { mut t => letter_numbers(t, letters, font)? }
+    }
+    fn curves(groups: Vec<Vec<Curve>>, gap: f64, largest: bool) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_curves(mut t, groups, gap, largest)? }
+    }
+    fn flat_empty() -> Shape {
+        std.sync.Mutex.with(table) { mut t => add_faces(mut t, .None) }
+    }
+    fn flat_circle(r: f64, segments: u32) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_circle(mut t, r, segments)? }
+    }
+    fn flat_polygons(loops: Vec<Vec<(f64, f64)>>, fill: Fill) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_polygons(mut t, loops, fill)? }
+    }
+    fn flat_smooth(loops: Vec<Vec<(f64, f64)>>) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_smooth(mut t, loops)? }
+    }
+    fn flat_mesh(loops: Vec<Vec<(f64, f64)>>, fill: Fill) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => add_flat(mut t, flat_from(loops, fill_number(fill))) }
+    }
+    fn flat_simplify(a: Shape, epsilon: f64) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_simplify(mut t, a, epsilon)? }
+    }
+    fn triangles(loops: Vec<Vec<(f64, f64)>>) -> Vec<u64> { triangulate(loops) }
+    fn flat_translate(a: Shape, x: f64, y: f64) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_translate(mut t, a, x, y)? }
+    }
+    fn flat_rotate(a: Shape, degrees: f64) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_rotate(mut t, a, degrees)? }
+    }
+    fn flat_transform(a: Shape, k: [f64; 6]) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_transform(mut t, a, k)? }
+    }
+    fn flat_boolean(a: Shape, b: Shape, op: Op) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_boolean(mut t, a, b, op)? }
+    }
+    fn flat_offset(a: Shape, delta: f64, by: OffsetOptions) -> Shape fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_offset(mut t, a, delta, by)? }
+    }
+    fn flat_decompose(a: Shape) -> Vec<Shape> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_decompose(mut t, a)? }
+    }
+    fn flat_area(a: Shape) -> f64 fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_area(mut t, a)? }
+    }
+    fn flat_bounds(a: Shape) -> Bounds fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_bounds(mut t, a)? }
+    }
+    fn flat_is_empty(a: Shape) -> bool fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_is_empty(t, a)? }
+    }
+    fn flat_is_exact(a: Shape) -> bool fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_at(t, a)?.occ.is_some() }
+    }
+    fn flat_loops(a: Shape) -> Vec<Vec<(f64, f64)>> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => loops_of(flat_at(mut t, a)?) }
+    }
+    fn extrude(a: Shape, h: f64, slices: u32, twist: f64, top: (f64, f64)) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_extrude(mut t, a, h, slices, twist, top)? }
+    }
+    fn revolve(a: Shape, degrees: f64, segments: u32) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_revolve(mut t, a, degrees, segments)? }
+    }
+}

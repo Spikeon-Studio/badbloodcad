@@ -1,0 +1,48 @@
+/// The outlines of a text in a font.
+namespace bloodcad
+
+/// The outlines of the characters, one after the other on the line y = 0, and the number of units for the size of the font. The
+/// numbers are: 0 x y (start an outline), 1 x y (a line), 2 and two points (a quadratic curve), 3 and three points (a cubic curve).
+priv fn letter_numbers(t: Table, letters: str, font: Vec<u8>) -> (Vec<f64>, f64) needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let codes: Vec<u32> = []
+    for letter in letters.chars() {
+        let code: u32 = letter
+        codes.push(code)
+    }
+    let em: u32 = 0
+    must(c, "text", Occt.text(c, font, codes, mut em))?
+    (take_arrays(c).0, em.to_f64())
+}
+
+/// The error for a text in the test font, or no text.
+priv fn letters_refused(letters: str, font: Vec<u8>) -> str needs { Occt, Manifold } {
+    let m = open_table()
+    defer close_table(move m)
+    std.sync.Mutex.with(m) { mut t => refused_because(try letter_numbers(t, letters, font)) }
+}
+
+test "the numbers of the characters" {
+    provide { Occt, Manifold } {
+        let m = open_table()
+        defer close_table(move m)
+        let ran = std.sync.Mutex.with(m) { mut t =>
+            let (v, em) = letter_numbers(t, "D", test_font())?
+            assert em == 1000.0 && v[0..6] == [0.0, 0.0, 0.0, 1.0, 0.0, 700.0] && letter_numbers(t, " ", test_font())?.0.is_empty()
+            // the second character starts after the width of the first one
+            let two = letter_numbers(t, "DD", test_font())?.0
+            assert two.len() == 2 * v.len() && two[v.len()..v.len() + 3] == [0.0, 800.0, 0.0]
+            true
+        }
+        assert ran
+    }
+}
+
+test "an incorrect font and an unknown character are errors" {
+    provide { Occt, Manifold } {
+        assert letters_refused("Dé", test_font()) == "text: the font has no character U+00E9"
+        assert letters_refused("D", [1, 2, 3]).starts_with("text: the bytes are not a font (FreeType error ")
+        assert letters_refused("D", []).starts_with("text: the bytes are not a font")
+        assert letters_refused("D", test_font()) == ""
+    }
+}

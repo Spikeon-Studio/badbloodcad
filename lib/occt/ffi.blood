@@ -1,0 +1,77 @@
+/// OCCT, through the C functions in `shim/`.
+namespace bloodcad
+
+@derive(Copy)
+@repr(transparent)
+priv struct Ctx {
+    priv raw: u64
+}
+
+/// `Live` holds a mutex when it calls OCCT, so only one thread at a time uses a `Ctx`.
+pub shareable extern service Occt {
+    priv fn ctx_new() -> Option<Ctx> = "bc_new"
+    priv fn ctx_free(c: Ctx) = "bc_free"
+    priv fn block(c: Ctx, x: f64, y: f64, z: f64, mut out: u32) -> i32 = "bc_box"
+    priv fn cone(c: Ctx, h: f64, r1: f64, r2: f64, mut out: u32) -> i32 = "bc_cone"
+    priv fn sphere(c: Ctx, r: f64, mut out: u32) -> i32 = "bc_sphere"
+    priv fn circle(c: Ctx, r: f64, mut out: u32) -> i32 = "bc_circle"
+    priv fn face(c: Ctx, @ptr points: [f64], sizes: [u64], mut out: u32) -> i32 = "bc_face"
+    priv fn translate(c: Ctx, a: u32, x: f64, y: f64, z: f64, mut out: u32) -> i32 = "bc_move"
+    priv fn rotate(c: Ctx, a: u32, x: f64, y: f64, z: f64, mut out: u32) -> i32 = "bc_rotate"
+    priv fn transform(c: Ctx, a: u32, @ptr m: [f64], mut out: u32) -> i32 = "bc_transform"
+    priv fn boolean(c: Ctx, a: u32, b: u32, kind: i32, fuzzy: f64, glue: i32, simplify: i32, mut out: u32) -> i32 = "bc_boolean"
+    priv fn valid(c: Ctx, a: u32, mut out: i32) -> i32 = "bc_valid"
+    priv fn fix(c: Ctx, a: u32, mut out: u32) -> i32 = "bc_fix"
+    priv fn extrude(c: Ctx, a: u32, h: f64, mut out: u32) -> i32 = "bc_extrude"
+    priv fn revolve(c: Ctx, a: u32, degrees: f64, mut out: u32) -> i32 = "bc_revolve"
+    priv fn section(c: Ctx, a: u32, z: f64, mut out: u32) -> i32 = "bc_section"
+    priv fn wire_count(c: Ctx, a: u32, mut out: u64) -> i32 = "bc_wire_count"
+    priv fn offset_wire(c: Ctx, a: u32, i: u64, delta: f64, round: i32, mut out: u32) -> i32 = "bc_offset_wire"
+    priv fn parts(c: Ctx, a: u32, kind: i32, mut first: u32, mut count: u64) -> i32 = "bc_parts"
+    priv fn count(c: Ctx, a: u32, kind: i32, mut out: u64) -> i32 = "bc_count"
+    priv fn compound(c: Ctx, ids: [u32], mut out: u32) -> i32 = "bc_compound"
+    priv fn volume(c: Ctx, a: u32, mut out: f64) -> i32 = "bc_volume"
+    priv fn area(c: Ctx, a: u32, mut out: f64) -> i32 = "bc_area"
+    priv fn bounds(c: Ctx, a: u32, @ptr mut out: [f64]) -> i32 = "bc_bounds"
+    priv fn set_tolerance(c: Ctx, linear: f64, angular: f64, curve: f64) = "bc_set_tolerance"
+    priv fn mesh(c: Ctx, a: u32) -> i32 = "bc_mesh"
+    priv fn loops(c: Ctx, a: u32) -> i32 = "bc_loops"
+    priv fn sizes(c: Ctx, mut points: u64, mut index: u64) = "bc_sizes"
+    priv fn take_arrays(c: Ctx, mut points: [f64], mut index: [u64]) = "bc_take_arrays"
+    priv fn step(c: Ctx, a: u32) -> i32 = "bc_step"
+    priv fn step_assembly(c: Ctx, ids: [u32], @ptr names: [u8], @ptr sizes: [u64], @ptr rgb: [f64]) -> i32 = "bc_step_assembly"
+    priv fn read_step(c: Ctx, bytes: [u8], mut out: u32) -> i32 = "bc_read_step"
+    priv fn bytes_len(c: Ctx) -> u64 = "bc_bytes_len"
+    priv fn error_len(c: Ctx) -> u64 = "bc_error_len"
+    priv fn take_bytes(c: Ctx, mut out: [u8]) = "bc_take_bytes"
+    priv fn take_error(c: Ctx, mut out: [u8]) = "bc_take_error"
+
+    priv fn tag(c: Ctx, a: u32, name: [u8], mut out: u32) -> i32 = "bc_tag"
+    priv fn edges(c: Ctx, a: u32, one: [u8], two: [u8], kind: i32, mut first: u32, mut count: u64) -> i32 = "bc_edges"
+    priv fn edge_length(c: Ctx, e: u32, mut out: f64) -> i32 = "bc_edge_length"
+    priv fn edge_points(c: Ctx, e: u32, step: f64) -> i32 = "bc_edge_points"
+    priv fn fillet(c: Ctx, a: u32, edges: [u32], radius: f64, mut out: u32) -> i32 = "bc_fillet"
+    priv fn chamfer(c: Ctx, a: u32, edges: [u32], distance: f64, mut out: u32) -> i32 = "bc_chamfer"
+    priv fn loft_polygons(c: Ctx, @ptr points: [f64], sizes: [u64], @ptr heights: [f64], pairs: i32, mut out: u32) -> i32 = "bc_loft_polygons"
+    priv fn loft_shapes(c: Ctx, ids: [u32], @ptr heights: [f64], ruled: i32, pairs: i32, seconds: f64, mut out: u32) -> i32 = "bc_loft_shapes"
+    priv fn taper_wire(c: Ctx, face: u32, i: u64, h: f64, sx: f64, sy: f64, mut out: u32) -> i32 = "bc_taper_wire"
+
+    priv fn solid_of_triangles(c: Ctx, @ptr points: [f64], index: [u64], mut out: u32) -> i32 = "bc_solid_of_triangles"
+    priv fn offset_solid(c: Ctx, a: u32, r: f64, mut out: u32) -> i32 = "bc_offset_solid"
+    priv fn sweep(c: Ctx, a: u32, @ptr points: [f64], n: u64, closed: i32, smooth: i32, mut out: u32) -> i32 = "bc_sweep"
+    priv fn ball_sweep(c: Ctx, a: u32, r: f64, mut first: u32, mut count: u64) -> i32 = "bc_ball_sweep"
+    priv fn top_edges(c: Ctx, a: u32, z: f64, walls: u32, mut first: u32, mut count: u64) -> i32 = "bc_top_edges"
+    priv fn join_touching(c: Ctx, ids: [u32], mut out: u32) -> i32 = "bc_join_touching"
+    priv fn spline_fits(c: Ctx, points: [f64], tolerance: f64, step: f64) -> i32 = "bc_spline_fits"
+    priv fn curves(c: Ctx, kinds: [i32], @ptr places: [u64], @ptr values: [f64], gap: f64, largest: i32, mut out: u32) -> i32 = "bc_curves"
+    priv fn text(c: Ctx, font: [u8], letters: [u32], mut em: u32) -> i32 = "bc_text"
+    priv fn child_test(c: Ctx, kind: i32, seconds: f64, mut out: u32) -> i32 = "bc_child_test"
+    priv fn evolve(c: Ctx, face: u32, arcs: [i32], @ptr parts: [f64], seconds: f64, mut out: u32) -> i32 = "bc_evolve"
+    priv fn wire_samples(c: Ctx, face: u32, i: u64, step: f64) -> i32 = "bc_wire_samples"
+    priv fn edge_steps(c: Ctx, edge: u32, n: u64) -> i32 = "bc_edge_steps"
+    priv fn fillet_radii(c: Ctx, a: u32, edges: [u32], @ptr radii: [f64], each: u64, seconds: f64, mut out: u32) -> i32 = "bc_fillet_radii"
+    priv fn warp_work(c: Ctx, a: u32, mut out: u32) -> i32 = "bc_warp_work"
+    priv fn warp_points(c: Ctx, work: u32, degree: i32) -> i32 = "bc_warp_points"
+    priv fn warp_poly(c: Ctx, work: u32, degree: i32, moved: [f64], mut out: u32) -> i32 = "bc_warp_poly"
+    priv fn level_set(c: Ctx, @ptr points: [f64], values: [f64], @ptr box: [f64], edge: f64, level: f64, tolerance: f64, mut out: u64) -> i32 = "bc_level_set"
+}

@@ -1,0 +1,141 @@
+/// The solids of Manifold.
+namespace bloodcad
+
+/// The segments of a circle, if the caller gives no number. This is the value of badcad.
+const SEGMENTS: i32 = 64
+
+priv fn segments_of(n: u32) -> i32 { if n > 0 { n.to_i32() } else { SEGMENTS } }
+
+priv fn op_number(op: Op) -> i32 {
+    match op {
+        .Add => 0,
+        .Cut => 1,
+        .Common => 2,
+    }
+}
+
+/// The solid if Manifold accepts it. If not, free it.
+priv fn good(op: str, m: Man) -> Man needs { Manifold } fails { Error } {
+    let rc = Manifold.status(m)
+    if rc != 0 {
+        Manifold.free(m)
+        fail Error { op: op.clone(), message: refusal(rc) }
+    }
+    m
+}
+
+/// The text for a status of Manifold.
+priv fn refusal(rc: i32) -> str {
+    match rc {
+        1 => "a point is not a finite number",
+        2 => "the mesh is not a closed manifold",
+        11 => "a size is not possible",
+        _ => "Manifold does not accept the solid (status $rc)",
+    }
+}
+
+priv fn man_of(m: Mesh) -> Man needs { Manifold } fails { Error } {
+    if m.triangles.is_empty() { return Manifold.empty(Manifold.alloc()) }
+    let gl = Manifold.gl_new(Manifold.gl_alloc(), m.points, m.points.len() / 3, 3, m.triangles, m.triangle_count())
+    let out = Manifold.gl_solid(Manifold.alloc(), gl)
+    Manifold.gl_free(gl)
+    good("mesh", out)?
+}
+
+/// All the values of each point (x, y, z, and then the others), the number of values of one point, and the triangles.
+priv fn values_of(m: Man) -> (Vec<f64>, u64, Vec<u64>) needs { Manifold } {
+    let gl = Manifold.gl_get(Manifold.gl_alloc(), m)
+    let nv = Manifold.gl_values(gl)
+    let np = Manifold.gl_points(gl)
+    let nt = Manifold.gl_triangles(gl)
+    let values: Vec<f64> = Vec.filled(nv * np, 0.0)
+    let triangles: Vec<u64> = Vec.filled(3 * nt, 0)
+    if nt > 0 {
+        let _ = Manifold.gl_point_data(mut values.slice_mut(0, nv * np), gl)
+        let _ = Manifold.gl_triangle_data(mut triangles.slice_mut(0, 3 * nt), gl)
+    }
+    Manifold.gl_free(gl)
+    (values, nv, triangles)
+}
+
+priv fn mesh_of(m: Man) -> Mesh needs { Manifold } {
+    let (values, n, triangles) = values_of(m)
+    if n == 3 { return Mesh { points: values, triangles } }
+    let points: Vec<f64> = []
+    for i in 0..values.len() / std.num.max(n, 1) { push_all(mut points, [values[n * i], values[n * i + 1], values[n * i + 2]]) }
+    Mesh { points, triangles }
+}
+
+priv fn man_bounds(m: Man) -> Bounds needs { Manifold } {
+    let b = Manifold.space(Manifold.space_alloc(), m)
+    let lo = Manifold.space_min(b)
+    let hi = Manifold.space_max(b)
+    Manifold.space_free(b)
+    Bounds { x0: lo.x, y0: lo.y, z0: lo.z, x1: hi.x, y1: hi.y, z1: hi.z }
+}
+
+priv fn man_vec(items: Vec<Man>) -> Mans needs { Manifold } {
+    let v = Manifold.vec_empty(Manifold.vec_alloc())
+    for m in items { Manifold.vec_push(v, m) }
+    v
+}
+
+test "a mesh goes to Manifold and comes back" {
+    provide { Manifold } {
+        let block = Manifold.cube(Manifold.alloc(), 2.0, 3.0, 4.0, 0)
+        defer Manifold.free(block)
+        let copy = man_of(mesh_of(block))?
+        defer Manifold.free(copy)
+        assert Manifold.volume(copy) == 24.0
+        let b = man_bounds(copy)
+        assert b.x0 == 0.0 && b.x1 == 2.0 && b.y1 == 3.0 && b.z1 == 4.0
+    }
+}
+
+/// The text of the failure, or an empty text.
+priv fn why(made: Result<Man, Error>) -> str needs { Manifold } {
+    match made {
+        .Ok(m) => {
+            Manifold.free(m)
+            ""
+        },
+        .Err(e) => "${e.op}: ${e.message}",
+    }
+}
+
+test "Manifold does not accept a wrong solid, and the message tells why" {
+    provide { Manifold } {
+        let block = Manifold.cube(Manifold.alloc(), 1.0, 1.0, 1.0, 0)
+        defer Manifold.free(block)
+        let open = mesh_of(block)
+        open.triangles.truncate(33)
+        assert why(try man_of(open)) == "mesh: the mesh is not a closed manifold"
+        let far = mesh_of(block)
+        far.points[0] = std.f64.NAN
+        assert why(try man_of(far)) == "mesh: a point is not a finite number"
+        assert why(try good("sphere", Manifold.sphere(Manifold.alloc(), -1.0, 8))) == "sphere: a size is not possible"
+        assert refusal(12) == "Manifold does not accept the solid (status 12)"
+    }
+}
+
+test "a circle has 64 segments if the caller gives no number" {
+    assert segments_of(0) == 64 && segments_of(1) == 1 && segments_of(48) == 48
+}
+
+test "the operation numbers of Manifold, and a list of solids" {
+    provide { Manifold } {
+        let a = Manifold.cube(Manifold.alloc(), 2.0, 2.0, 2.0, 0)
+        defer Manifold.free(a)
+        let b = Manifold.translate(Manifold.alloc(), a, 1.0, 0.0, 0.0)
+        defer Manifold.free(b)
+        for (op, want) in [(Op.Add, 12.0f64), (Op.Cut, 4.0), (Op.Common, 4.0)] {
+            let two = Manifold.boolean(Manifold.alloc(), a, b, op_number(op))
+            defer Manifold.free(two)
+            let items = man_vec([a, b])
+            defer Manifold.vec_free(items)
+            let many = Manifold.batch(Manifold.alloc(), items, op_number(op))
+            defer Manifold.free(many)
+            assert near(Manifold.volume(two), want) && near(Manifold.volume(many), want)
+        }
+    }
+}

@@ -1,0 +1,50 @@
+/// Solids from triangles.
+namespace bloodcad
+
+/// A solid from a mesh. The points at one place become one point, so a mesh with 3 points for each triangle is good. If
+/// the triangles look inside, the function turns them. A mesh with a hole is an error.
+pub fn from_mesh(m: Mesh) -> Solid needs { Kernel } fails { Error } {
+    let a = Kernel.of_mesh(m)?
+    if Kernel.volume(a)? >= 0.0 { a } else { Kernel.of_mesh(turned(m))? }
+}
+
+/// The mesh with its triangles in the opposite direction.
+priv fn turned(m: Mesh) -> Mesh {
+    let out = m.clone()
+    for t in 0..m.triangle_count() {
+        out.triangles[3 * t + 1] = m.triangles[3 * t + 2]
+        out.triangles[3 * t + 2] = m.triangles[3 * t + 1]
+    }
+    out
+}
+
+/// The solid of a binary STL file.
+pub fn load_stl(bytes: Vec<u8>) -> Solid needs { Kernel } fails { Error } { Kernel.of_mesh(read_stl(bytes)?)? }
+
+priv fn check_from_mesh() needs { Kernel } fails { Error } {
+    let a = from_mesh(block_mesh(2.0, 3.0, 4.0))?
+    assert near(a.volume()?, 24.0) && !a.is_exact()?
+    assert near(from_mesh(turned(block_mesh(2.0, 3.0, 4.0)))?.volume()?, 24.0)
+    assert from_mesh(Mesh { points: [], triangles: [] })?.is_empty()?
+    let open = block_mesh(2.0, 3.0, 4.0)
+    open.triangles.truncate(30)
+    assert (try from_mesh(open)) is .Err(_)
+}
+
+test "a mesh becomes a solid, and its triangles look outside" {
+    provide { Kernel.Exact } { check_from_mesh()? }
+    provide { Kernel.Mesh } { check_from_mesh()? }
+}
+
+priv fn check_stl() needs { Kernel } fails { Error } {
+    let a = sphere(r: 3.0)?.cut(cube(9.0, 9.0, 9.0)?)?
+    let b = load_stl(a.stl()?)?
+    // an STL file has numbers of 32 bits
+    assert std.f64.abs(a.mesh()?.volume() - b.volume()?) < 1e-4 && b.num_tri()? == a.num_tri()? && b.decompose()?.len() == 1
+    assert (try load_stl([1, 2, 3])) is .Err(_)
+}
+
+test "an STL file gives the solid back" {
+    provide { Kernel.Exact } { check_stl()? }
+    provide { Kernel.Mesh } { check_stl()? }
+}

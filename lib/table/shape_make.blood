@@ -1,0 +1,87 @@
+/// The first flat shapes, and their moves.
+namespace bloodcad
+
+priv fn shape_circle(mut t: Table, r: f64, segments: u32) -> Shape needs { Engine, Occt, Manifold } fails { Error } {
+    if !Engine.is_exact() { return add_flat(mut t, Manifold.flat_circle(Manifold.flat_alloc(), r, segments_of(segments))) }
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    must(c, "circle", Occt.circle(c, r, mut id))?
+    add_shape(mut t, .Some(id), .None)
+}
+
+priv fn fill_number(fill: Fill) -> i32 {
+    match fill { .EvenOdd => EVEN_ODD, .NonZero => 1, .Positive => POSITIVE, .Negative => 3 }
+}
+
+priv fn shape_polygons(mut t: Table, loops: Vec<Vec<(f64, f64)>>, fill: Fill) -> Shape needs { Engine, Occt, Manifold } fails { Error } {
+    if !Engine.is_exact() { return add_flat(mut t, flat_from(loops, fill_number(fill))) }
+    let c = ctx_of(t)?
+    let s = flat_from(loops, fill_number(fill))
+    defer Manifold.flat_free(s)
+    if fill == .EvenOdd {
+        let faces = occ_polygons(c, loops)?
+        let area = if faces is .Some(f) { occ_area(c, f)? } else { 0.0 }
+        // the area is different if the loops cross each other
+        if std.f64.abs(area - Manifold.flat_area(s)) <= 1e-6 * (1.0 + area) { return add_faces(mut t, faces) }
+    }
+    // Manifold finds the outlines, and the exact faces come from them
+    let filled = occ_polygons(c, loops_of(s))?
+    add_faces(mut t, filled)
+}
+
+priv fn shape_translate(mut t: Table, a: Shape, x: f64, y: f64) -> Shape needs { Occt, Manifold } fails { Error } {
+    if shape_at(t, a)?.occ is .Some(o) {
+        let c = ctx_of(t)?
+        let id: u32 = 0
+        must(c, "translate", Occt.translate(c, o, x, y, 0.0, mut id))?
+        return add_shape(mut t, .Some(id), .None)
+    }
+    let s = flat_at(mut t, a)?
+    add_flat(mut t, Manifold.flat_translate(Manifold.flat_alloc(), s, x, y))
+}
+
+priv fn shape_rotate(mut t: Table, a: Shape, degrees: f64) -> Shape needs { Occt, Manifold } fails { Error } {
+    if shape_at(t, a)?.occ is .Some(o) {
+        let c = ctx_of(t)?
+        let id: u32 = 0
+        must(c, "rotate", Occt.rotate(c, o, 0.0, 0.0, degrees, mut id))?
+        return add_shape(mut t, .Some(id), .None)
+    }
+    let s = flat_at(mut t, a)?
+    add_flat(mut t, Manifold.flat_rotate(Manifold.flat_alloc(), s, degrees))
+}
+
+/// Apply a matrix: 2 rows of 3 numbers.
+priv fn shape_transform(mut t: Table, a: Shape, k: [f64; 6]) -> Shape needs { Occt, Manifold } fails { Error } {
+    if !(std.f64.abs(k[0] * k[4] - k[1] * k[3]) > 1e-12) { fail Error { op: "transform", message: "the matrix makes the shape a line" } }
+    if shape_at(t, a)?.occ is .Some(o) {
+        let c = ctx_of(t)?
+        let id: u32 = 0
+        must(c, "transform", Occt.transform(c, o, [k[0], k[1], 0.0, k[2], k[3], k[4], 0.0, k[5], 0.0, 0.0, 1.0, 0.0], mut id))?
+        return add_shape(mut t, .Some(id), .None)
+    }
+    let s = flat_at(mut t, a)?
+    // Manifold wants the columns
+    add_flat(mut t, Manifold.flat_transform(Manifold.flat_alloc(), s, k[0], k[3], k[1], k[4], k[2], k[5]))
+}
+
+/// The box of a triangle after a move and a rotation of 90 degrees.
+priv fn moved_triangle() -> Bounds needs { Kernel } fails { Error } {
+    polygon([(0.0, 0.0), (4.0, 0.0), (0.0, 2.0)])?.translate(x: 1.0)?.rotate(90.0)?.bounds()?
+}
+
+test "a move and a rotation give the same box in the two kernels" {
+    let exact = provide { Kernel.Exact } { moved_triangle()? }
+    let mesh = provide { Kernel.Mesh } { moved_triangle()? }
+    for b in [exact, mesh] { assert near(b.x0, -2.0) && near(b.x1, 0.0) && near(b.y0, 1.0) && near(b.y1, 5.0) }
+}
+
+priv fn check_circle_shape() needs { Kernel, Engine } fails { Error } {
+    assert near(circle(r: 3.0)?.area()?, disc_area(3.0)) && near(circle(r: 3.0, segments: 8)?.area()?, disc_area(3.0, 8.0))
+    assert circle(r: 3.0)?.is_exact()? == Engine.is_exact()
+}
+
+test "a circle is exact only in the exact kernel" {
+    provide { Kernel.Exact } { check_circle_shape()? }
+    provide { Kernel.Mesh } { check_circle_shape()? }
+}

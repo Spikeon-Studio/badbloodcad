@@ -1,0 +1,94 @@
+/// The elements of an SVG file.
+namespace bloodcad
+
+/// One element. The names have no prefix, for example `href` for `xlink:href`.
+pub struct SvgNode {
+    pub name: str
+    pub attributes: Vec<(str, str)> = []
+    pub children: Vec<SvgNode> = []
+}
+
+/// The value of an attribute, or an empty text.
+pub fn SvgNode.get(e: SvgNode, name: str) -> str {
+    for (key, value) in e.attributes { if key == name { return value.clone() } }
+    ""
+}
+
+/// The first element with this `id`, in the element or below it.
+pub fn SvgNode.with_id(e: SvgNode, id: str) -> Option<SvgNode> {
+    if e.get("id") == id { return .Some(e.clone()) }
+    for c in e.children { if c.with_id(id) is .Some(found) { return .Some(found) } }
+    .None
+}
+
+pub fn SvgNode.is_hidden(e: SvgNode) -> bool {
+    e.get("display") == "none" || e.get("style").replace(" ", "").contains("display:none")
+}
+
+priv fn svg_error(message: str) -> Error { Error { op: "svg", message: message.clone() } }
+
+/// The root element of the file.
+priv fn svg_tree(data: [u8]) -> SvgNode fails { Error } {
+    match try svg_nodes(data) {
+        .Ok(.Some(root)) => if root.name == "svg" { root } else { fail svg_error("the first element is '${root.name}', not 'svg'") },
+        .Ok(.None) => fail svg_error("the XML elements do not match"),
+        .Err(_) => fail svg_error("the file is not valid XML"),
+    }
+}
+
+/// `.None`: the start tags and the end tags do not match, or the file does not have one root.
+priv fn svg_nodes(data: [u8]) -> Option<SvgNode> fails { xml.Error } {
+    let s = xml.Scanner.new()
+    s.push(data)
+    s.finish()
+    // the first element is not in the file; it gets the root
+    let open: Vec<SvgNode> = [SvgNode { name: "" }]
+    while true {
+        let token = match s.next()? {
+            .Token { token } => token,
+            .NeedMore | .Eof => break,
+        }
+        let last = open.len() - 1
+        match token.kind {
+            .StartTag => open.push(svg_node(token, s.buffer())),
+            .EmptyTag => open[last].children.push(svg_node(token, s.buffer())),
+            .EndTag => {
+                if last == 0 || !token.named(s.buffer(), open[last].name) { return .None }
+                if (try open.pop()) is .Ok(e) { open[last - 1].children.push(e) }
+            }
+            _ => {}
+        }
+    }
+    if open.len() != 1 || open[0].children.len() != 1 { return .None }
+    .Some(open[0].children[0].clone())
+}
+
+priv fn svg_node(token: xml.Token, buffer: [u8]) -> SvgNode {
+    let out = SvgNode { name: std.text.from_utf8_lossy(token.local(buffer)) }
+    let attributes = token.attrs(buffer)
+    while attributes.next(buffer) is .Some(a) { out.attributes.push((std.text.from_utf8_lossy(a.local(buffer)), a.value(buffer))) }
+    out
+}
+
+test "the elements of a file" {
+    let e = svg_tree(std.bytes.of_str("<?xml version='1.0'?><!-- a --><svg xmlns='x'><g id='a'><path d='M0&#32;0'/>\n</g><p:use p:href=\"#a\"/></svg>"))?
+    assert e.children.len() == 2 && e.children[1].name == "use" && e.children[1].get("href") == "#a" && e.get("id") == ""
+    let assert .Some(g) = e.with_id("a")
+    assert g.children[0].get("d") == "M0 0" && e.with_id("b") is .None
+}
+
+test "a hidden element" {
+    assert SvgNode { name: "g", attributes: [("display", "none")] }.is_hidden()
+    assert SvgNode { name: "g", attributes: [("style", "fill:red; display: none")] }.is_hidden()
+    assert !SvgNode { name: "g", attributes: [("style", "fill:none")] }.is_hidden()
+}
+
+test "a file that is not SVG is an error" {
+    for (text, why) in [
+        ("<svg><g></svg></g>", "svg: the XML elements do not match"), ("", "svg: the XML elements do not match"),
+        ("<svg/><svg/>", "svg: the XML elements do not match"), ("<svg", "svg: the file is not valid XML"),
+        ("<html/>", "svg: the first element is 'html', not 'svg'"),
+    ] { assert refused_because(try svg_tree(std.bytes.of_str(text))) == why }
+    // the direct reader gives the root, or nothing
+    assert (try svg_nodes(std.bytes.of_str("</g>"))) is .Ok(.None)
+}

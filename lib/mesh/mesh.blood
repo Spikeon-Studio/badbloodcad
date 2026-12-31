@@ -1,0 +1,47 @@
+/// A triangle mesh.
+namespace bloodcad
+
+pub struct Mesh {
+    /// Three numbers (x, y, z) for each point.
+    pub points: Vec<f64>
+    /// Three point numbers for each triangle. The triangle is counterclockwise from the outside.
+    pub triangles: Vec<u64>
+}
+
+pub fn Mesh.triangle_count(m: Mesh) -> u64 { m.triangles.len() / 3 }
+
+/// The volume that the triangles close.
+pub fn Mesh.volume(m: Mesh) -> f64 {
+    let total: f64 = 0.0
+    for t in 0..m.triangle_count() {
+        let a = point(m, t, 0)
+        let n = cross(point(m, t, 1), point(m, t, 2))
+        total += a.0 * n.0 + a.1 * n.1 + a.2 * n.2
+    }
+    total / 6.0
+}
+
+priv fn point(m: Mesh, t: u64, k: u64) -> (f64, f64, f64) {
+    let i = 3 * m.triangles[3 * t + k]
+    (m.points[i], m.points[i + 1], m.points[i + 2])
+}
+
+/// A block with one corner at (0, 0, 0) and 12 triangles. For the tests.
+priv fn block_mesh(x: f64, y: f64, z: f64) -> Mesh {
+    Mesh {
+        points: [
+            0.0, 0.0, 0.0, x, 0.0, 0.0, x, y, 0.0, 0.0, y, 0.0,
+            0.0, 0.0, z, x, 0.0, z, x, y, z, 0.0, y, z,
+        ]
+        triangles: [
+            0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
+            1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7,
+        ]
+    }
+}
+
+test "the volume of a block" {
+    let m = block_mesh(2.0, 3.0, 4.0)
+    assert m.triangle_count() == 12
+    assert m.volume() == 24.0
+}

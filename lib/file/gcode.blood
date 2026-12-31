@@ -1,0 +1,69 @@
+/// G-code for a tool that follows outlines, for example to engrave text.
+namespace bloodcad
+
+/// The tool goes along each line, with no correction for its radius. The speeds are in mm for each minute. `float_z`: the
+/// height of the tool between two outlines. `cut_z`: the height of the tool for a cut, usually less than 0. You can change
+/// the values between two outlines. `gcode` is the text of the file.
+pub struct Engraver {
+    pub move_speed: f64 = 300.0
+    pub cut_speed: f64 = 100.0
+    pub float_z: f64 = 1.0
+    pub cut_z: f64 = -0.5
+    /// G90: absolute positions. G21: mm.
+    pub gcode: str = "G90\nG21\n"
+}
+
+pub fn Engraver.engrave_polygon(mut e: Engraver, points: Vec<(f64, f64)>) {
+    if points.is_empty() { return }
+    let (float_z, cut_z) = (e.float_z, e.cut_z)
+    e.go("G0", e.move_speed, points[0], float_z)
+    for p in points { e.go("G1", e.cut_speed, p, cut_z) }
+    e.go("G1", e.cut_speed, points[0], cut_z)
+    e.go("G1", e.cut_speed, points[0], float_z)
+}
+
+/// Engrave each outline of the shape, from the left to the right.
+pub fn Engraver.engrave_shape(mut e: Engraver, a: Shape) needs { Kernel } fails { Error } {
+    let loops = a.to_polygons()?
+    loops.sort_by({ a, b => std.Ord.cmp(least_x(a), least_x(b)) })
+    for l in loops { e.engrave_polygon(l) }
+}
+
+priv fn least_x(points: Vec<(f64, f64)>) -> f64 {
+    let least = std.f64.INFINITY
+    for p in points { least = std.num.min(least, p.0) }
+    least
+}
+
+priv fn Engraver.go(mut e: Engraver, code: str, speed: f64, to: (f64, f64), z: f64) {
+    e.gcode.push("$code F${two(speed)} X${two(to.0)} Y${two(to.1)} Z${two(z)}\n")
+}
+
+priv fn two(value: f64) -> str { std.text.fmt_f64_fixed_ties_even(value, 2) }
+
+test "the code for a triangle" {
+    let e = Engraver { cut_speed: 25.0 }
+    e.engrave_polygon([(0.0, 0.0), (4.0, 0.0), (0.0, 3.125)])
+    e.engrave_polygon([])
+    let lines = std.text.split(e.gcode, "\n")
+    assert lines == [
+        "G90", "G21", "G0 F300.00 X0.00 Y0.00 Z1.00", "G1 F25.00 X0.00 Y0.00 Z-0.50", "G1 F25.00 X4.00 Y0.00 Z-0.50",
+        "G1 F25.00 X0.00 Y3.12 Z-0.50", "G1 F25.00 X0.00 Y0.00 Z-0.50", "G1 F25.00 X0.00 Y0.00 Z1.00", "",
+    ]
+}
+
+test "the outlines of a shape go from the left to the right" {
+    provide { Kernel.Mesh } {
+        let a = square(2.0, 2.0)?.translate(x: 9.0)?.add(square(2.0, 2.0)?)?.add(square(2.0, 2.0)?.translate(x: 5.0)?)?
+        let e = Engraver {}
+        assert e.move_speed == 300.0 && e.cut_speed == 100.0 && e.float_z == 1.0 && e.cut_z == -0.5
+        e.engrave_shape(a)?
+        let starts = [l.clone() for l in std.text.split(e.gcode, "\n") if l.starts_with("G0")]
+        assert starts.len() == 3
+        // an outline can start at each of its corners
+        for (i, low, high) in [(0u64, "X0.00", "X2.00"), (1, "X5.00", "X7.00"), (2, "X9.00", "X11.00")] {
+            assert starts[i].contains(low) || starts[i].contains(high)
+        }
+        assert least_x([(3.0, 0.0), (1.0, 9.0), (2.0, -4.0)]) == 1.0
+    }
+}

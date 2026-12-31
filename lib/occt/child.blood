@@ -1,0 +1,33 @@
+/// Tests of the second process of the shim (`shim/child.cpp`).
+namespace bloodcad
+
+/// The error of a step in a second process, or an empty text.
+priv fn child_error(c: Ctx, kind: i32, seconds: f64) -> str needs { Occt } {
+    let id: u32 = 0
+    refused_because(try must(c, "child", Occt.child_test(c, kind, seconds, mut id)))
+}
+
+test "the second process gives the shape" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        for seconds in [0.0f64, 20.0] {
+            let id: u32 = 0
+            must(c, "child", Occt.child_test(c, 0, seconds, mut id))?
+            assert near(occ_volume(c, id)?, 6.0) && is_valid(c, id)? && occ_count(c, id, FACES)? == 6
+        }
+    }
+}
+
+test "a failure, a crash, and a loop with no end in the second process are errors" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        assert child_error(c, 1, 20.0) == "child: OCCT gave no shape"
+        assert child_error(c, 2, 20.0) == "child: an exception in the second process"
+        assert child_error(c, 3, 20.0) == "child: OCCT stopped the second process"
+        assert child_error(c, 4, 0.3) == "child: OCCT gave no result in 1 s"
+        // the table is still good
+        assert child_error(c, 0, 20.0) == ""
+    }
+}

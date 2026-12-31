@@ -1,0 +1,58 @@
+/// The 3MF file (3MF core specification). It has no settings for a slicer.
+namespace bloodcad
+
+const TYPES: str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>"#
+
+const RELATIONS: str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>"#
+
+/// A 3MF file with one object for each part, as bytes. The file has no object for an empty solid.
+pub fn save_3mf(parts: Vec<Part>) -> Vec<u8> needs { Kernel } fails { Error } {
+    let objects: Vec<Object> = []
+    for p in parts {
+        if !Kernel.is_empty(p.solid)? {
+            objects.push(Object { name: p.name.clone(), color: p.color.clone(), mesh: Kernel.mesh(p.solid)? })
+        }
+    }
+    try { zipped(model_xml(objects)?)? } catch {
+        Error { op, message } => fail Error { op, message },
+        e => fail Error { op: "3mf", message: "$e" },
+    }
+}
+
+priv fn zipped(model: str) -> Vec<u8> fails { zip.Error } {
+    let z = zip.Archive.new()
+    z.put("[Content_Types].xml", TYPES, .Deflated)?
+    z.put("_rels/.rels", RELATIONS, .Deflated)?
+    z.put("3D/3dmodel.model", model, .Deflated)?
+    z.to_bytes()
+}
+
+priv fn check_3mf() needs { Kernel } fails { Error, zip.Error, std.Malformed } {
+    let block = cube(1.0, 2.0, 3.0)?
+    let bytes = save_3mf([
+        Part { name: "one", solid: block, color: "#112233" }
+        Part { name: "nothing", solid: empty()? }
+        Part { name: "two", solid: block.translate(x: 5.0)? }
+    ])?
+    let z = zip.Archive.from_bytes(bytes)?
+    assert [e.path.clone() for e in z.entries()] == ["[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"]
+    let model = std.text.from_utf8(z.bytes("3D/3dmodel.model", zip.Options {})?)?
+    // the empty solid is not in the file
+    assert model.contains("name=\"one\"") && model.contains("name=\"two\"") && !model.contains("nothing")
+    assert model.contains("<vertex x=\"6\" y=\"2\" z=\"3\"/>")
+    assert model.ends_with("</model>")
+    for e in z.entries() {
+        let text = std.text.from_utf8(z.bytes(e.path, zip.Options {})?)?
+        assert text.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+    }
+    // each block has 12 triangles
+    assert model.split("<triangle ").len() == 25
+    assert (try save_3mf([Part { name: "one", solid: block, color: "red" }])) is .Err(_)
+}
+
+test "a 3MF file has one object for each part" {
+    provide { Kernel.Exact } { check_3mf()? }
+    provide { Kernel.Mesh } { check_3mf()? }
+}

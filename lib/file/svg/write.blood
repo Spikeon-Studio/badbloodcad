@@ -1,0 +1,49 @@
+/// Write a shape as an SVG file.
+namespace bloodcad
+
+@derive(Copy)
+pub struct SvgFile {
+    /// The unit of the size of the picture, for example `mm`. With no unit, 1 mm of the shape is one pixel.
+    pub unit: view str = ""
+}
+
+/// The text of an SVG file with the shape in black on a white background. One unit of the `viewBox` is 1 mm.
+pub fn Shape.svg(a: Shape, options: SvgFile = SvgFile {}) -> str needs { Kernel } fails { Error } {
+    if a.is_empty()? { fail svg_error("the shape is empty") }
+    let b = a.bounds()?
+    let (w, h) = (three(b.x1 - b.x0), three(b.y1 - b.y0))
+    // the y axis of the file goes down
+    let (x, y) = (three(b.x0), three(-b.y1))
+    let d = ""
+    for l in a.to_polygons()? {
+        for i in 0..l.len() { d.push("${if i == 0 { "M" } else { " L" }}${three(l[i].0)},${three(-l[i].1)}") }
+        d.push("Z")
+    }
+    let size = "width=\"$w${options.unit}\" height=\"$h${options.unit}\" viewBox=\"$x $y $w $h\""
+    let back = "<rect fill=\"#fff\" x=\"$x\" y=\"$y\" width=\"$w\" height=\"$h\"/>"
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" $size>$back<path fill=\"#000\" fill-rule=\"evenodd\" d=\"$d\"/></svg>\n"
+}
+
+/// The number with 3 digits after the point.
+priv fn three(value: f64) -> str {
+    let out = std.text.fmt_f64_fixed_ties_even(value, 3)
+    if out == "-0.000" { "0.000" } else { out }
+}
+
+priv fn check_svg() needs { Kernel } fails { Error } {
+    let a = square(20.0, 10.0)?.translate(x: 3.0, y: 5.0)?.cut(circle(r: 2.0)?.translate(x: 9.0, y: 9.0)?)?
+    let text = a.svg(unit: "mm")?
+    assert text.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20.000mm\" height=\"10.000mm\" viewBox=\"3.000 -15.000 20.000 10.000\">")
+    // the file gives the same shape again. The viewBox moves it to (0, 0)
+    let again = polygons(svg_polygons(std.bytes.of_str(text))?)?.scale(x: 25.4 / 96.0, y: -25.4 / 96.0)?
+    assert std.f64.abs(again.area()? - a.area()?) < 0.05
+    let b = again.bounds()?
+    assert std.f64.abs(b.x0) < 1e-6 && std.f64.abs(b.x1 - 20.0) < 1e-6 && std.f64.abs(b.y0 + 10.0) < 1e-6 && std.f64.abs(b.y1) < 1e-6
+    assert refused_because(try empty_shape()?.svg()) == "svg: the shape is empty"
+}
+
+test "a shape becomes an SVG file" {
+    provide { Kernel.Exact } { check_svg()? }
+    provide { Kernel.Mesh } { check_svg()? }
+    assert three(-0.0001) == "0.000" && three(1.23456) == "1.235"
+}

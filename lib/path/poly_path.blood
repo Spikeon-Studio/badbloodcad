@@ -1,0 +1,81 @@
+/// Closed outlines from lines and Bezier curves.
+namespace bloodcad
+
+/// Draw one outline after the other, and then give `polygons` to the function `polygons`. A curve becomes `segments` lines.
+pub struct PolyPath {
+    pub segments: u32 = 32
+    /// The closed outlines.
+    pub polygons: Vec<Vec<(f64, f64)>> = []
+    /// The points of the outline that is not closed.
+    pub open: Vec<(f64, f64)> = []
+    /// The point where the next line starts.
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+}
+
+/// Go to the start of the next outline. This closes the outline before it.
+pub fn PolyPath.move_to(mut p: PolyPath, to: (f64, f64)) {
+    p.close()
+    p.go(to)
+}
+
+priv fn PolyPath.go(mut p: PolyPath, to: (f64, f64)) {
+    p.x = to.0
+    p.y = to.1
+}
+
+pub fn PolyPath.line_to(mut p: PolyPath, to: (f64, f64)) {
+    if p.open.is_empty() { p.open.push((p.x, p.y)) }
+    p.open.push(to)
+    p.go(to)
+}
+
+/// A Bezier curve. The last point is its end, and the points before it are its control points: 1 for a quadratic curve,
+/// and 2 for a cubic curve.
+pub fn PolyPath.curve_to(mut p: PolyPath, points: Vec<(f64, f64)>) {
+    if points.is_empty() { return }
+    let all: Vec<(f64, f64)> = [(p.x, p.y)]
+    for q in points { all.push(q) }
+    for i in 1..p.segments { p.line_to(bezier(all, i.to_f64() / p.segments.to_f64())) }
+    p.line_to(points[points.len() - 1])
+}
+
+/// Join the last point with the first point.
+pub fn PolyPath.close(mut p: PolyPath) {
+    if p.open.is_empty() { return }
+    p.polygons.push(p.open.clone())
+    p.go(p.open[0])
+    p.open = []
+}
+
+/// The point at the part t of the curve, from 0 to 1.
+priv fn bezier(points: Vec<(f64, f64)>, t: f64) -> (f64, f64) {
+    // the rule of de Casteljau
+    let v = points.clone()
+    for last in 1..v.len() {
+        for i in 0..v.len() - last { v[i] = plus(times(v[i], 1.0 - t), times(v[i + 1], t)) }
+    }
+    v[0]
+}
+
+test "an outline with lines and a curve" {
+    let p = PolyPath { segments: 4 }
+    p.move_to((0.0, 0.0))
+    p.line_to((4.0, 0.0))
+    p.curve_to([(4.0, 4.0), (0.0, 4.0)])
+    p.close()
+    // the middle of the curve is a quarter of each end, and a half of the control point
+    assert p.open.is_empty() && p.polygons.len() == 1 && p.polygons[0].len() == 6 && p.polygons[0][3] == (3.0, 3.0)
+    // after `close`, the next line starts at the first point of the outline
+    p.line_to((0.0, -1.0))
+    assert p.open == [(0.0, 0.0), (0.0, -1.0)]
+    p.move_to((9.0, 9.0))
+    p.close()
+    p.curve_to([])
+    assert p.polygons.len() == 2 && p.open.is_empty()
+}
+
+test "a cubic curve" {
+    let v: Vec<(f64, f64)> = [(0.0, 0.0), (0.0, 8.0), (8.0, 8.0), (8.0, 0.0)]
+    assert bezier(v, 0.0) == (0.0, 0.0) && bezier(v, 1.0) == (8.0, 0.0) && bezier(v, 0.5) == (4.0, 6.0) && bezier(v, 0.25) == (1.25, 4.5)
+}

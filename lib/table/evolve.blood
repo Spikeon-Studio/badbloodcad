@@ -1,0 +1,72 @@
+/// A profile that goes around a flat shape.
+namespace bloodcad
+
+/// The profile as numbers for the shim (`shim/evolve.cpp`).
+priv struct Parts {
+    priv arcs: Vec<i32>
+    priv values: Vec<f64>
+    /// The lowest and the highest z.
+    priv low: f64
+    priv high: f64
+}
+
+/// `reversed`: from the end of the profile to its start.
+priv fn profile_parts(profile: Vec<ProfilePart>, reversed: bool) -> Parts {
+    let p = Parts { arcs: [], values: [], low: 0.0, high: 0.0 }
+    let at: (f64, f64) = (0.0, 0.0)
+    let parts: Vec<(i32, [f64; 6])> = []
+    for s in profile {
+        let (arc, m, b): (i32, (f64, f64), (f64, f64)) = match s {
+            .To(inset, z) => (0, (0.0, 0.0), (inset, z)),
+            .Through(m, b) => (1, m, b),
+        }
+        let (from, to) = if reversed { (b, at) } else { (at, b) }
+        parts.push((arc, [from.0, from.1, m.0, m.1, to.0, to.1]))
+        p.low = std.num.min(p.low, b.1)
+        p.high = std.num.max(p.high, b.1)
+        at = b
+    }
+    if reversed { parts.reverse() }
+    for (arc, values) in parts {
+        p.arcs.push(arc)
+        push_all(mut p.values, values)
+    }
+    p
+}
+
+/// OCCT reads some arcs from their other end, and then the solid has a wrong height. So this tries the two directions.
+priv fn shape_evolve(mut t: Table, a: Shape, profile: Vec<ProfilePart>, seconds: f64) -> Solid needs { Occt } fails { Error } {
+    if profile.is_empty() { fail Error { op: "evolve", message: "give a profile or a round edge" } }
+    let c = ctx_of(t)?
+    let solids: Vec<u32> = []
+    let ways = [profile_parts(profile, false), profile_parts(profile, true)]
+    for f in occ_parts(c, exact_shape(t, a, "evolve")?, FACES)? {
+        let found: Option<u32> = .None
+        let why = "OCCT gave no solid with the height of the profile"
+        for p in ways {
+            let made = try { evolved(c, f, p, seconds)? } catch { Error { message, .. } => { why = message; Option<u32>.None } }
+            if made.is_some() { found = made; break }
+        }
+        let .Some(id) = found else { fail Error { op: "evolve", message: why } }
+        solids.push(id)
+    }
+    let all = if solids.len() == 1 { solids[0] } else { occ_compound(c, solids)? }
+    add_exact(mut t, all)
+}
+
+priv fn evolved(c: Ctx, face: u32, p: Parts, seconds: f64) -> Option<u32> needs { Occt } fails { Error } {
+    let id: u32 = 0
+    must(c, "evolve", Occt.evolve(c, face, p.arcs, p.values, seconds, mut id))?
+    let good = valid_or_repaired(c, "evolve", id)?
+    let k = occ_bounds(c, good)?
+    if std.f64.abs(k.z0 - p.low) < 1e-4 && std.f64.abs(k.z1 - p.high) < 1e-4 { .Some(good) } else { .None }
+}
+
+test "the parts of a profile, from its start and from its end" {
+    let profile: Vec<ProfilePart> = [.To(1.0, 2.0), .Through((2.0, 4.0), (5.0, -3.0))]
+    let p = profile_parts(profile, false)
+    assert p.arcs == [0, 1] && p.values == [0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 1.0, 2.0, 2.0, 4.0, 5.0, -3.0]
+    assert p.low == -3.0 && p.high == 2.0
+    let r = profile_parts(profile, true)
+    assert r.arcs == [1, 0] && r.values == [5.0, -3.0, 2.0, 4.0, 1.0, 2.0, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0]
+}

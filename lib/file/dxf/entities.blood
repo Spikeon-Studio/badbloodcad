@@ -1,0 +1,98 @@
+/// The entities of a DXF file.
+namespace bloodcad
+
+/// One entity: its type, and its pairs of a group code and a value.
+pub struct DxfEntity {
+    pub kind: str
+    pub codes: Vec<(str, str)>
+}
+
+/// The value of the first pair with this group code.
+pub fn DxfEntity.get(e: DxfEntity, code: str) -> Option<str> {
+    for (k, v) in e.codes { if k == code { return .Some(v.clone()) } }
+    .None
+}
+
+/// The number of the first pair with this group code.
+pub fn DxfEntity.number(e: DxfEntity, code: str) -> f64 fails { Error } {
+    let .Some(v) = e.get(code) else { fail dxf_error("${e.kind} has no group code $code") }
+    dxf_number(v)?
+}
+
+/// The numbers of all the pairs with this group code.
+pub fn DxfEntity.numbers(e: DxfEntity, code: str) -> Vec<f64> fails { Error } {
+    let out: Vec<f64> = []
+    for (k, v) in e.codes { if k == code { out.push(dxf_number(v)?) } }
+    out
+}
+
+/// The point from the group codes `x` and `y`.
+pub fn DxfEntity.point(e: DxfEntity, x: str, y: str) -> (f64, f64) fails { Error } { (e.number(x)?, e.number(y)?) }
+
+/// Bit 0 of the group code 70 is 1 for a closed curve.
+pub fn DxfEntity.is_closed(e: DxfEntity) -> bool {
+    let flags = std.num.parse_i64(e.get("70") ?? "0") ?? 0
+    flags % 2 != 0
+}
+
+priv fn dxf_error(message: str) -> Error { Error { op: "dxf", message: message.clone() } }
+
+priv fn dxf_number(text: str) -> f64 fails { Error } {
+    let .Ok(v) = try std.num.parse_f64(text) else { fail dxf_error("'$text' is not a number") }
+    if !std.f64.is_finite(v) { fail dxf_error("'$text' is not a number") }
+    v
+}
+
+/// The entities of the section ENTITIES. A DXF file has two lines for each pair: the group code and the value.
+priv fn dxf_entities(data: [u8]) -> Vec<DxfEntity> fails { Error } {
+    let lines = std.text.split_views(std.text.from_utf8_lossy(data), "\n")
+    let out: Vec<DxfEntity> = []
+    let inside = false
+    for i in 0..lines.len() / 2 {
+        let code = std.text.trim(lines[2 * i])
+        let value = std.text.trim(lines[2 * i + 1])
+        if !inside {
+            inside = code == "2" && value == "ENTITIES"
+            continue
+        }
+        if code == "0" {
+            if value == "ENDSEC" { return out }
+            out.push(DxfEntity { kind: value.clone(), codes: [] })
+        } else if !out.is_empty() {
+            let last = out.len() - 1
+            out[last].codes.push((code.clone(), value.clone()))
+        }
+    }
+    if !inside { fail dxf_error("no ENTITIES section") }
+    out
+}
+
+/// The text of a DXF file with these entities, for the tests. Each entity has its type, and then its pairs, with one space
+/// between two values.
+priv fn dxf_text(entities: Vec<str>) -> Vec<u8> {
+    let out = "  0\nSECTION\n  2\nHEADER\n  9\n$$ACADVER\n  1\nAC1015\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n"
+    for e in entities {
+        let words = std.text.split(e, " ")
+        out.push("  0\n${words[0]}\n")
+        for i in 0..(words.len() - 1) / 2 { out.push(" ${words[2 * i + 1]}\n${words[2 * i + 2]}\n") }
+    }
+    out.push("  0\nENDSEC\n  0\nEOF\n")
+    std.slice.to_vec(std.bytes.of_str(out))
+}
+
+test "the entities and their values" {
+    let v = dxf_entities(dxf_text(["LINE 8 cut 10 1.5 20 -2 11 3e1 21 4", "SPLINE 70 1 40 0 40 1", "POINT"])[..])?
+    assert v.len() == 3 && v[0].kind == "LINE" && v[2].codes.is_empty()
+    assert v[0].point("10", "20")? == (1.5, -2.0) && v[0].number("11")? == 30.0 && v[0].get("8") == .Some("cut") && v[0].get("9") is .None
+    assert v[1].numbers("40")? == [0.0, 1.0] && v[1].is_closed() && !v[0].is_closed()
+    assert refused_because(try v[0].number("40")) == "dxf: LINE has no group code 40"
+    assert refused_because(try v[0].number("8")) == "dxf: 'cut' is not a number"
+    // the lines of a file from Windows end with two characters
+    let windows = std.text.from_utf8_lossy(dxf_text(["CIRCLE 40 2"])[..]).replace("\n", "\r\n")
+    assert dxf_entities(std.bytes.of_str(windows))?[0].number("40")? == 2.0
+}
+
+test "a file with no entities is an error" {
+    assert refused_because(try dxf_entities(std.bytes.of_str("  0\nSECTION\n  2\nHEADER\n"))) == "dxf: no ENTITIES section"
+    assert dxf_entities(dxf_text([])[..])?.is_empty()
+}

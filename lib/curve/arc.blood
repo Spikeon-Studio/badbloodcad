@@ -1,0 +1,110 @@
+/// One arc of a circle, or a line, that has a direction at its start.
+namespace bloodcad
+
+/// The arc goes from `a` in the direction `along` to `b`. If the direction points to `b`, the arc is a line.
+@derive(Copy)
+priv struct Tangent {
+    priv a: (f64, f64)
+    priv along: (f64, f64)
+    priv b: (f64, f64)
+}
+
+/// The center and the signed radius (more than 0: counterclockwise), or none for a line.
+priv fn circle_of(t: Tangent) -> Option<((f64, f64), f64)> {
+    let v = minus(t.b, t.a)
+    let height = left_of(t.along, v)
+    if std.f64.abs(height) < 1e-9 * std.num.max(1.0, dot(v, v)) { return .None }
+    let r = dot(v, v) / (2.0 * height)
+    .Some((plus(t.a, times((-t.along.1, t.along.0), r)), r))
+}
+
+/// The direction at the end of the arc.
+priv fn end_direction(t: Tangent) -> (f64, f64) {
+    let v = minus(t.b, t.a)
+    if circle_of(t).is_none() { return times(v, 1.0 / size_of(v)) }
+    // the direction at the end is the mirror of the direction at the start
+    let d = minus(times(v, 2.0 * dot(v, t.along) / dot(v, v)), t.along)
+    times(d, 1.0 / size_of(d))
+}
+
+priv fn arc_distance(p: (f64, f64), t: Tangent) -> f64 {
+    let v = minus(t.b, t.a)
+    let .Some((center, r)) = circle_of(t) else {
+        let u = std.num.max(0.0, std.num.min(1.0, dot(minus(p, t.a), v) / dot(v, v)))
+        return size_of(minus(p, plus(t.a, times(v, u))))
+    }
+    let side: f64 = if r > 0.0 { 1.0 } else { -1.0 }
+    let start = angle_at(t.a, center)
+    let sweep = full_turn(side * (angle_at(t.b, center) - start))
+    if full_turn(side * (angle_at(p, center) - start)) <= sweep {
+        return std.f64.abs(size_of(minus(p, center)) - std.f64.abs(r))
+    }
+    std.num.min(size_of(minus(p, t.a)), size_of(minus(p, t.b)))
+}
+
+priv fn angle_at(p: (f64, f64), center: (f64, f64)) -> f64 { std.f64.atan2(p.1 - center.1, p.0 - center.0) }
+
+/// The same angle from 0 to 2 pi.
+priv fn full_turn(a: f64) -> f64 {
+    let turn = 2.0 * std.f64.PI
+    a - turn * std.f64.floor(a / turn)
+}
+
+priv fn curve_of(t: Tangent) -> Curve {
+    if circle_of(t).is_none() { return .Line(t.a, t.b) }
+    let v = minus(t.b, t.a)
+    // the middle of the arc is on the side of the chord that the direction points to
+    let side: f64 = if left_of(v, t.along) > 0.0 { 1.0 } else { -1.0 }
+    let rise = times((-v.1, v.0), side * std.f64.tan(angle_between(v, t.along) / 2.0) / 2.0)
+    .Through(t.a, plus(plus(t.a, times(v, 0.5)), rise), t.b)
+}
+
+/// The direction at `a` of the circle through the three points, or the direction of a line through them.
+priv fn direction_at(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> (f64, f64) {
+    let (ab, ac) = (minus(b, a), minus(c, a))
+    let k = left_of(ab, ac)
+    if std.f64.abs(k) < 1e-12 * std.num.max(1.0, dot(ab, ab)) { return times(ac, 1.0 / size_of(ac)) }
+    let x = (ac.1 * dot(ab, ab) - ab.1 * dot(ac, ac)) / (2.0 * k)
+    let y = (ab.0 * dot(ac, ac) - ac.0 * dot(ab, ab)) / (2.0 * k)
+    let t = if k > 0.0 { (y, -x) } else { (-y, x) }
+    times(t, 1.0 / size_of(t))
+}
+
+/// A quarter of the circle with the radius 2 around (0, 0), from (2, 0), counterclockwise.
+priv fn quarter() -> Tangent { Tangent { a: (2.0, 0.0), along: (0.0, 1.0), b: (0.0, 2.0) } }
+
+test "a quarter of a circle" {
+    let assert .Some((c, r)) = circle_of(quarter())
+    assert size_of(c) < 1e-12 && near(r, 2.0)
+    let end = end_direction(quarter())
+    assert near(end.0, -1.0) && near(end.1 + 1.0, 1.0)
+    assert near(arc_distance((0.0, 0.0), quarter()), 2.0) && arc_distance((std.f64.sqrt(2.0), std.f64.sqrt(2.0)), quarter()) < 1e-12
+    // a point that is not in the angle of the arc has the distance to an end
+    assert near(arc_distance((2.0, -3.0), quarter()), 3.0) && near(arc_distance((-3.0, 2.0), quarter()), 3.0)
+    let assert .Through(_, m, _) = curve_of(quarter())
+    assert near(m.0, std.f64.sqrt(2.0)) && near(m.1, std.f64.sqrt(2.0))
+}
+
+test "a clockwise arc, and an arc of more than half a circle" {
+    let down = Tangent { a: (0.0, 2.0), along: (1.0, 0.0), b: (2.0, 0.0) }
+    let assert .Some((c, r)) = circle_of(down)
+    assert size_of(c) < 1e-12 && near(r, -2.0) && near(arc_distance((1.0, 1.0), down), 2.0 - std.f64.sqrt(2.0))
+    let assert .Through(_, m, _) = curve_of(down)
+    assert near(m.0, std.f64.sqrt(2.0)) && near(m.1, std.f64.sqrt(2.0))
+    let long = Tangent { a: (2.0, 0.0), along: (0.0, 1.0), b: (0.0, -2.0) }
+    let assert .Through(_, far, _) = curve_of(long)
+    assert near(far.0, -std.f64.sqrt(2.0)) && near(far.1, std.f64.sqrt(2.0))
+}
+
+test "a line" {
+    let line = Tangent { a: (1.0, 1.0), along: (1.0, 0.0), b: (5.0, 1.0) }
+    assert circle_of(line).is_none() && end_direction(line) == (1.0, 0.0) && curve_of(line) is .Line(_, _)
+    assert near(arc_distance((3.0, 2.0), line), 1.0) && near(arc_distance((9.0, 4.0), line), 5.0)
+}
+
+test "the direction of the circle through three points" {
+    let d = direction_at((2.0, 0.0), (0.0, 2.0), (-2.0, 0.0))
+    assert near(d.1, 1.0) && std.f64.abs(d.0) < 1e-12
+    let back = direction_at((2.0, 0.0), (0.0, -2.0), (-2.0, 0.0))
+    assert near(back.1, -1.0) && direction_at((0.0, 0.0), (1.0, 0.0), (3.0, 0.0)) == (1.0, 0.0)
+}

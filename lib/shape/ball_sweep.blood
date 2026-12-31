@@ -1,0 +1,44 @@
+/// A solid with a round top, from a ball that moves on a flat shape.
+namespace bloodcad
+
+/// The space that the upper half of a ball with the radius r fills when its center moves on the shape: from z = 0 up to r.
+/// If the shape is an outline with an inset of r, this is a pocket with a round top. The outline must have only lines and
+/// arcs. Only for the exact kernel.
+pub fn Shape.ball_sweep(a: Shape, r: f64) -> Solid needs { Kernel } fails { Error } { Kernel.ball_sweep(a, r)? }
+
+test "a ball on a square" {
+    provide { Kernel.Exact } {
+        let s = square(6.0, 4.0)?.ball_sweep(1.5)?
+        // the block, the half tubes that are outside the block, and four quarters of a half ball
+        let tubes = std.f64.PI * 2.25 / 4.0 * 20.0
+        assert s.is_exact()? && near(s.volume()?, 36.0 + tubes + 2.0 / 3.0 * std.f64.PI * 3.375)
+        assert is_box(s.bounds()?, [-1.5, -1.5, 0.0, 7.5, 5.5, 1.5])
+    }
+}
+
+test "a ball on a disc, on a ring, and on arcs that are smaller than the ball" {
+    provide { Kernel.Exact } {
+        // the disc, and the outer half of a half tube that goes around it
+        let disc = circle(r: 5.0)?.ball_sweep(2.0)?
+        assert near(disc.volume()?, 2.0 * std.f64.PI * 25.0 + std.f64.PI * std.f64.PI * 10.0 + std.f64.PI * 16.0 / 3.0)
+        // the hole of the ring has a radius of 3, and the ball leaves a hole with a radius of 1 at z = 0
+        let ring = circle(r: 8.0)?.cut(circle(r: 3.0)?)?.ball_sweep(2.0)?
+        assert ring.is_exact()? && ring.genus()? == 1 && near(ring.bounds()?.x1, 10.0)
+        // at z = 1, the half ball has a radius of the square root of 3
+        let wide = 8.0 + std.f64.sqrt(3.0)
+        let touch = circle(r: 8.0)?.cut(circle(r: 2.0)?)?.ball_sweep(2.0)?.slice(1.0)?
+        assert near(touch.area()?, std.f64.PI * (wide * wide - (2.0 - std.f64.sqrt(3.0)) * (2.0 - std.f64.sqrt(3.0))))
+        // a hole that is smaller than this is full
+        let full = circle(r: 8.0)?.cut(circle(r: 1.0)?)?.ball_sweep(2.0)?.slice(1.0)?
+        assert near(full.area()?, std.f64.PI * wide * wide)
+    }
+}
+
+test "a wrong radius, a mesh, or a smooth curve is an error" {
+    provide { Kernel.Exact } {
+        assert refused_because(try square(1.0, 1.0)?.ball_sweep(0.0)) == "ball_sweep: the radius must be more than 0"
+        let oval = circle(r: 5.0)?.scale(y: 0.5)?
+        assert refused_because(try oval.ball_sweep(1.0)) == "ball_sweep: an edge of the shape is not a line and not an arc"
+    }
+    provide { Kernel.Mesh } { assert refused_because(try square(1.0, 1.0)?.ball_sweep(1.0)) == "ball_sweep: the shape is not exact" }
+}

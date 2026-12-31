@@ -1,0 +1,134 @@
+/// Change the triangles of a solid. An exact solid has no triangles, so most of these functions give it back.
+namespace bloodcad
+
+/// The mesh of the solid as a new original, with a new number (see `original_id`).
+pub fn Solid.as_original(a: Solid) -> Solid needs { Kernel } fails { Error } { Kernel.remesh(a, .Original)? }
+
+/// Divide each edge into `parts` parts.
+pub fn Solid.refine(a: Solid, parts: u32) -> Solid needs { Kernel } fails { Error } {
+    if Kernel.is_exact(a)? { a } else { Kernel.remesh(a, .Refine(parts))? }
+}
+
+/// Divide the edges that are longer than `max_length` (mm).
+pub fn Solid.refine_edges(a: Solid, max_length: f64) -> Solid needs { Kernel } fails { Error } {
+    if Kernel.is_exact(a)? { a } else { Kernel.remesh(a, .RefineTo(max_length))? }
+}
+
+@derive(Copy)
+pub struct Simplify {
+    pub tolerance: f64 = 0.0
+}
+
+/// Remove the points that move no surface more than the tolerance (mm). 0 is the tolerance of the solid.
+pub fn Solid.simplify(a: Solid, options: Simplify = Simplify {}) -> Solid needs { Kernel } fails { Error } {
+    if Kernel.is_exact(a)? { a } else { Kernel.remesh(a, .Simplify(options.tolerance))? }
+}
+
+@derive(Copy)
+pub struct Smooth {
+    /// The number of parts of each edge.
+    pub parts: u32 = 4
+    /// An edge with a larger angle (degrees) between its two faces stays sharp.
+    pub min_sharp_angle: f64 = 52.5
+    /// How much (0 to 1) the sharp edges become round.
+    pub min_smoothness: f64 = 0.0
+}
+
+/// Make the surface of a mesh smooth: divide the edges, and move the new points to a smooth surface through the old
+/// points. The result is a mesh.
+pub fn Solid.smooth(a: Solid, options: Smooth = Smooth {}) -> Solid needs { Kernel } fails { Error } {
+    let marked = Kernel.remesh(a, .Smooth(options.min_sharp_angle, options.min_smoothness))?
+    Kernel.remesh(marked, .Refine(options.parts))?
+}
+
+/// Divide the longest edge of each triangle, until no edge is longer than `length` (mm).
+pub fn Solid.refine_to_length(a: Solid, length: f64) -> Solid needs { Kernel } fails { Error } {
+    if Kernel.is_exact(a)? { return a }
+    if !(length > 0.0) { fail Error { op: "refine_to_length", message: "the length must be more than 0" } }
+    Kernel.of_mesh(divided(Kernel.mesh(a)?, length))?
+}
+
+priv fn side(m: Mesh, i: u64, j: u64) -> f64 {
+    let (p, q) = (3 * i, 3 * j)
+    length((m.points[q] - m.points[p], m.points[q + 1] - m.points[p + 1], m.points[q + 2] - m.points[p + 2]))
+}
+
+/// The mesh with no edge longer than `limit`. Two triangles use the same new point on their common edge.
+priv fn divided(m: Mesh, limit: f64) -> Mesh {
+    let out = m.clone()
+    let middles: std.Map<(u64, u64), u64> = std.Map.new()
+    let k: u64 = 0
+    while k < out.triangles.len() {
+        let t = [out.triangles[k], out.triangles[k + 1], out.triangles[k + 2]]
+        let long: u64 = 0
+        for i in 1..3 { if side(out, t[i], t[(i + 1) % 3]) > side(out, t[long], t[(long + 1) % 3]) { long = i } }
+        let (i, j, last) = (t[long], t[(long + 1) % 3], t[(long + 2) % 3])
+        if side(out, i, j) <= limit {
+            k += 3
+            continue
+        }
+        let key = (std.num.min(i, j), std.num.max(i, j))
+        let middle = if middles.get_cloned(key) is .Some(have) { have } else {
+            let new = out.points.len() / 3
+            for x in 0..3 { out.points.push((out.points[3 * i + x] + out.points[3 * j + x]) / 2.0) }
+            middles.insert(key, new)
+            new
+        }
+        push_all(mut out.triangles, [middle, j, last])
+        out.triangles[k] = i
+        out.triangles[k + 1] = middle
+        out.triangles[k + 2] = last
+    }
+    out
+}
+
+test "each edge of the divided mesh is short, and the mesh is closed" {
+    let m = divided(block_mesh(2.0, 3.0, 4.0), 1.0)
+    assert m.is_closed() && near(m.volume(), 24.0)
+    for t in 0..m.triangle_count() {
+        for k in 0..3 { assert side(m, m.triangles[3 * t + k], m.triangles[3 * t + (k + 1) % 3]) <= 1.0 }
+    }
+    assert divided(block_mesh(2.0, 3.0, 4.0), 9.0).triangle_count() == 12
+}
+
+test "the triangles of a mesh become smaller, and then fewer" {
+    provide { Kernel.Mesh } {
+        let a = cube(4.0, 4.0, 4.0)?
+        assert a.refine(3)?.num_tri()? == 108 && near(a.refine(3)?.volume()?, 64.0)
+        assert a.refine(3)?.simplify()?.num_tri()? == 12
+        let b = a.refine_edges(1.5)?
+        assert b.num_tri()? > 100 && near(b.volume()?, 64.0) && b.simplify()?.num_tri()? == 12
+        assert near(a.refine_to_length(1.5)?.volume()?, 64.0) && a.refine_to_length(1.5)?.num_tri()? > 100
+        assert (try a.refine(0)) is .Err(_) && (try a.refine_edges(0.0)) is .Err(_) && (try a.refine_to_length(-1.0)) is .Err(_)
+        // a larger tolerance makes a post with fewer sides
+        let post = cylinder(h: 4.0, r: 3.0, segments: 256)?
+        assert post.simplify(tolerance: 0.05)?.num_tri()? < post.num_tri()? / 2 && post.simplify()?.num_tri()? == post.num_tri()?
+    }
+}
+
+test "an exact solid has no triangles to change" {
+    provide { Kernel.Exact } {
+        let a = cube(4.0, 4.0, 4.0)?
+        for s in [a.refine(3)?, a.refine_edges(1.0)?, a.refine_to_length(1.0)?, a.simplify()?] { assert s == a }
+        assert !a.as_original()?.is_exact()? && a.as_original()?.original_id()? >= 0
+    }
+}
+
+priv fn check_smooth() needs { Kernel } fails { Error } {
+    // a ball with few segments becomes nearly a true ball
+    let rough = sphere(r: 5.0, segments: 16)?.as_original()?
+    let round = rough.smooth()?
+    let want = 500.0 / 3.0 * std.f64.PI
+    assert !round.is_exact()? && round.num_tri()? == 16 * rough.num_tri()?
+    assert std.f64.abs(round.volume()? - want) < 0.01 * want && round.volume()? > rough.volume()?
+    // the large angle makes the edges of a block round, so the faces bend to the outside
+    let block = cube(4.0, 4.0, 4.0)?
+    assert std.f64.abs(block.smooth(min_sharp_angle: 120.0)?.volume()? - 145.982099) < 1e-3
+    assert std.f64.abs(block.smooth(min_smoothness: 0.5)?.volume()? - 103.484696) < 1e-3
+    assert block.smooth(parts: 2)?.num_tri()? == 48
+}
+
+test "smooth makes a ball from few triangles round" {
+    provide { Kernel.Exact } { check_smooth()? }
+    provide { Kernel.Mesh } { check_smooth()? }
+}

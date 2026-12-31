@@ -1,0 +1,63 @@
+/// Flat shapes from curves.
+namespace bloodcad
+
+/// `join`: the largest gap (mm) between the ends of two curves. `largest`: use only the outline with the largest area.
+@derive(Copy)
+pub struct Joined {
+    pub join: f64 = 1e-3
+    pub largest: bool = false
+}
+
+/// A shape from curves that make closed outlines, in any order. An outline inside another outline is a hole. An outline
+/// that does not close is not in the shape. Only for the exact kernel.
+pub fn curves_shape(curves: Vec<Curve>, options: Joined = Joined {}) -> Shape needs { Kernel } fails { Error } {
+    Kernel.curves([curves.clone()], options.join, options.largest)?
+}
+
+test "lines and arcs in any order make a slot with a hole" {
+    provide { Kernel.Exact } {
+        let slot: Vec<Curve> = [
+            .Arc((10.0, 0.0), 3.0, 270.0, 90.0), .Line((0.0, 3.0), (10.0, 3.0)), .Circle((0.0, 0.0), 1.0),
+            .Line((10.0, -3.0), (0.0, -3.0)), .Through((0.0, 3.0), (-3.0, 0.0), (0.0, -3.0)),
+        ]
+        let s = curves_shape(slot)?
+        assert s.is_exact()? && near(s.area()?, 60.0 + 9.0 * std.f64.PI - std.f64.PI)
+        assert is_box(s.bounds()?, [-3.0, -3.0, 0.0, 13.0, 3.0, 0.0])
+        assert near(curves_shape(slot, largest: true)?.area()?, 60.0 + 9.0 * std.f64.PI)
+    }
+}
+
+test "a spline with weights is a true circle" {
+    provide { Kernel.Exact } {
+        let w = std.f64.sqrt(0.5)
+        let quarter = Spline {
+            degree: 2
+            knots: [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+            points: [(4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+            weights: [1.0, w, 1.0]
+        }
+        let s = curves_shape([.Spline(quarter), .Line((0.0, 4.0), (0.0, 0.0)), .Line((0.0, 0.0), (4.0, 0.0))])?
+        assert near(s.area()?, 4.0 * std.f64.PI)
+    }
+}
+
+test "smooth curves through points" {
+    provide { Kernel.Exact } {
+        let points = on_circle(6.0, 0.0, 180.0, 40)
+        let line: Curve = .Line((-6.0, 0.0), (6.0, 0.0))
+        let half = curves_shape([.Smooth(points.clone(), 0.001), line.clone()])?
+        assert std.f64.abs(half.area()? - 18.0 * std.f64.PI) < 0.02
+        assert std.f64.abs(curves_shape([.Points(points, false), line])?.area()? - 18.0 * std.f64.PI) < 1e-6
+    }
+}
+
+test "a gap, an open outline, and no curves" {
+    provide { Kernel.Exact } {
+        let v: Vec<Curve> = [.Line((0.0, 0.0), (4.0, 0.0)), .Line((4.0, 0.0), (4.0, 4.0)), .Line((4.0, 4.0), (0.0, 0.01))]
+        assert curves_shape(v)?.is_empty()? && std.f64.abs(curves_shape(v, join: 0.05)?.area()? - 8.0) < 0.1
+        assert curves_shape([])?.is_empty()?
+    }
+    provide { Kernel.Mesh } {
+        assert refused_because(try curves_shape([.Circle((0.0, 0.0), 1.0)])) == "curves_shape: this function needs the exact kernel"
+    }
+}

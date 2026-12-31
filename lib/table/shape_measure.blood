@@ -1,0 +1,108 @@
+/// Measure a flat shape, and make a solid from it.
+namespace bloodcad
+
+priv fn shape_area(mut t: Table, a: Shape) -> f64 needs { Occt, Manifold } fails { Error } {
+    if shape_at(t, a)?.occ is .Some(o) { return occ_area(ctx_of(t)?, o)? }
+    Manifold.flat_area(flat_at(mut t, a)?)
+}
+
+priv fn shape_bounds(mut t: Table, a: Shape) -> Bounds needs { Occt, Manifold } fails { Error } {
+    let x = shape_at(t, a)?
+    if x.occ is .Some(o) { return occ_bounds(ctx_of(t)?, o)? }
+    if is_void_shape(x) { fail Error { op: "bounds", message: "the shape is empty" } }
+    flat_bounds_of(flat_at(mut t, a)?)
+}
+
+priv fn shape_is_empty(t: Table, a: Shape) -> bool needs { Occt, Manifold } fails { Error } {
+    let x = shape_at(t, a)?
+    if x.occ is .Some(o) { occ_count(ctx_of(t)?, o, FACES)? == 0 } else { is_void_shape(x) }
+}
+
+priv fn shape_extrude(mut t: Table, a: Shape, h: f64, slices: u32, twist: f64, top: (f64, f64)) -> Solid needs { Occt, Manifold } fails { Error } {
+    if shape_at(t, a)?.occ is .Some(o) && twist == 0.0 {
+        let c = ctx_of(t)?
+        if top != (1.0, 1.0) { return tapered(mut t, c, o, h, top)? }
+        let id: u32 = 0
+        must(c, "extrude", Occt.extrude(c, o, h, mut id))?
+        return add_exact(mut t, id)
+    }
+    let p = Manifold.flat_loops(Manifold.loops_alloc(), flat_at(mut t, a)?)
+    let m = Manifold.extrude(Manifold.alloc(), p, h, slices.to_i32(), twist, top.0, top.1)
+    Manifold.loops_free(p)
+    add_man(mut t, "extrude", m)?
+}
+
+/// The faces go up to the height h, and their size changes to `top`. Each hole is a solid that OCCT cuts from its outline.
+priv fn tapered(mut t: Table, c: Ctx, a: u32, h: f64, top: (f64, f64)) -> Solid needs { Occt, Manifold } fails { Error } {
+    let bodies: Vec<Solid> = []
+    for f in occ_parts(c, a, FACES)? {
+        let wires: u64 = 0
+        must(c, "extrude", Occt.wire_count(c, f, mut wires))?
+        let parts: Vec<Solid> = []
+        for i in 0..wires {
+            let id: u32 = 0
+            must(c, "extrude", Occt.taper_wire(c, f, i, h, top.0, top.1, mut id))?
+            parts.push(add_exact(mut t, id))
+        }
+        let body = parts[0]
+        for i in 1..parts.len() { body = solid_boolean(mut t, body, parts[i], .Cut)? }
+        bodies.push(body)
+    }
+    if bodies.len() == 1 { bodies[0] } else { solid_compose(mut t, bodies)? }
+}
+
+/// The shape turns around its y axis, and that axis becomes the z axis of the solid.
+priv fn shape_revolve(mut t: Table, a: Shape, degrees: f64, segments: u32) -> Solid needs { Occt, Manifold } fails { Error } {
+    if shape_at(t, a)?.occ is .Some(o) {
+        let c = ctx_of(t)?
+        let id: u32 = 0
+        must(c, "revolve", Occt.revolve(c, o, degrees, mut id))?
+        return add_exact(mut t, id)
+    }
+    let p = Manifold.flat_loops(Manifold.loops_alloc(), flat_at(mut t, a)?)
+    let m = Manifold.revolve(Manifold.alloc(), p, segments_of(segments), degrees)
+    Manifold.loops_free(p)
+    add_man(mut t, "revolve", m)?
+}
+
+/// A ring with the inner radius 2, the outer radius 3, and the height 1. The first is a full ring, the second a quarter.
+priv fn rings() -> Vec<Solid> needs { Kernel } fails { Error } {
+    let s = square(1.0, 1.0)?.translate(x: 2.0)?
+    [s.revolve()?, s.revolve(z: 90.0)?]
+}
+
+test "extrude and revolve in the exact kernel" {
+    provide { Kernel.Exact } {
+        let r = rings()?
+        assert near(r[0].volume()?, 5.0 * std.f64.PI) && near(r[1].volume()?, 1.25 * std.f64.PI)
+        let b = r[1].bounds()?
+        assert near(b.x1, 3.0) && near(b.y1, 3.0) && near(b.z0, 0.0) && near(b.z1, 1.0)
+        assert near(circle(r: 1.0)?.extrude(5.0)?.volume()?, 5.0 * std.f64.PI)
+    }
+}
+
+test "extrude and revolve in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let r = rings()?
+        for (i, want) in [(0u64, 5.0 * std.f64.PI), (1, 1.25 * std.f64.PI)] {
+            let v = r[i].volume()?
+            assert v < want && v > 0.99 * want
+        }
+        assert near(square(2.0, 3.0)?.extrude(5.0)?.volume()?, 30.0)
+    }
+}
+
+priv fn check_flat_sizes() needs { Kernel } fails { Error } {
+    // one face, and one loop
+    let a = square(2.0, 3.0)?
+    assert !a.is_empty()? && near(a.area()?, 6.0) && is_box(a.bounds()?, [0.0, 0.0, 0.0, 2.0, 3.0, 0.0])
+    let none = a.common(a.translate(x: 9.0)?)?
+    assert none.is_empty()? && near(none.area()?, 0.0) && (try none.bounds()) is .Err(_)
+    // a block from a square has 12 triangles, with no layer between its two ends
+    assert a.extrude(5.0)?.mesh()?.triangle_count() == 12
+}
+
+test "the size of a square, and of a result with no area" {
+    provide { Kernel.Exact } { check_flat_sizes()? }
+    provide { Kernel.Mesh } { check_flat_sizes()? }
+}

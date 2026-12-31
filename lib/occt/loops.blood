@@ -1,0 +1,91 @@
+/// The loops of an exact flat shape, as polygons.
+namespace bloodcad
+
+/// The loops of a flat shape. A face has one outline. An island in a hole is a face of its own.
+priv fn occ_loops(c: Ctx, a: u32) -> Vec<Vec<(f64, f64)>> needs { Occt } fails { Error } {
+    must(c, "to_polygons", Occt.loops(c, a))?
+    let (points, index) = take_arrays(c)
+    let out: Vec<Vec<(f64, f64)>> = []
+    let face: Vec<Vec<(f64, f64)>> = []
+    let at: u64 = 0
+    for i in 0..index.len() / 2 {
+        let l: Vec<(f64, f64)> = []
+        for _ in 0..index[2 * i + 1] {
+            l.push((points[at], points[at + 1]))
+            at += 2
+        }
+        face.push(l)
+        if i + 1 == index.len() / 2 || index[2 * i + 2] != index[2 * i] {
+            out.append_move(turn_loops(move face))
+            face = []
+        }
+    }
+    out
+}
+
+// The tests of badcad for an island: a part that is inside a hole (tests/test_islands.py).
+
+/// A square ring. Its half widths are 20 and 15, so its area is 700.
+priv fn ring() -> Shape needs { Kernel } fails { Error } {
+    square(40.0, 40.0, center: true)?.cut(square(30.0, 30.0, center: true)?)?
+}
+
+priv fn disc(r: f64, x: f64, y: f64) -> Shape needs { Kernel } fails { Error } {
+    circle(r: r)?.translate(x: x, y: y)?
+}
+
+/// True if the shape is exact, and its exact area and the area of its loops are both `want`.
+priv fn has_area(s: Shape, want: f64) -> bool needs { Kernel } fails { Error } {
+    let sum: f64 = 0.0
+    for l in s.to_polygons()? { sum += signed_area(l) }
+    s.is_exact()? && std.f64.abs(s.area()? - want) < 1e-6 * want && std.f64.abs(sum - want) < 1e-3 * want
+}
+
+/// True if the areas of the loops are `want`, in increasing order. A hole is negative.
+priv fn has_loops(s: Shape, want: Vec<f64>) -> bool needs { Kernel } fails { Error } {
+    let areas = [signed_area(l) for l in s.to_polygons()?]
+    areas.sort()
+    if areas.len() != want.len() { return false }
+    for i in 0..want.len() {
+        if std.f64.abs(areas[i] - want[i]) > 0.01 * std.f64.abs(want[i]) { return false }
+    }
+    true
+}
+
+test "an island in a hole" {
+    provide { Kernel.Exact } {
+        let s = ring()?.add(disc(3.0, 0.0, 0.0)?)?
+        assert has_area(s, 700.0 + 9.0 * std.f64.PI)?
+        // the outline and the island are counterclockwise, the hole is clockwise
+        assert has_loops(s, [-900.0, 9.0 * std.f64.PI, 1600.0])?
+    }
+}
+
+test "two islands in one hole" {
+    provide { Kernel.Exact } {
+        let s = ring()?.add(disc(3.0, -7.0, 0.0)?.add(disc(2.0, 7.0, 0.0)?)?)?
+        assert has_area(s, 700.0 + 13.0 * std.f64.PI)?
+        assert has_loops(s, [-900.0, 4.0 * std.f64.PI, 9.0 * std.f64.PI, 1600.0])?
+    }
+}
+
+test "a hole in an island, and an island in that hole" {
+    provide { Kernel.Exact } {
+        let s = ring()?.add(disc(6.0, 0.0, 0.0)?.cut(disc(4.0, 0.0, 0.0)?)?)?
+        assert has_area(s, 700.0 + 20.0 * std.f64.PI)?
+        assert has_loops(s, [-900.0, -16.0 * std.f64.PI, 36.0 * std.f64.PI, 1600.0])?
+        assert has_area(s.add(disc(2.0, 0.0, 0.0)?)?, 700.0 + 24.0 * std.f64.PI)?
+    }
+}
+
+test "a union with a third island stays exact" {
+    provide { Kernel.Exact } {
+        let s = ring()?
+        let area = 700.0
+        for (r, x, y) in [(3.0f64, 0.0f64, 0.0f64), (1.0, 10.0, 10.0), (2.0, -10.0, 10.0)] {
+            s = s.add(disc(r, x, y)?)?
+            area += std.f64.PI * r * r
+            assert has_area(s, area)?
+        }
+    }
+}

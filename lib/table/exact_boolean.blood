@@ -1,0 +1,54 @@
+/// The exact boolean of two solids, also for a tool with many bodies.
+namespace bloodcad
+
+/// The exact boolean, or none if the result can only be a mesh. `m` is the result of the same boolean on the meshes.
+priv fn exact_boolean(mut t: Table, a: Solid, oa: u32, ob: u32, op: Op, m: Man) -> Option<Solid> needs { Occt, Manifold } fails { Error } {
+    let c = ctx_of(t)?
+    let want = Expected { result: Manifold.volume(m), base: Manifold.volume(man_at(mut t, a)?) }
+    if occ_boolean(c, Job { a: oa, b: ob, op, solid: true, want: .Some(want) })? is .Some(found) {
+        // a mesh that Manifold does not accept stops the next step that needs the mesh, not this one
+        let man: Option<Man> = if found.mesh is .Some(k) { (try man_of(k)).ok() } else { .None }
+        return .Some(add_solid(mut t, .Some(found.id), man))
+    }
+    if op == .Common { return .None }
+    let parts = occ_parts(c, ob, SOLIDS)?
+    if parts.len() < 2 { return .None }
+    // a tool with many bodies can fail in one boolean, and each body alone can pass
+    let out = a
+    for p in parts {
+        let one = add_exact(mut t, p)
+        out = solid_boolean(mut t, out, one, op)?
+        if solid_at(t, out)?.occ.is_none() { return .None }
+    }
+    .Some(out)
+}
+
+/// Cut a block with one or two posts in the exact kernel, but with an empty mesh result, so that the first boolean can
+/// not agree with it.
+priv fn cut_with_wrong_mesh(posts: u64, op: Op) -> Option<(bool, f64)> needs { Occt, Manifold, Engine } fails { Error } {
+    let t = Table { ctx: Occt.ctx_new(), solids: [], shapes: [], balls: [] }
+    let a = solid_block(mut t, 10.0, 10.0, 10.0)?
+    let post = solid_block(mut t, 2.0, 2.0, 10.0)?
+    let items: Vec<Solid> = []
+    for i in 0..posts { items.push(solid_translate(mut t, post, 1.0 + 5.0 * i.to_f64(), 1.0, 0.0)?) }
+    let tool = solid_compose(mut t, items)?
+    let wrong = Manifold.empty(Manifold.alloc())
+    defer Manifold.free(wrong)
+    let (oa, ob) = (solid_at(t, a)?.occ ?? 0, solid_at(t, tool)?.occ ?? 0)
+    let out: Option<(bool, f64)> = .None
+    if exact_boolean(mut t, a, oa, ob, op, wrong)? is .Some(s) {
+        out = .Some((solid_at(t, s)?.occ.is_some(), solid_volume(mut t, s)?))
+    }
+    close_table(move std.sync.Mutex.new<Table>(move t))
+    out
+}
+
+test "if a tool with many bodies fails in one boolean, each body has its own boolean" {
+    provide { Occt, Manifold, Engine.Occt } {
+        let assert .Some((exact, volume)) = cut_with_wrong_mesh(2, .Cut)?
+        assert exact && near(volume, 920.0)
+        // one body can not become smaller parts, and the common part of two bodies is not the common part of each body
+        assert cut_with_wrong_mesh(1, .Cut)?.is_none()
+        assert cut_with_wrong_mesh(2, .Common)?.is_none()
+    }
+}

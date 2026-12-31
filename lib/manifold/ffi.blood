@@ -1,0 +1,202 @@
+/// Manifold, through its own C interface.
+namespace bloodcad
+
+@derive(Copy)
+@repr(transparent)
+priv struct Man {
+    priv raw: u64
+}
+
+@derive(Copy)
+@repr(transparent)
+priv struct Mans {
+    priv raw: u64
+}
+
+/// A cross section: the flat shape of Manifold.
+@derive(Copy)
+@repr(transparent)
+priv struct FlatMan {
+    priv raw: u64
+}
+
+@derive(Copy)
+@repr(transparent)
+priv struct Flats {
+    priv raw: u64
+}
+
+@derive(Copy)
+@repr(transparent)
+priv struct Loop {
+    priv raw: u64
+}
+
+@derive(Copy)
+@repr(transparent)
+priv struct Loops {
+    priv raw: u64
+}
+
+@derive(Copy)
+@repr(transparent)
+priv struct Triangles {
+    priv raw: u64
+}
+
+@derive(Copy)
+@repr(transparent)
+priv struct Gl {
+    priv raw: u64
+}
+
+@derive(Copy)
+@repr(transparent)
+priv struct Area {
+    priv raw: u64
+}
+
+@derive(Copy)
+@repr(transparent)
+priv struct Space {
+    priv raw: u64
+}
+
+/// The places where a ray goes through a solid.
+@derive(Copy)
+@repr(transparent)
+priv struct Hits {
+    priv raw: u64
+}
+
+@derive(Copy)
+@repr(C)
+priv struct Vec2 {
+    priv x: f64
+    priv y: f64
+}
+
+@derive(Copy)
+@repr(C)
+priv struct Vec3 {
+    priv x: f64
+    priv y: f64
+    priv z: f64
+}
+
+/// `Live` holds a mutex when it calls Manifold.
+pub shareable extern service Manifold {
+    priv fn alloc() -> Man = "manifold_alloc_manifold"
+    priv fn free(m: Man) = "manifold_delete_manifold"
+    priv fn empty(mem: Man) -> Man = "manifold_empty"
+    priv fn cube(mem: Man, x: f64, y: f64, z: f64, center: i32) -> Man = "manifold_cube"
+    priv fn cylinder(mem: Man, h: f64, r1: f64, r2: f64, segments: i32, center: i32) -> Man = "manifold_cylinder"
+    priv fn sphere(mem: Man, r: f64, segments: i32) -> Man = "manifold_sphere"
+    priv fn translate(mem: Man, m: Man, x: f64, y: f64, z: f64) -> Man = "manifold_translate"
+    priv fn rotate(mem: Man, m: Man, x: f64, y: f64, z: f64) -> Man = "manifold_rotate"
+    priv fn transform(mem: Man, m: Man, x1: f64, y1: f64, z1: f64, x2: f64, y2: f64, z2: f64, x3: f64, y3: f64, z3: f64, x4: f64, y4: f64, z4: f64) -> Man = "manifold_transform"
+    priv fn boolean(mem: Man, a: Man, b: Man, op: i32) -> Man = "manifold_boolean"
+    priv fn status(m: Man) -> i32 = "manifold_status"
+    priv fn is_empty(m: Man) -> i32 = "manifold_is_empty"
+    priv fn volume(m: Man) -> f64 = "manifold_volume"
+    priv fn epsilon(m: Man) -> f64 = "manifold_epsilon"
+
+    priv fn surface(m: Man) -> f64 = "manifold_surface_area"
+    priv fn tolerance(m: Man) -> f64 = "manifold_get_tolerance"
+    priv fn genus(m: Man) -> i32 = "manifold_genus"
+    priv fn original_id(m: Man) -> i32 = "manifold_original_id"
+    priv fn point_count(m: Man) -> u64 = "manifold_num_vert"
+    priv fn edge_count(m: Man) -> u64 = "manifold_num_edge"
+    priv fn triangle_count(m: Man) -> u64 = "manifold_num_tri"
+    priv fn min_gap(m: Man, other: Man, limit: f64) -> f64 = "manifold_min_gap"
+    priv fn ray(mem: Hits, m: Man, x: f64, y: f64, z: f64, to_x: f64, to_y: f64, to_z: f64) -> Hits = "manifold_ray_cast"
+    priv fn hits_alloc() -> Hits = "manifold_alloc_ray_hit_vec"
+    priv fn hits_free(h: Hits) = "manifold_delete_ray_hit_vec"
+    priv fn hits_len(h: Hits) -> u64 = "manifold_ray_hit_vec_length"
+
+    priv fn as_original(mem: Man, m: Man) -> Man = "manifold_as_original"
+    priv fn refine(mem: Man, m: Man, parts: i32) -> Man = "manifold_refine"
+    priv fn refine_to(mem: Man, m: Man, length: f64) -> Man = "manifold_refine_to_length"
+    priv fn simplify(mem: Man, m: Man, tolerance: f64) -> Man = "manifold_simplify"
+    priv fn smooth(mem: Man, m: Man, sharp_angle: f64, smoothness: f64) -> Man = "manifold_smooth_out"
+    priv fn curvature(mem: Man, m: Man, gaussian: i32, mean: i32) -> Man = "manifold_calculate_curvature"
+    priv fn hull(mem: Man, v: Mans) -> Man = "manifold_batch_hull"
+    priv fn hull_points(mem: Man, @ptr points: [f64], n: u64) -> Man = "manifold_hull_pts"
+    priv fn sum(mem: Man, a: Man, b: Man) -> Man = "manifold_minkowski_sum"
+    priv fn erode(mem: Man, a: Man, b: Man) -> Man = "manifold_minkowski_difference"
+
+    priv fn vec_alloc() -> Mans = "manifold_alloc_manifold_vec"
+    priv fn vec_free(v: Mans) = "manifold_delete_manifold_vec"
+    priv fn vec_empty(mem: Mans) -> Mans = "manifold_manifold_empty_vec"
+    priv fn vec_push(v: Mans, m: Man) = "manifold_manifold_vec_push_back"
+    priv fn vec_len(v: Mans) -> u64 = "manifold_manifold_vec_length"
+    priv fn vec_get(mem: Man, v: Mans, i: u64) -> Man = "manifold_manifold_vec_get"
+    priv fn batch(mem: Man, v: Mans, op: i32) -> Man = "manifold_batch_boolean"
+    priv fn compose(mem: Man, v: Mans) -> Man = "manifold_compose"
+    priv fn decompose(mem: Mans, m: Man) -> Mans = "manifold_decompose"
+
+    priv fn space_alloc() -> Space = "manifold_alloc_box"
+    priv fn space_free(b: Space) = "manifold_delete_box"
+    priv fn space(mem: Space, m: Man) -> Space = "manifold_bounding_box"
+    priv fn space_min(b: Space) -> Vec3 = "manifold_box_min"
+    priv fn space_max(b: Space) -> Vec3 = "manifold_box_max"
+
+    priv fn gl_alloc() -> Gl = "manifold_alloc_meshgl64"
+    priv fn gl_free(m: Gl) = "manifold_delete_meshgl64"
+    priv fn gl_new(mem: Gl, @ptr points: [f64], n_points: u64, n_values: u64, @ptr triangles: [u64], n_triangles: u64) -> Gl = "manifold_meshgl64"
+    priv fn gl_merge(mem: Gl, m: Gl) -> Gl = "manifold_meshgl64_merge"
+    priv fn gl_solid(mem: Man, m: Gl) -> Man = "manifold_of_meshgl64"
+    priv fn gl_get(mem: Gl, m: Man) -> Gl = "manifold_get_meshgl64"
+    priv fn gl_values(m: Gl) -> u64 = "manifold_meshgl64_num_prop"
+    priv fn gl_points(m: Gl) -> u64 = "manifold_meshgl64_num_vert"
+    priv fn gl_triangles(m: Gl) -> u64 = "manifold_meshgl64_num_tri"
+    priv fn gl_point_data(@ptr mut out: [f64], m: Gl) -> std.ffi.Ptr<f64> = "manifold_meshgl64_vert_properties"
+    priv fn gl_triangle_data(@ptr mut out: [u64], m: Gl) -> std.ffi.Ptr<u64> = "manifold_meshgl64_tri_verts"
+
+    priv fn loop_alloc() -> Loop = "manifold_alloc_simple_polygon"
+    priv fn loop_free(p: Loop) = "manifold_delete_simple_polygon"
+    priv fn loop_new(mem: Loop, @ptr points: [f64], n: u64) -> Loop = "manifold_simple_polygon"
+    priv fn loops_alloc() -> Loops = "manifold_alloc_polygons"
+    priv fn loops_free(p: Loops) = "manifold_delete_polygons"
+    priv fn loops_new(mem: Loops, loops: [u64]) -> Loops = "manifold_polygons"
+    priv fn loops_len(p: Loops) -> u64 = "manifold_polygons_length"
+    priv fn loop_len(p: Loops, i: u64) -> u64 = "manifold_polygons_simple_length"
+    priv fn loop_point(p: Loops, i: u64, k: u64) -> Vec2 = "manifold_polygons_get_point"
+
+    priv fn project(mem: Loops, m: Man) -> Loops = "manifold_project"
+    priv fn slice(mem: Loops, m: Man, z: f64) -> Loops = "manifold_slice"
+    priv fn extrude(mem: Man, p: Loops, h: f64, slices: i32, twist: f64, sx: f64, sy: f64) -> Man = "manifold_extrude"
+    priv fn revolve(mem: Man, p: Loops, segments: i32, degrees: f64) -> Man = "manifold_revolve"
+
+    priv fn triangles_alloc() -> Triangles = "manifold_alloc_triangulation"
+    priv fn triangles_free(t: Triangles) = "manifold_delete_triangulation"
+    priv fn triangulate(mem: Triangles, p: Loops, epsilon: f64) -> Triangles = "manifold_triangulate"
+    priv fn triangles_len(t: Triangles) -> u64 = "manifold_triangulation_num_tri"
+    priv fn triangles_data(@ptr mut out: [i32], t: Triangles) -> std.ffi.Ptr<i32> = "manifold_triangulation_tri_verts"
+
+    priv fn flat_alloc() -> FlatMan = "manifold_alloc_cross_section"
+    priv fn flat_free(s: FlatMan) = "manifold_delete_cross_section"
+    priv fn flat_empty(mem: FlatMan) -> FlatMan = "manifold_cross_section_empty"
+    priv fn flat_circle(mem: FlatMan, r: f64, segments: i32) -> FlatMan = "manifold_cross_section_circle"
+    priv fn flat_new(mem: FlatMan, p: Loops, fill: i32) -> FlatMan = "manifold_cross_section_of_polygons"
+    priv fn flat_loops(mem: Loops, s: FlatMan) -> Loops = "manifold_cross_section_to_polygons"
+    priv fn flat_boolean(mem: FlatMan, a: FlatMan, b: FlatMan, op: i32) -> FlatMan = "manifold_cross_section_boolean"
+    priv fn flat_translate(mem: FlatMan, s: FlatMan, x: f64, y: f64) -> FlatMan = "manifold_cross_section_translate"
+    priv fn flat_rotate(mem: FlatMan, s: FlatMan, degrees: f64) -> FlatMan = "manifold_cross_section_rotate"
+    priv fn flat_transform(mem: FlatMan, s: FlatMan, x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64) -> FlatMan = "manifold_cross_section_transform"
+    priv fn flat_offset(mem: FlatMan, s: FlatMan, delta: f64, join: i32, miter: f64, segments: i32) -> FlatMan = "manifold_cross_section_offset"
+    priv fn flat_simplify(mem: FlatMan, s: FlatMan, epsilon: f64) -> FlatMan = "manifold_cross_section_simplify"
+    priv fn flat_area(s: FlatMan) -> f64 = "manifold_cross_section_area"
+    priv fn flat_is_empty(s: FlatMan) -> i32 = "manifold_cross_section_is_empty"
+    priv fn flat_vec_alloc() -> Flats = "manifold_alloc_cross_section_vec"
+    priv fn flat_vec_free(v: Flats) = "manifold_delete_cross_section_vec"
+    priv fn flat_vec_len(v: Flats) -> u64 = "manifold_cross_section_vec_length"
+    priv fn flat_vec_get(mem: FlatMan, v: Flats, i: u64) -> FlatMan = "manifold_cross_section_vec_get"
+    priv fn flat_decompose(mem: Flats, s: FlatMan) -> Flats = "manifold_cross_section_decompose"
+
+    priv fn area_alloc() -> Area = "manifold_alloc_rect"
+    priv fn area_free(r: Area) = "manifold_delete_rect"
+    priv fn area(mem: Area, s: FlatMan) -> Area = "manifold_cross_section_bounds"
+    priv fn area_min(r: Area) -> Vec2 = "manifold_rect_min"
+    priv fn area_max(r: Area) -> Vec2 = "manifold_rect_max"
+}

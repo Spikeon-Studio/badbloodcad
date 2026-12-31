@@ -1,0 +1,54 @@
+/// The camera of a picture.
+namespace bloodcad
+
+/// The camera looks at the center of the box. A point gets a position in the picture (mm, x to the right and y up) and a depth.
+priv struct Camera {
+    priv center: (f64, f64, f64)
+    /// The directions to the camera, to the right, and up.
+    priv back: (f64, f64, f64)
+    priv right: (f64, f64, f64)
+    priv up: (f64, f64, f64)
+    /// The distance from the center to the camera.
+    priv distance: f64
+}
+
+/// The camera of badcad for Python: the angles are those of the function `view_init` of matplotlib, in degrees. The distance is also that
+/// of matplotlib, so the picture has a small perspective.
+priv fn camera_at(b: Bounds, elev: f64, azim: f64) -> Camera {
+    let (e, a) = (elev * std.f64.PI / 180.0, azim * std.f64.PI / 180.0)
+    let back = (std.f64.cos(e) * std.f64.cos(a), std.f64.cos(e) * std.f64.sin(a), std.f64.sin(e))
+    let right: (f64, f64, f64) = (-std.f64.sin(a), std.f64.cos(a), 0.0)
+    let half = std.num.max(b.x1 - b.x0, std.num.max(b.y1 - b.y0, b.z1 - b.z0)) / 2.0
+    let center = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0, (b.z0 + b.z1) / 2.0)
+    Camera { center, back, right, up: cross(back, right), distance: 18.18 * half }
+}
+
+/// The position in the picture and the depth. A larger depth is nearer to the camera, and the depth of a flat triangle is linear in
+/// the picture.
+priv fn seen(c: Camera, p: (f64, f64, f64)) -> (f64, f64, f64) {
+    let v = minus3(p, c.center)
+    let depth = c.distance / (c.distance - dot3(v, c.back))
+    (dot3(v, c.right) * depth, dot3(v, c.up) * depth, depth)
+}
+
+test "the directions of the camera" {
+    let b = Bounds { x0: 0.0, y0: 0.0, z0: 0.0, x1: 4.0, y1: 2.0, z1: 2.0 }
+    // from the front: x goes to the right, and z goes up
+    let front = camera_at(b, 0.0, -90.0)
+    assert front.center == (2.0, 1.0, 1.0) && near(front.distance, 36.36)
+    assert length(minus3(front.right, (1.0, 0.0, 0.0))) < 1e-12 && length(minus3(front.up, (0.0, 0.0, 1.0))) < 1e-12
+    assert length(minus3(front.back, (0.0, -1.0, 0.0))) < 1e-12
+    // from the top
+    let top = camera_at(b, 90.0, -90.0)
+    assert length(minus3(top.up, (0.0, 1.0, 0.0))) < 1e-12 && length(minus3(top.back, (0.0, 0.0, 1.0))) < 1e-12
+    // the longest side of the box gives the distance, in each of the three directions
+    assert near(camera_at(Bounds { x0: 3.0, y0: 1.0, z0: 0.0, x1: 4.0, y1: 5.0, z1: 2.0 }, 0.0, 0.0).distance, 36.36)
+    assert near(camera_at(Bounds { x0: 3.0, y0: 1.0, z0: 1.0, x1: 4.0, y1: 3.0, z1: 5.0 }, 0.0, 0.0).distance, 36.36)
+}
+
+test "a point near the camera is larger" {
+    let c = camera_at(Bounds { x0: -1.0, y0: -1.0, z0: -1.0, x1: 1.0, y1: 1.0, z1: 1.0 }, 0.0, -90.0)
+    let (middle, near_one, far_one) = (seen(c, (0.0, 0.0, 0.0)), seen(c, (1.0, -1.0, 1.0)), seen(c, (1.0, 1.0, 1.0)))
+    assert middle == (0.0, 0.0, 1.0) && near_one.0 > 1.0 && near_one.2 > 1.0 && far_one.0 < 1.0 && far_one.2 < 1.0
+    assert near(near_one.0, near_one.1)
+}

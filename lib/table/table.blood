@@ -1,0 +1,76 @@
+/// The table of the solids and the shapes. Each item is exact, a mesh, or both, as in badcad.
+namespace bloodcad
+
+@derive(Copy)
+priv struct Item {
+    priv occ: Option<u32>
+    priv man: Option<Man>
+}
+
+@derive(Copy)
+priv struct FlatItem {
+    priv occ: Option<u32>
+    priv flat: Option<FlatMan>
+}
+
+priv struct Table {
+    priv ctx: Option<Ctx>
+    priv solids: Vec<Item>
+    priv shapes: Vec<FlatItem>
+    /// The number and the radius of each ball with its center at (0, 0, 0).
+    priv balls: Vec<(u32, f64)>
+}
+
+priv fn open_table() -> std.sync.Mutex<Table> needs { Occt } {
+    std.sync.Mutex.new<Table>(Table { ctx: Occt.ctx_new(), solids: [], shapes: [], balls: [] })
+}
+
+priv fn close_table(move m: std.sync.Mutex<Table>) needs { Occt, Manifold } {
+    let t = std.sync.Mutex.into_inner<Table>(move m)
+    for x in t.solids {
+        if x.man is .Some(s) { Manifold.free(s) }
+    }
+    for x in t.shapes {
+        if x.flat is .Some(s) { Manifold.flat_free(s) }
+    }
+    if t.ctx is .Some(c) { Occt.ctx_free(c) }
+}
+
+priv fn ctx_of(t: Table) -> Ctx fails { Error } {
+    let .Some(c) = t.ctx else { fail Error { op: "open", message: "OCCT did not start" } }
+    c
+}
+
+test "a table opens with OCCT and no items, and it frees its items" {
+    provide { Occt, Manifold, Engine.Occt } {
+        let m = open_table()
+        defer close_table(move m)
+        std.sync.Mutex.with(m) { mut t =>
+            assert t.solids.is_empty() && t.shapes.is_empty() && (try ctx_of(t)) is .Ok(_)
+            let a = solid_block(mut t, 1.0, 2.0, 3.0)?
+            let _ = man_at(mut t, a)?
+            assert t.solids.len() == 1 && t.solids[0].man.is_some()
+        }
+    }
+    assert (try ctx_of(Table { ctx: .None, solids: [], shapes: [], balls: [] })) is .Err(_)
+}
+
+test "a number that the kernel did not give is an error" {
+    provide { Kernel.Mesh } {
+        assert (try Solid { id: 7 }.volume()) is .Err(_)
+        assert (try Shape { id: 7 }.area()) is .Err(_)
+    }
+}
+
+/// The volume of half a block with a side of x.
+priv fn half_block(x: f64) -> f64 needs { Kernel } fails { Error } {
+    let a = cube(x, x, x)?
+    a.cut(a.translate(z: x / 2.0)?)?.volume()?
+}
+
+test "tasks that run at the same time can use one kernel" {
+    provide { Kernel.Exact, std.tasks.PoolTasks } {
+        let (a, b, c, d) = all { half_block(1.0)?, half_block(2.0)?, half_block(3.0)?, half_block(4.0)? }
+        assert near(a, 0.5) && near(b, 4.0) && near(c, 13.5) && near(d, 32.0)
+    }
+}

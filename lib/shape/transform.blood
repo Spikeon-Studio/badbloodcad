@@ -1,0 +1,68 @@
+/// Scale, mirror, and transform a flat shape, and put it at a place.
+namespace bloodcad
+
+/// The factor for each axis.
+@derive(Copy)
+pub struct FlatScale {
+    pub x: f64 = 1.0
+    pub y: f64 = 1.0
+}
+
+/// The place of a side (`xmin`, `xmax`, ...) or of the middle (`x`, `y`) of the box of a shape.
+pub struct FlatAlign {
+    pub xmin: Option<f64> = .None
+    pub x: Option<f64> = .None
+    pub xmax: Option<f64> = .None
+    pub ymin: Option<f64> = .None
+    pub y: Option<f64> = .None
+    pub ymax: Option<f64> = .None
+}
+
+/// Apply a matrix: 2 rows of 3 numbers. The last number of a row is a distance.
+pub fn Shape.transform(a: Shape, matrix: [f64; 6]) -> Shape needs { Kernel } fails { Error } { Kernel.flat_transform(a, matrix)? }
+
+pub fn Shape.scale(a: Shape, by: FlatScale) -> Shape needs { Kernel } fails { Error } {
+    Kernel.flat_transform(a, [by.x, 0.0, 0.0, 0.0, by.y, 0.0])?
+}
+
+/// Mirror the shape through the line at (0, 0) that is square to `normal`.
+pub fn Shape.mirror(a: Shape, normal: Flat) -> Shape needs { Kernel } fails { Error } {
+    let (x, y, _) = unit((normal.x, normal.y, 0.0))?
+    Kernel.flat_transform(a, [1.0 - 2.0 * x * x, -2.0 * x * y, 0.0, -2.0 * x * y, 1.0 - 2.0 * y * y, 0.0])?
+}
+
+/// Move the shape, so that its box is at the given place.
+pub fn Shape.align(a: Shape, to: FlatAlign) -> Shape needs { Kernel } fails { Error } {
+    let b = Kernel.flat_bounds(a)?
+    Kernel.flat_translate(a, shift(b.x0, b.x1, to.xmin, to.x, to.xmax), shift(b.y0, b.y1, to.ymin, to.y, to.ymax))?
+}
+
+priv fn check_flat_transform() needs { Kernel, Engine } fails { Error } {
+    let a = square(1.0, 2.0)?
+    let s = a.transform([1.0, 0.5, 3.0, 0.0, 1.0, 0.0])?
+    assert s.is_exact()? == Engine.is_exact() && near(s.area()?, 2.0) && is_box(s.bounds()?, [3.0, 0.0, 0.0, 5.0, 2.0, 0.0])
+    assert is_box(a.scale(x: 3.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 2.0, 0.0]) && near(a.scale(x: 2.0, y: 2.0)?.area()?, 8.0)
+    let m = a.mirror(x: 5.0)?
+    assert is_box(m.bounds()?, [-1.0, 0.0, 0.0, 0.0, 2.0, 0.0]) && near(m.area()?, 2.0)
+    // a mirror turns a loop around, but the outline must stay counterclockwise, also for the next solid
+    assert signed_area(m.to_polygons()?[0]) > 0.0 && near(m.extrude(3.0)?.volume()?, 6.0) && near(m.add(a)?.area()?, 4.0)
+    assert refused_because(try a.scale(x: 0.0)) == "transform: the matrix makes the shape a line"
+    assert is_box(a.mirror(x: 1.0, y: -1.0)?.bounds()?, [0.0, 0.0, 0.0, 2.0, 1.0, 0.0])
+}
+
+test "a slope, a scale, and a mirror of a flat shape" {
+    provide { Kernel.Exact } { check_flat_transform()? }
+    provide { Kernel.Mesh } { check_flat_transform()? }
+}
+
+priv fn check_flat_align() needs { Kernel } fails { Error } {
+    let a = square(1.0, 2.0)?.translate(x: 7.0, y: 7.0)?
+    assert is_box(a.align(xmin: .Some(0.0), y: .Some(0.0))?.bounds()?, [0.0, -1.0, 0.0, 1.0, 1.0, 0.0])
+    assert is_box(a.align(xmax: .Some(0.0), ymin: .Some(5.0))?.bounds()?, [-1.0, 5.0, 0.0, 0.0, 7.0, 0.0])
+    assert is_box(a.align(x: .Some(0.0), ymax: .Some(0.0))?.bounds()?, [-0.5, -2.0, 0.0, 0.5, 0.0, 0.0])
+}
+
+test "align puts a side or the middle of a flat shape at a place" {
+    provide { Kernel.Exact } { check_flat_align()? }
+    provide { Kernel.Mesh } { check_flat_align()? }
+}

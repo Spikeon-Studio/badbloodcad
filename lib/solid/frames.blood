@@ -1,0 +1,88 @@
+/// The directions of a flat shape that moves along a path.
+namespace bloodcad
+
+/// One frame for each point of the path. The shape is square to `along`, and its x axis is `x`. The frame turns as little as
+/// it can from point to point (the double reflection method).
+priv struct Frames {
+    priv along: Vec<(f64, f64, f64)>
+    priv x: Vec<(f64, f64, f64)>
+    /// The part of the length of the path before each point, from 0 to 1.
+    priv part: Vec<f64>
+    /// The angle (radians) between the start and the end of a closed path. The sweep divides it along the path.
+    priv error: f64
+}
+
+priv fn path_frames(path: Vec<(f64, f64, f64)>, closed: bool, x_axis: Option<(f64, f64, f64)>) -> Frames fails { Error } {
+    let n = path.len()
+    let steps = if closed { n } else { n - 1 }
+    let lengths: Vec<f64> = [length(minus3(path[(i + 1) % n], path[i])) for i in 0..steps]
+    if lengths.any({ d => !(d > 0.0) }) { fail Error { op: "sweep", message: "two points of the path are equal" } }
+    let toward: Vec<(f64, f64, f64)> = [times3(minus3(path[(i + 1) % n], path[i]), 1.0 / lengths[i]) for i in 0..steps]
+    let along: Vec<(f64, f64, f64)> = []
+    for i in 0..n {
+        let first = i == 0 && !closed
+        let last = i + 1 == n && !closed
+        let sum = if first { toward[0] } else if last { toward[steps - 1] } else { plus3(toward[(i + steps - 1) % steps], toward[i]) }
+        if length(sum) < 1e-9 { fail Error { op: "sweep", message: "the path turns back on itself" } }
+        along.push(times3(sum, 1.0 / length(sum)))
+    }
+    let start = x_axis ?? if std.f64.abs(along[0].2) > 0.9 { (1.0, 0.0, 0.0) } else { (0.0, 0.0, 1.0) }
+    let flat = minus3(start, times3(along[0], dot3(start, along[0])))
+    if length(flat) < 1e-9 { fail Error { op: "sweep", message: "x_axis is parallel to the start of the path" } }
+    let x: Vec<(f64, f64, f64)> = [times3(flat, 1.0 / length(flat))]
+    let part: Vec<f64> = [0.0]
+    let all = lengths.fold(0.0, { a, b => a + b })
+    for i in 0..steps {
+        let j = (i + 1) % n
+        x.push(next_x(minus3(path[j], path[i]), x[i], along[i], along[j]))
+        part.push(part[i] + lengths[i] / all)
+    }
+    if !closed { return Frames { along, x, part, error: 0.0 } }
+    let end = x[n]
+    let error = std.f64.atan2(dot3(end, cross(along[0], x[0])), dot3(end, x[0]))
+    x.truncate(n)
+    part.truncate(n)
+    Frames { along, x, part, error }
+}
+
+/// The x axis after a step from a frame with the directions `x` and `along` to a point with the direction `to`: two mirrors.
+priv fn next_x(step: (f64, f64, f64), x: (f64, f64, f64), along: (f64, f64, f64), to: (f64, f64, f64)) -> (f64, f64, f64) {
+    let mirror_x = minus3(x, times3(step, 2.0 * dot3(step, x) / dot3(step, step)))
+    let mirror_along = minus3(along, times3(step, 2.0 * dot3(step, along) / dot3(step, step)))
+    let v = minus3(to, mirror_along)
+    let c = dot3(v, v)
+    let out = if c > 1e-18 { minus3(mirror_x, times3(v, 2.0 * dot3(v, mirror_x) / c)) } else { mirror_x }
+    times3(out, 1.0 / length(out))
+}
+
+test "the frame of a straight path does not turn" {
+    let f = path_frames([(0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, 4.0)], false, .None)?
+    assert f.along == [(0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)]
+    assert f.x == [(1.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, 0.0)] && f.part == [0.0, 0.25, 1.0] && f.error == 0.0
+}
+
+test "the axes of each frame are square to the path" (seed: u64, mut t: std.Tape) {
+    let path: Vec<(f64, f64, f64)> = [(3.0 * i.to_f64(), t.int_span(-9, 9).to_f64(), t.int_span(-9, 9).to_f64()) for i in 0..6]
+    let f = path_frames(path, false, .Some((0.0, 1.0, 0.5)))?
+    for i in 0..6 {
+        assert std.f64.abs(length(f.along[i]) - 1.0) < 1e-9 && std.f64.abs(length(f.x[i]) - 1.0) < 1e-9
+        assert std.f64.abs(dot3(f.along[i], f.x[i])) < 1e-9
+    }
+    assert std.f64.abs(f.part[5] - 1.0) < 1e-9
+}
+
+test "a closed path that is not flat has an error at its end" {
+    let flat = path_frames([(0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (4.0, 4.0, 0.0), (0.0, 4.0, 0.0)], true, .None)?
+    assert flat.x.len() == 4 && flat.part == [0.0, 0.25, 0.5, 0.75] && std.f64.abs(flat.error) < 1e-12
+    let bent = path_frames([(0.0, 0.0, 0.0), (4.0, 0.0, 3.0), (4.0, 4.0, 0.0), (0.0, 4.0, 3.0), (-3.0, 1.0, 5.0)], true, .None)?
+    assert std.f64.abs(bent.error) > 0.01
+}
+
+test "a path that has no direction is an error" {
+    let twice: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (1.0, 0.0, 0.0)]
+    assert refused_because(try path_frames(twice, false, .None)) == "sweep: two points of the path are equal"
+    let back: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (5.0, 0.0, 0.0), (1.0, 0.0, 0.0)]
+    assert refused_because(try path_frames(back, false, .None)) == "sweep: the path turns back on itself"
+    let line: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (5.0, 0.0, 0.0)]
+    assert refused_because(try path_frames(line, false, .Some((2.0, 0.0, 0.0)))) == "sweep: x_axis is parallel to the start of the path"
+}

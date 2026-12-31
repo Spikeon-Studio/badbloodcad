@@ -1,0 +1,32 @@
+/// The direction of the loops of a face.
+namespace bloodcad
+
+/// Turn the loops of one face: the outline (the largest loop) counterclockwise, and the holes clockwise.
+pub fn turn_loops(move loops: Vec<Vec<(f64, f64)>>) -> Vec<Vec<(f64, f64)>> {
+    let outline: u64 = 0
+    let most: f64 = 0.0
+    for i in 0..loops.len() {
+        let a = std.f64.abs(signed_area(loops[i]))
+        if a > most {
+            most = a
+            outline = i
+        }
+    }
+    for i in 0..loops.len() {
+        if (signed_area(loops[i]) > 0.0) != (i == outline) { loops[i].reverse() }
+    }
+    loops
+}
+
+test "the outline is counterclockwise and each hole is clockwise" {
+    let hole: Vec<(f64, f64)> = [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]
+    let outline: Vec<(f64, f64)> = [(0.0, 0.0), (0.0, 9.0), (9.0, 9.0), (9.0, 0.0)]
+    let turned = turn_loops([hole, outline])
+    assert signed_area(turned[0]) == -1.0
+    assert signed_area(turned[1]) == 81.0
+}
+
+test "the direction of a very small loop is also correct" {
+    let turned = turn_loops([[(0.0, 0.0), (0.0, 0.1), (0.1, 0.1), (0.1, 0.0)], [(0.02, 0.02), (0.04, 0.02), (0.04, 0.04)]])
+    assert signed_area(turned[0]) > 0.0 && signed_area(turned[1]) < 0.0
+}

@@ -1,0 +1,47 @@
+/// Exact faces from polygon loops.
+namespace bloodcad
+
+/// The faces of polygon loops (the even-odd rule), or none if no loop has an area.
+priv fn occ_polygons(c: Ctx, loops: Vec<Vec<(f64, f64)>>) -> Option<u32> needs { Occt } fails { Error } {
+    let ids: Vec<u32> = []
+    for face in faces_of(loops) {
+        let points: Vec<f64> = []
+        let sizes: Vec<u64> = []
+        for l in face {
+            sizes.push(l.len())
+            for p in l {
+                points.push(p.0)
+                points.push(p.1)
+            }
+        }
+        let id: u32 = 0
+        must(c, "polygons", Occt.face(c, points, sizes, mut id))?
+        ids.push(id)
+    }
+    if ids.is_empty() { .None } else { .Some(occ_compound(c, ids)?) }
+}
+
+priv fn occ_compound(c: Ctx, ids: Vec<u32>) -> u32 needs { Occt } fails { Error } {
+    if ids.len() == 1 { return ids[0] }
+    let out: u32 = 0
+    must(c, "compose", Occt.compound(c, ids, mut out))?
+    out
+}
+
+test "a clockwise outline with a hole and a second face" {
+    provide { Kernel.Exact } {
+        let s = polygons([
+            [(0.0, 0.0), (0.0, 9.0), (9.0, 9.0), (9.0, 0.0)],
+            [(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0)],
+            [(20.0, 0.0), (21.0, 0.0), (21.0, 1.0)],
+        ])?
+        assert s.is_exact()?
+        assert std.f64.abs(s.area()? - 77.5) < 1e-9
+        assert s.decompose()?.len() == 2
+        assert std.f64.abs(s.extrude(2.0)?.volume()? - 155.0) < 1e-9
+    }
+}
+
+test "loops with no area give an empty shape" {
+    provide { Kernel.Exact } { assert polygons([[(0.0, 0.0), (1.0, 1.0)]])?.is_empty()? }
+}

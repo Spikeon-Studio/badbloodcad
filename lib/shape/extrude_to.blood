@@ -1,0 +1,77 @@
+/// A solid between two different outlines.
+namespace bloodcad
+
+/// Pairs of points (the place in a, the place in b) that go around the two loops, from the nearest points. Each step goes
+/// to the next point of the loop for which the new line is shorter.
+priv fn nearest_pairs(a: Vec<(f64, f64)>, b: Vec<(f64, f64)>) -> Vec<(u64, u64)> {
+    let j0 = nearest_point(b, a[0])
+    let i0 = nearest_point(a, b[j0])
+    let (i, j) = (i0, j0)
+    let out: Vec<(u64, u64)> = []
+    loop {
+        let (next_i, next_j) = ((i + 1) % a.len(), (j + 1) % b.len())
+        if distance2(a[next_i], b[j]) < distance2(a[i], b[next_j]) && !out.contains((next_i, j)) { i = next_i }
+        else if !out.contains((i, next_j)) { j = next_j }
+        else { break }
+        out.push((i, j))
+        if i == i0 && j == j0 { break }
+    }
+    out
+}
+
+priv fn nearest_point(points: Vec<(f64, f64)>, p: (f64, f64)) -> u64 {
+    let best: u64 = 0
+    for i in 1..points.len() { if distance2(points[i], p) < distance2(points[best], p) { best = i } }
+    best
+}
+
+/// Extrude the shape to a different shape at the height h. Each shape must be one outline with no hole. The result is a mesh.
+pub fn Shape.extrude_to(a: Shape, top: Shape, h: f64, options: BlockOptions = BlockOptions {}) -> Solid needs { Kernel } fails { Error } {
+    let (low, high) = (Kernel.flat_loops(a)?, Kernel.flat_loops(top)?)
+    if low.len() != 1 || high.len() != 1 { fail Error { op: "extrude_to", message: "each shape must be one outline with no hole" } }
+    let n = low[0].len()
+    let out = Mesh { points: [], triangles: [] }
+    let z0: f64 = if options.center { -h / 2.0 } else { 0.0 }
+    for p in low[0] { push_all(mut out.points, [p.0, p.1, z0]) }
+    for p in high[0] { push_all(mut out.points, [p.0, p.1, z0 + h]) }
+    let bottom = Kernel.triangles(low)
+    // the bottom looks down
+    for t in 0..bottom.len() / 3 { push_all(mut out.triangles, [bottom[3 * t], bottom[3 * t + 2], bottom[3 * t + 1]]) }
+    for i in Kernel.triangles(high) { out.triangles.push(n + i) }
+    let pairs = nearest_pairs(low[0], high[0])
+    for s in 0..pairs.len() {
+        let (i, j) = pairs[s]
+        let (old_i, old_j) = pairs[(s + pairs.len() - 1) % pairs.len()]
+        if i != old_i { push_all(mut out.triangles, [old_i, i, n + old_j]) }
+        if j != old_j { push_all(mut out.triangles, [i, n + j, n + old_j]) }
+    }
+    Kernel.of_mesh(out)?
+}
+
+test "the pairs of two equal squares go around them" {
+    let pairs = nearest_pairs(box_loop(0.0, 0.0, 1.0), box_loop(0.1, 0.1, 1.0))
+    assert pairs.len() == 8 && pairs[7] == (0, 0)
+    for k in 0..8 {
+        let (i, j) = pairs[k]
+        assert i == j || (i + 1) % 4 == j || (j + 1) % 4 == i
+    }
+    assert nearest_point(box_loop(0.0, 0.0, 1.0), (5.0, 4.0)) == 2
+}
+
+priv fn check_extrude_to() needs { Kernel } fails { Error } {
+    let a = square(4.0, 4.0, center: true)?
+    let s = a.extrude_to(square(2.0, 2.0, center: true)?, 6.0)?
+    // a pyramid with its top removed: h / 3 (A + B + the root of A B)
+    assert !s.is_exact()? && near(s.volume()?, 2.0 * (16.0 + 4.0 + 8.0)) && is_box(s.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 6.0])
+    let same = a.extrude_to(a, 6.0, center: true)?
+    assert near(same.volume()?, 96.0) && is_box(same.bounds()?, [-2.0, -2.0, -3.0, 2.0, 2.0, 3.0])
+    let round = a.extrude_to(circle(r: 2.0, segments: 32)?, 6.0)?
+    assert round.genus()? == 0 && round.volume()? > 6.0 * 12.0 && round.volume()? < 96.0
+    let frame = a.cut(square(1.0, 1.0, center: true)?)?
+    assert (try frame.extrude_to(a, 6.0)) is .Err(_) && (try a.extrude_to(empty_shape()?, 6.0)) is .Err(_)
+}
+
+test "a solid from a square to a smaller square, and to a circle" {
+    provide { Kernel.Exact } { check_extrude_to()? }
+    provide { Kernel.Mesh } { check_extrude_to()? }
+}

@@ -1,0 +1,117 @@
+/// The ways to run an exact boolean.
+namespace bloodcad
+
+/// One way to run a boolean. `clip`: use only the part of the tool that is in the box of the body.
+@derive(Copy)
+priv struct Try {
+    priv fuzzy: f64
+    priv glue: i32
+    priv clip: bool
+}
+
+/// A boolean with no tolerance, small tolerances, and the glue modes for parts that touch on equal faces. Then a
+/// smaller tool, because a tool much larger than the body can make OCCT fail. Last, a tolerance of 1 to 2 um for faces
+/// that a model keeps 0.001 mm apart.
+const TRIES: [Try; 10] = [
+    Try { fuzzy: 0.0, glue: 0, clip: false },
+    Try { fuzzy: 0.000001, glue: 0, clip: false },
+    Try { fuzzy: 0.00001, glue: 0, clip: false },
+    Try { fuzzy: 0.0001, glue: 0, clip: false },
+    Try { fuzzy: 0.000001, glue: 1, clip: false },
+    Try { fuzzy: 0.000001, glue: 2, clip: false },
+    Try { fuzzy: 0.0, glue: 0, clip: true },
+    Try { fuzzy: 0.000001, glue: 0, clip: true },
+    Try { fuzzy: 0.001, glue: 0, clip: false },
+    Try { fuzzy: 0.002, glue: 0, clip: false },
+]
+
+/// Run one try, and give the first shape of OCCT with no check, or none.
+priv fn run_try(c: Ctx, a: u32, b: u32, op: Op, t: Try) -> Option<u32> needs { Occt } fails { Error } {
+    let kind: i32 = match op {
+        .Add => 0,
+        .Cut => 1,
+        .Common => 2,
+    }
+    let out: u32 = 0
+    if done(c, "boolean", Occt.boolean(c, a, b, kind, t.fuzzy, t.glue, 1, mut out))? { .Some(out) } else { .None }
+}
+
+/// The part of b in the box of a, with 1 mm more on each side. If OCCT can not make it, this is b.
+priv fn clipped(c: Ctx, a: u32, b: u32) -> u32 needs { Occt } fails { Error } {
+    let k = occ_bounds(c, a)?
+    let block: u32 = 0
+    must(c, "clip", Occt.block(c, k.x1 - k.x0 + 2.0, k.y1 - k.y0 + 2.0, k.z1 - k.z0 + 2.0, mut block))?
+    let moved: u32 = 0
+    must(c, "clip", Occt.translate(c, block, k.x0 - 1.0, k.y0 - 1.0, k.z0 - 1.0, mut moved))?
+    let out: u32 = 0
+    if done(c, "clip", Occt.boolean(c, b, moved, 2, 0.0, 0, 0, mut out))? { out } else { b }
+}
+
+/// The volumes that the tries give for the body and the tool: only the tries with a glue mode, or only the others.
+priv fn volumes(c: Ctx, a: u32, b: u32, op: Op, glued: bool) -> Vec<f64> needs { Occt } fails { Error } {
+    let out: Vec<f64> = []
+    for t in TRIES {
+        if (t.glue != 0) != glued { continue }
+        let tool = if t.clip { clipped(c, a, b)? } else { b }
+        if run_try(c, a, tool, op, t)? is .Some(id) { out.push(occ_volume(c, id)?) }
+    }
+    out
+}
+
+test "each try with no glue gives the correct volume for a post in a block" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let a: u32 = 0
+        let post: u32 = 0
+        let b: u32 = 0
+        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
+        must(c, "cube", Occt.block(c, 2.0, 2.0, 900.0, mut post))?
+        must(c, "translate", Occt.translate(c, post, 4.0, 4.0, 5.0, mut b))?
+        let cut = volumes(c, a, b, .Cut, false)?
+        let common = volumes(c, a, b, .Common, false)?
+        assert cut.len() == 8 && common.len() == 8
+        for v in cut { assert std.f64.abs(v - 980.0) < 0.01 }
+        for v in common { assert std.f64.abs(v - 20.0) < 0.01 }
+    }
+}
+
+test "the glue tries join two blocks that have one equal face" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let a: u32 = 0
+        let b: u32 = 0
+        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
+        must(c, "translate", Occt.translate(c, a, 10.0, 0.0, 0.0, mut b))?
+        let sums = volumes(c, a, b, .Add, true)?
+        assert sums.len() == 2
+        for v in sums { assert std.f64.abs(v - 2000.0) < 0.01 }
+    }
+}
+
+test "the clip keeps only the part of the tool that is near the body" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let a: u32 = 0
+        let b: u32 = 0
+        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
+        must(c, "cube", Occt.block(c, 4000.0, 4000.0, 4000.0, mut b))?
+        // the box of the body with 1 mm more is from -1 to 11, and the tool starts at 0
+        assert std.f64.abs(occ_volume(c, clipped(c, a, b)?)? - 1331.0) < 1e-6
+        // a body that is not at (0, 0, 0), in the middle of the tool
+        let slab: u32 = 0
+        let away: u32 = 0
+        must(c, "cube", Occt.block(c, 2.0, 3.0, 4.0, mut slab))?
+        must(c, "translate", Occt.translate(c, slab, 50.0, 200.0, 900.0, mut away))?
+        let k = occ_bounds(c, clipped(c, away, b)?)?
+        assert is_box(k, [49.0, 199.0, 899.0, 53.0, 204.0, 905.0])
+    }
+}
+
+test "the order of the tries is the same as in badcad" {
+    assert [t.clip for t in TRIES] == [false, false, false, false, false, false, true, true, false, false]
+    assert [t.glue for t in TRIES] == [0, 0, 0, 0, 1, 2, 0, 0, 0, 0]
+    assert [t.fuzzy for t in TRIES] == [0.0, 0.000001, 0.00001, 0.0001, 0.000001, 0.000001, 0.0, 0.000001, 0.001, 0.002]
+}

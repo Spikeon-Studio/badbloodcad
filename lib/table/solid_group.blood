@@ -1,0 +1,89 @@
+/// Many solids: the union, one solid with many bodies, and the bodies of a solid.
+namespace bloodcad
+
+priv fn mans_at(mut t: Table, items: Vec<Solid>) -> Vec<Man> needs { Occt, Manifold } fails { Error } {
+    let out: Vec<Man> = []
+    for a in items { out.push(man_at(mut t, a)?) }
+    out
+}
+
+/// The exact shapes of the solids, or none if a solid is not exact.
+priv fn exact_ids(t: Table, items: Vec<Solid>) -> Option<Vec<u32>> fails { Error } {
+    let out: Vec<u32> = []
+    for a in items {
+        let .Some(id) = solid_at(t, a)?.occ else { return .None }
+        out.push(id)
+    }
+    .Some(out)
+}
+
+priv fn solid_union(mut t: Table, items: Vec<Solid>) -> Solid needs { Occt, Manifold } fails { Error } {
+    let full: Vec<Solid> = []
+    for a in items {
+        if !is_void(solid_at(t, a)?) { full.push(a) }
+    }
+    if full.is_empty() { return add_solid(mut t, .None, .Some(Manifold.empty(Manifold.alloc()))) }
+    if exact_ids(t, full)?.is_some() {
+        let out = full[0]
+        for i in 1..full.len() { out = solid_boolean(mut t, out, full[i], .Add)? }
+        return out
+    }
+    let v = man_vec(mans_at(mut t, full)?)
+    let m = Manifold.batch(Manifold.alloc(), v, 0)
+    Manifold.vec_free(v)
+    add_man(mut t, "union", m)?
+}
+
+priv fn solid_compose(mut t: Table, items: Vec<Solid>) -> Solid needs { Occt, Manifold } fails { Error } {
+    if !items.is_empty() && exact_ids(t, items)? is .Some(ids) {
+        let id = occ_compound(ctx_of(t)?, ids)?
+        return add_exact(mut t, id)
+    }
+    let v = man_vec(mans_at(mut t, items)?)
+    let m = Manifold.compose(Manifold.alloc(), v)
+    Manifold.vec_free(v)
+    add_man(mut t, "compose", m)?
+}
+
+priv fn solid_decompose(mut t: Table, a: Solid) -> Vec<Solid> needs { Occt, Manifold } fails { Error } {
+    let out: Vec<Solid> = []
+    if solid_at(t, a)?.occ is .Some(id) {
+        for p in occ_parts(ctx_of(t)?, id, SOLIDS)? { out.push(add_exact(mut t, p)) }
+        return out
+    }
+    let v = Manifold.decompose(Manifold.vec_alloc(), man_at(mut t, a)?)
+    for i in 0..Manifold.vec_len(v) { out.push(add_solid(mut t, .None, .Some(Manifold.vec_get(Manifold.alloc(), v, i)))) }
+    Manifold.vec_free(v)
+    out
+}
+
+/// The volumes of the bodies after a union of 3 blocks, where two of them touch, and an empty solid.
+priv fn body_volumes() -> Vec<f64> needs { Kernel } fails { Error } {
+    let a = cube(1.0, 1.0, 1.0)?
+    let s = union([a, empty()?, a.translate(x: 1.0)?, a.translate(x: 5.0)?])?
+    let out = [b.volume()? for b in s.decompose()?]
+    out.sort()
+    out
+}
+
+test "a union joins the blocks that touch" {
+    let exact = provide { Kernel.Exact } { body_volumes()? }
+    let mesh = provide { Kernel.Mesh } { body_volumes()? }
+    for v in [exact, mesh] { assert v.len() == 2 && near(v[0], 1.0) && near(v[1], 2.0) }
+}
+
+test "compose keeps each body, and the result is exact" {
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 1.0, 1.0)?
+        let s = compose([a, a.translate(x: 3.0)?, a.translate(x: 6.0)?])?
+        assert s.is_exact()? && s.decompose()?.len() == 3 && near(s.volume()?, 3.0)
+    }
+}
+
+test "a union of exact blocks is exact, and a union of nothing is empty" {
+    provide { Kernel.Exact } {
+        let block = cube(1.0, 1.0, 1.0)?
+        assert union([])?.is_empty()?
+        assert union([block, block.translate(x: 4.0)?])?.is_exact()?
+    }
+}

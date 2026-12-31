@@ -1,0 +1,78 @@
+/// A text as a flat shape.
+namespace bloodcad
+
+@derive(Copy)
+pub struct Text {
+    /// The size of the font (mm).
+    pub size: f64 = 10.0
+    /// The number of lines for each curve.
+    pub segments: u32 = 8
+}
+
+/// A text in one line. `font` has the bytes of a font file (TTF or OTF). The left side of the text is at x = 0.2 * size, and its top is at
+/// y = -0.2 * size, as in badcad for Python. There is no kerning.
+pub fn text(letters: str, font: Vec<u8>, options: Text = Text {}) -> Shape needs { Kernel } fails { Error } {
+    if !(options.size > 0.0) { fail Error { op: "text", message: "the size must be more than 0" } }
+    let (numbers, em) = Kernel.text_outline(letters, font)?
+    let loops = letter_loops(numbers, options.size / em, options.segments)
+    if loops.is_empty() { return empty_shape()? }
+    let (left, top) = (std.f64.INFINITY, -std.f64.INFINITY)
+    for l in loops {
+        for p in l {
+            left = std.num.min(left, p.0)
+            top = std.num.max(top, p.1)
+        }
+    }
+    let edge = 0.2 * options.size
+    let to = (edge - left, -edge - top)
+    polygons([[plus(p, to) for p in l] for l in loops], fill: .NonZero)?
+}
+
+/// The outlines from the numbers of `letter_numbers`.
+priv fn letter_loops(numbers: Vec<f64>, scale: f64, segments: u32) -> Vec<Vec<(f64, f64)>> {
+    let p = PolyPath { segments }
+    let i: u64 = 0
+    while i < numbers.len() {
+        let kind = numbers[i].to_u64()
+        let n = std.num.max(kind, 1)
+        let points: Vec<(f64, f64)> = [(numbers[i + 1 + 2 * k] * scale, numbers[i + 2 + 2 * k] * scale) for k in 0..n]
+        match kind {
+            0 => p.move_to(points[0]),
+            1 => p.line_to(points[0]),
+            _ => p.curve_to(points),
+        }
+        i += 1 + 2 * n
+    }
+    p.close()
+    let out = p.polygons.clone()
+    for i in 0..out.len() {
+        // a font can give the first point again at the end of an outline
+        let last = out[i].len() - 1
+        if last > 0 && out[i][0] == out[i][last] { out[i].truncate(last) }
+    }
+    out
+}
+
+priv fn check_text() needs { Kernel } fails { Error } {
+    let a = text("O", test_font(), size: 100.0)?
+    assert near(a.area()?, 60.0 * 70.0 - 40.0 * 50.0) && is_box(a.bounds()?, [20.0, -90.0, 0.0, 80.0, -20.0, 0.0])
+    // the text starts at the first line of a letter, and not at a space
+    assert is_box(text(" O", test_font(), size: 100.0)?.bounds()?, [20.0, -90.0, 0.0, 80.0, -20.0, 0.0])
+    // the area below a quadratic curve is 2/3 of the area of its box, and the lines of the curve are inside it
+    let d = text("D", test_font(), size: 100.0, segments: 200)?
+    assert std.f64.abs(d.area()? - 70.0 * 60.0 * 2.0 / 3.0) < 0.2
+    let line = text("O D", test_font(), size: 100.0, segments: 200)?
+    assert near(line.area()?, a.area()? + d.area()?) && is_box(line.bounds()?, [20.0, -90.0, 0.0, 190.0, -20.0, 0.0])
+    assert text(" ", test_font())?.is_empty()? && text("", test_font())?.is_empty()?
+    assert refused_because(try text("O", test_font(), size: 0.0)) == "text: the size must be more than 0"
+}
+
+test "a text becomes a shape" {
+    provide { Kernel.Exact } { check_text()? }
+    provide { Kernel.Mesh } { check_text()? }
+}
+
+test "the outlines of the numbers" {
+    let v = letter_loops([0.0, 0.0, 0.0, 1.0, 4.0, 0.0, 2.0, 4.0, 4.0, 0.0, 4.0, 1.0, 0.0, 0.0, 0.0, 9.0, 9.0], 0.5, 2)
+    assert v == [[(0.0, 0.0), (2.0, 0.0), (1.5, 1.5), (0.0, 2.0)]]
+}

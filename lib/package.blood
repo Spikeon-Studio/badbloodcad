@@ -1,0 +1,14 @@
+Package {
+    name: "bloodcad"
+    src: "."
+    caps: []
+    test_caps: [.Scheduler]
+    deps: [Dep { name: "zip", source: .Blood }, Dep { name: "svg", source: .Blood }, Dep { name: "xml", source: .Blood }]
+    ffi: Ffi {
+        symbols: ["bc_*", "manifold_*"]
+        linux: Link {
+            lib_dirs: ["vendor/lib"]
+            libs: ["bloodcad_shim", "bloodcad_occt", "bloodcad_manifold", "bloodcad_freetype", "stdc++", "m"]
+        }
+    }
+}

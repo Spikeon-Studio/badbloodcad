@@ -1,0 +1,55 @@
+/// Make the mesh of an exact kernel ready for use.
+namespace bloodcad
+
+/// The mesh of an exact kernel, ready for use: near points are one point, and triangles with no area or no volume go away.
+pub fn Mesh.tidy(m: Mesh) -> Mesh {
+    let parent = joined(m.points)
+    let points: Vec<f64> = Vec.with_capacity(m.points.len())
+    let number: Vec<u64> = Vec.with_capacity(parent.len())
+    for i in 0..parent.len() {
+        if parent[i] == i {
+            number.push(points.len() / 3)
+            for k in 0..3 { points.push(m.points[3 * i + k]) }
+        } else {
+            number.push(number[parent[i]])
+        }
+    }
+    let triangles: Vec<u64> = Vec.with_capacity(m.triangles.len())
+    for t in 0..m.triangle_count() {
+        let a = number[m.triangles[3 * t]]
+        let b = number[m.triangles[3 * t + 1]]
+        let c = number[m.triangles[3 * t + 2]]
+        if a != b && b != c && a != c {
+            triangles.push(a)
+            triangles.push(b)
+            triangles.push(c)
+        }
+    }
+    Mesh { points, triangles: without_flaps(triangles) }
+}
+
+/// The same triangles with no shared point, as an exact kernel gives them.
+priv fn apart(m: Mesh) -> Mesh {
+    let points: Vec<f64> = []
+    let triangles: Vec<u64> = []
+    for i in m.triangles {
+        triangles.push(points.len() / 3)
+        for k in 0..3 { points.push(m.points[3 * i + k]) }
+    }
+    Mesh { points, triangles }
+}
+
+test "a mesh with no shared points becomes a closed mesh" {
+    let raw = apart(block_mesh(2.0, 3.0, 4.0))
+    assert !raw.is_closed()
+    let m = raw.tidy()
+    assert m.is_closed()
+    assert m.points.len() == 24
+    assert m.volume() == 24.0
+}
+
+test "a triangle with two equal points goes away" {
+    let m = block_mesh(1.0, 1.0, 1.0)
+    for i in [0u64, 0, 1] { m.triangles.push(i) }
+    assert m.tidy().triangle_count() == 12
+}

@@ -1,0 +1,120 @@
+/// Curves in the xy plane.
+namespace bloodcad
+
+pub enum Curve {
+    Line((f64, f64), (f64, f64))
+    /// A part of a circle: the center, the radius, and the angles (degrees) of the start and the end, counterclockwise.
+    Arc((f64, f64), f64, f64, f64)
+    /// The arc from the first point through the second point to the third point.
+    Through((f64, f64), (f64, f64), (f64, f64))
+    Circle((f64, f64), f64)
+    Spline(Spline)
+    /// A smooth curve that is not more than this distance (mm) from each point.
+    Smooth(Vec<(f64, f64)>, f64)
+    /// Many points that stand for a curve, and true if the last point joins the first. See `fit_polyline`.
+    Points(Vec<(f64, f64)>, bool)
+}
+
+/// A B-spline curve (a NURBS curve if it has weights). Give a knot again for each time that the curve has it.
+pub struct Spline {
+    pub degree: u32
+    pub knots: Vec<f64>
+    pub points: Vec<(f64, f64)>
+    /// One weight for each point, or no weights.
+    pub weights: Vec<f64> = []
+}
+
+/// Curves as numbers for the shim (`shim/curves.cpp`). A line of a circle has the angles in radians.
+priv struct Records {
+    priv kinds: Vec<i32>
+    /// The place of the first number of each curve in `values`.
+    priv places: Vec<u64>
+    priv values: Vec<f64>
+}
+
+const LINE: i32 = 0
+const ARC: i32 = 1
+const CIRCLE: i32 = 2
+const SPLINE: i32 = 3
+const SMOOTH: i32 = 4
+const THROUGH: i32 = 5
+/// The next curve starts new wires.
+const NEXT: i32 = 6
+
+priv fn add_record(mut r: Records, kind: i32, values: [f64]) {
+    r.kinds.push(kind)
+    r.places.push(r.values.len())
+    push_all(mut r.values, values)
+}
+
+priv fn add_curve(mut r: Records, curve: Curve) fails { Error } {
+    match curve {
+        .Line(a, b) => add_record(mut r, LINE, [a.0, a.1, b.0, b.1]),
+        .Arc(c, radius, from, to) => {
+            let end = if to <= from { to + 360.0 } else { to }
+            add_record(mut r, ARC, [c.0, c.1, radius, from * std.f64.PI / 180.0, end * std.f64.PI / 180.0])
+        },
+        .Through(a, m, b) => add_record(mut r, THROUGH, [a.0, a.1, m.0, m.1, b.0, b.1]),
+        .Circle(c, radius) => add_record(mut r, CIRCLE, [c.0, c.1, radius]),
+        .Spline(s) => {
+            check_spline(s)?
+            let weighted: f64 = if s.weights.any({ w => std.f64.abs(w - 1.0) > 1e-12 }) { 1.0 } else { 0.0 }
+            add_record(mut r, SPLINE, [s.degree.to_f64(), s.knots.len().to_f64(), s.points.len().to_f64(), weighted])
+            push_all(mut r.values, s.knots)
+            for p in s.points { push_all(mut r.values, [p.0, p.1]) }
+            push_all(mut r.values, s.weights)
+        },
+        .Smooth(points, tolerance) => {
+            if points.len() < 2 { fail Error { op: "curves_shape", message: "a smooth curve needs two or more points" } }
+            add_record(mut r, SMOOTH, [tolerance, points.len().to_f64()])
+            for p in points { push_all(mut r.values, [p.0, p.1]) }
+        },
+        .Points(points, closed) => { for c in fit_polyline(points, closed: closed) { add_curve(mut r, c)? } },
+    }
+}
+
+/// The shim reads as many numbers as the counts say, so the counts must agree.
+priv fn check_spline(s: Spline) fails { Error } {
+    let n = s.points.len()
+    if s.degree < 1 || n < 2 || s.knots.len() != n + s.degree.to_u64() + 1 {
+        fail Error { op: "curves_shape", message: "the number of knots must be the number of points + the degree + 1" }
+    }
+    if !s.weights.is_empty() && s.weights.len() != n {
+        fail Error { op: "curves_shape", message: "give one weight for each point, or no weights" }
+    }
+}
+
+priv fn records(groups: Vec<Vec<Curve>>) -> Records fails { Error } {
+    let r = Records { kinds: [], places: [], values: [] }
+    for g in groups {
+        if !r.kinds.is_empty() { add_record(mut r, NEXT, []) }
+        for c in g { add_curve(mut r, c)? }
+    }
+    r
+}
+
+test "the numbers of each kind of curve" {
+    let half = std.f64.PI / 2.0
+    let r = records([[.Line((1.0, 2.0), (3.0, 4.0)), .Arc((5.0, 6.0), 7.0, 0.0, 90.0)], [.Circle((8.0, 9.0), 10.0)]])?
+    assert r.kinds == [LINE, ARC, NEXT, CIRCLE] && r.places == [0, 4, 9, 9]
+    assert r.values == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 0.0, half, 8.0, 9.0, 10.0]
+    let more = records([[.Through((1.0, 2.0), (3.0, 4.0), (5.0, 6.0)), .Smooth([(1.0, 1.0), (2.0, 2.0)], 0.1)]])?
+    assert more.kinds == [THROUGH, SMOOTH] && more.values == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.1, 2.0, 1.0, 1.0, 2.0, 2.0]
+    // an arc that ends before its start goes around
+    assert records([[.Arc((0.0, 0.0), 1.0, 90.0, 0.0)]])?.values[4] == 2.0 * std.f64.PI
+    assert records([[.Points([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)], true)]])?.kinds == [LINE, LINE, LINE]
+}
+
+test "a spline with a wrong number of knots or weights is an error" {
+    let line = Spline { degree: 1, knots: [0.0, 0.0, 1.0, 1.0], points: [(0.0, 0.0), (5.0, 0.0)] }
+    let r = records([[.Spline(line)]])?
+    assert r.values == [1.0, 4.0, 2.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 5.0, 0.0]
+    let weighted = Spline { degree: 1, knots: [0.0, 0.0, 1.0, 1.0], points: [(0.0, 0.0), (5.0, 0.0)], weights: [1.0, 2.0] }
+    let w = records([[.Spline(weighted)]])?.values
+    assert w[3] == 1.0 && w[13] == 2.0
+    let short = Spline { degree: 2, knots: [0.0, 0.0, 1.0, 1.0], points: [(0.0, 0.0), (5.0, 0.0)] }
+    assert refused_because(try records([[.Spline(short)]])).contains("the number of knots")
+    let light = Spline { degree: 1, knots: [0.0, 0.0, 1.0, 1.0], points: [(0.0, 0.0), (5.0, 0.0)], weights: [1.0] }
+    assert refused_because(try records([[.Spline(light)]])).contains("one weight for each point")
+    assert refused_because(try records([[.Smooth([(0.0, 0.0)], 0.1)]])).contains("two or more points")
+}

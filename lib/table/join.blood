@@ -1,0 +1,65 @@
+/// One solid from solids that touch, and one solid from the parts of a sweep.
+namespace bloodcad
+
+priv fn solid_fuse_all(mut t: Table, items: Vec<Solid>) -> Solid needs { Occt } fails { Error } {
+    let ids: Vec<u32> = []
+    for s in items { ids.push(exact_at(t, s, "fuse_all")?) }
+    let id = occ_fuse_all(ctx_of(t)?, "fuse_all", ids)?
+    add_exact(mut t, id)
+}
+
+/// One solid from exact solids that touch on whole faces, with no boolean. None: OCCT gave no solid with the volume of the
+/// parts.
+priv fn solid_join_touching(mut t: Table, items: Vec<Solid>) -> Option<Solid> needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let ids: Vec<u32> = []
+    let volume: f64 = 0.0
+    for s in items {
+        let .Some(id) = solid_at(t, s)?.occ else { return .None }
+        volume += occ_volume(c, id)?
+        ids.push(id)
+    }
+    if ids.is_empty() { return .None }
+    let id: u32 = 0
+    let made = try { done(c, "join_touching", Occt.join_touching(c, ids, mut id))? } catch { Error { .. } => false }
+    if !made || !is_valid(c, id)? { return .None }
+    if std.f64.abs(occ_volume(c, id)? - volume) > 1e-6 * std.num.max(1.0, volume) { return .None }
+    .Some(add_exact(mut t, id))
+}
+
+/// The exact form of the shape.
+priv fn exact_shape(t: Table, a: Shape, op: str) -> u32 fails { Error } {
+    let .Some(id) = shape_at(t, a)?.occ else { fail Error { op: op.clone(), message: "the shape is not exact" } }
+    id
+}
+
+/// The space that the upper half of a ball fills when its center moves on the shape.
+priv fn shape_ball_sweep(mut t: Table, a: Shape, r: f64) -> Solid needs { Occt } fails { Error } {
+    if !(r > 0.0) { fail Error { op: "ball_sweep", message: "the radius must be more than 0" } }
+    let c = ctx_of(t)?
+    let first: u32 = 0
+    let count: u64 = 0
+    if !done(c, "ball_sweep", Occt.ball_sweep(c, exact_shape(t, a, "ball_sweep")?, r, mut first, mut count))? {
+        fail Error { op: "ball_sweep", message: "an edge of the shape is not a line and not an arc" }
+    }
+    let id = occ_fuse_all(c, "ball_sweep", [first + i.to_u32() for i in 0..count])?
+    add_exact(mut t, id)
+}
+
+/// The shape goes along the path. `start` is the place of the shape at the first point. None: OCCT gave no good solid.
+priv fn shape_sweep(mut t: Table, a: Shape, start: [f64; 12], path: Vec<(f64, f64, f64)>, closed: bool, smooth: bool) -> Option<Solid> needs { Engine, Occt, Manifold } fails { Error } {
+    if !Engine.is_exact() { return .None }
+    let c = ctx_of(t)?
+    let faces = shape_at(t, a)?.occ
+    if faces.is_none() { faces = occ_polygons(c, loops_of(flat_at(mut t, a)?))? }
+    let .Some(flat) = faces else { return .None }
+    let placed: u32 = 0
+    must(c, "sweep", Occt.transform(c, flat, start, mut placed))?
+    let points: Vec<f64> = []
+    for p in path { push_all(mut points, [p.0, p.1, p.2]) }
+    let id: u32 = 0
+    let (around, curve): (i32, i32) = (if closed { 1 } else { 0 }, if smooth { 1 } else { 0 })
+    let made = try { done(c, "sweep", Occt.sweep(c, placed, points, path.len(), around, curve, mut id))? } catch { Error { .. } => false }
+    if !made || !is_valid(c, id)? || !(occ_volume(c, id)? > 0.0) || !occ_mesh(c, id)?.is_closed() { return .None }
+    .Some(add_exact(mut t, id))
+}

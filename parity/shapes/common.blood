@@ -1,0 +1,49 @@
+/// The functions that many shapes use.
+namespace parity
+
+/// The segments of a circle in the fasteners of part-grimoire.
+const FN: u32 = 48
+
+priv fn radians(degrees: f64) -> f64 { degrees * std.f64.PI / 180.0 }
+
+/// The corners of a regular polygon.
+priv fn corners(n: u64, r: f64, start: f64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for k in 0..n {
+        let a = radians(start + 360.0 * k.to_f64() / n.to_f64())
+        out.push((r * std.f64.cos(a), r * std.f64.sin(a)))
+    }
+    out
+}
+
+priv fn prism(points: Vec<(f64, f64)>, z0: f64, h: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    bloodcad.polygon(points)?.extrude(h)?.translate(z: z0)?
+}
+
+priv fn hexagon(across_flats: f64, z0: f64, h: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    prism(corners(6, across_flats / std.f64.sqrt(3.0), 30.0), z0, h)?
+}
+
+/// A cylinder from z0 up.
+priv fn rod(d: f64, z0: f64, h: f64, segments: u32) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+    bloodcad.cylinder(h: h, d: d, segments: segments)?.translate(z: z0)?
+}
+
+test "the corners of a square" {
+    let c = corners(4, 2.0, 0.0)
+    assert c.len() == 4
+    assert c[0].0 == 2.0 && std.f64.abs(c[1].1 - 2.0) < 1e-12 && std.f64.abs(c[2].0 + 2.0) < 1e-12
+}
+
+test "a prism, a hexagon, and a rod start at z0" {
+    provide { bloodcad.Kernel.Exact } {
+        let p = prism([(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)], 2.0, 5.0)?
+        assert std.f64.abs(p.volume()? - 30.0) < 1e-6 && std.f64.abs(p.bounds()?.z0 - 2.0) < 1e-6
+        // the area of a hexagon is the square of the distance across its flats, times half the root of 3
+        let h = hexagon(6.0, 1.0, 2.0)?
+        assert std.f64.abs(h.volume()? - 36.0 * std.f64.sqrt(3.0)) < 1e-6 && std.f64.abs(h.bounds()?.z1 - 3.0) < 1e-6
+        assert std.f64.abs(h.bounds()?.x1 - 3.0) < 1e-6
+        let r = rod(4.0, -3.0, 2.0, FN)?
+        assert std.f64.abs(r.volume()? - 8.0 * std.f64.PI) < 1e-6 && std.f64.abs(r.bounds()?.z0 + 3.0) < 1e-6
+    }
+}

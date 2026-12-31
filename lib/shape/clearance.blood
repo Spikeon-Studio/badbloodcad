@@ -1,0 +1,65 @@
+/// The space inside an outline.
+namespace bloodcad
+
+/// True if the point is inside an odd number of the loops.
+priv fn is_inside(loops: Vec<Vec<(f64, f64)>>, p: (f64, f64)) -> bool {
+    let inside = false
+    for l in loops {
+        for i in 0..l.len() {
+            let (a, b) = (l[i], l[(i + 1) % l.len()])
+            if (a.1 > p.1) != (b.1 > p.1) && p.0 < a.0 + (p.1 - a.1) * (b.0 - a.0) / (b.1 - a.1) { inside = !inside }
+        }
+    }
+    inside
+}
+
+/// The distance from the point to the nearest line of the loops.
+priv fn outline_distance(loops: Vec<Vec<(f64, f64)>>, p: (f64, f64)) -> f64 {
+    let best = std.f64.INFINITY
+    for l in loops {
+        for i in 0..l.len() {
+            let v = minus(l[(i + 1) % l.len()], l[i])
+            let q = minus(p, l[i])
+            let u = std.num.max(0.0, std.num.min(1.0, dot(q, v) / std.num.max(dot(v, v), 1e-300)))
+            best = std.num.min(best, size_of(minus(q, times(v, u))))
+        }
+    }
+    best
+}
+
+/// The radius of the largest disc in the outline that touches it at the point p, but not more than `most`. `along` is the
+/// direction of the outline at p. The lines of the loops can be 0.005 mm from a true arc, so the disc can go over them by
+/// 0.01 mm. With no such tolerance, no disc fits at a point of an arc.
+priv fn clearance(loops: Vec<Vec<(f64, f64)>>, p: (f64, f64), along: (f64, f64), most: f64) -> f64 {
+    let left = (-along.1, along.0)
+    let n = if is_inside(loops, plus(p, times(left, 1e-3))) { left } else { times(left, -1.0) }
+    let (low, high) = (0.0f64, most)
+    if outline_distance(loops, plus(p, times(n, most))) >= most - 0.01 { return most }
+    for _ in 0..30 {
+        let r = 0.5 * (low + high)
+        if outline_distance(loops, plus(p, times(n, r))) >= r - 0.01 { low = r } else { high = r }
+    }
+    low
+}
+
+test "the largest disc in a rectangle with a hole" {
+    let block: Vec<(f64, f64)> = [(0.0, 0.0), (20.0, 0.0), (20.0, 6.0), (0.0, 6.0)]
+    let hole: Vec<(f64, f64)> = [(9.0, 2.0), (9.0, 4.0), (11.0, 4.0), (11.0, 2.0)]
+    let loops: Vec<Vec<(f64, f64)>> = [block, hole]
+    assert is_inside(loops, (1.0, 1.0)) && !is_inside(loops, (10.0, 3.0)) && !is_inside(loops, (21.0, 1.0))
+    assert near(outline_distance(loops, (5.0, 1.0)), 1.0) && near(outline_distance(loops, (8.0, 3.0)), 1.0)
+    assert near(outline_distance(loops, (23.0, 10.0)), 5.0)
+    // half of the height, then half of the space below the hole, and the limit
+    assert std.f64.abs(clearance(loops, (4.0, 0.0), (1.0, 0.0), 5.0) - 3.0) < 0.01
+    assert std.f64.abs(clearance(loops, (10.0, 0.0), (1.0, 0.0), 5.0) - 1.0) < 0.01
+    assert std.f64.abs(clearance(loops, (10.0, 2.0), (1.0, 0.0), 5.0) - 1.0) < 0.01
+    assert clearance(loops, (4.0, 0.0), (-1.0, 0.0), 2.0) == 2.0
+}
+
+test "the largest disc at each point of a circle is the circle" {
+    let loops: Vec<Vec<(f64, f64)>> = [on_circle(4.0, 0.0, 355.0, 71)]
+    for i in 0..72 {
+        let p = loops[0][i]
+        assert std.f64.abs(clearance(loops, p, times((-p.1, p.0), 0.25), 9.0) - 4.0) < 0.05
+    }
+}

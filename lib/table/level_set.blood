@@ -1,0 +1,35 @@
+/// One pass of a level set (see shim/level_set.cpp).
+namespace bloodcad
+
+/// The solid, or the points whose values are necessary for the next pass.
+priv enum Pass {
+    Done(Solid)
+    Missing(Vec<f64>)
+}
+
+priv fn level_set_pass(mut t: Table, points: Vec<f64>, values: Vec<f64>, box: Bounds, grid: Grid) -> Pass needs { Occt, Manifold } fails { Error } {
+    let c = ctx_of(t)?
+    let m: u64 = 0
+    let sides: [f64; 6] = [box.x0, box.y0, box.z0, box.x1, box.y1, box.z1]
+    let ready = done(c, "level_set", Occt.level_set(c, points, values, sides, grid.edge_length, grid.level, grid.tolerance, mut m))?
+    if ready { return .Done(add_man(mut t, "level_set", Man { raw: m })?) }
+    .Missing(take_arrays(c).0)
+}
+
+test "the first pass asks for the points of the grid, and the next pass makes the solid" {
+    provide { Occt, Manifold, Engine.Manifold } {
+        let m = open_table()
+        defer close_table(move m)
+        let ran = std.sync.Mutex.with(m) { mut t =>
+            let box = Bounds { x0: -1.0, y0: -1.0, z0: -1.0, x1: 1.0, y1: 1.0, z1: 1.0 }
+            let grid = Grid { edge_length: 0.5 }
+            let assert .Missing(points) = level_set_pass(mut t, [], [], box, grid)?
+            assert points.len() > 3 * 27 && points.len() % 3 == 0
+            // all the points are inside, so the solid fills the box
+            let assert .Done(s) = level_set_pass(mut t, points, Vec.filled(points.len() / 3, 1.0), box, grid)?
+            assert solid_volume(mut t, s)? > 7.0
+            true
+        }
+        assert ran
+    }
+}

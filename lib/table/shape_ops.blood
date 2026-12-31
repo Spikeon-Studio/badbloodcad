@@ -1,0 +1,84 @@
+/// The boolean, the offset, and the parts of a flat shape.
+namespace bloodcad
+
+priv fn shape_boolean(mut t: Table, a: Shape, b: Shape, op: Op) -> Shape needs { Occt, Manifold } fails { Error } {
+    let x = shape_at(t, a)?
+    let y = shape_at(t, b)?
+    if x.occ.is_some() || y.occ.is_some() {
+        if is_void_shape(y) { return if op == .Common { b } else { a } }
+        if is_void_shape(x) { return if op == .Add { b } else { a } }
+    }
+    let sa = flat_at(mut t, a)?
+    let s = Manifold.flat_boolean(Manifold.flat_alloc(), sa, flat_at(mut t, b)?, op_number(op))
+    if x.occ is .Some(oa) && y.occ is .Some(ob) {
+        let want = Expected { result: Manifold.flat_area(s), base: Manifold.flat_area(sa) }
+        let job = Job { a: oa, b: ob, op, solid: false, want: .Some(want) }
+        if occ_boolean(ctx_of(t)?, job)? is .Some(found) {
+            Manifold.flat_free(s)
+            return add_shape(mut t, .Some(found.id), .None)
+        }
+    }
+    add_flat(mut t, s)
+}
+
+/// OCCT makes no square corners, so an offset with them is a mesh.
+priv fn shape_offset(mut t: Table, a: Shape, delta: f64, by: OffsetOptions) -> Shape needs { Occt, Manifold } fails { Error } {
+    if shape_at(t, a)?.occ is .Some(id) && by.join != .Square {
+        let grown = occ_offset(ctx_of(t)?, id, delta, by.join)?
+        return add_faces(mut t, grown)
+    }
+    let kind: i32 = match by.join { .Square => 0, .Round => 1, .Miter => 2 }
+    let s = flat_at(mut t, a)?
+    add_flat(mut t, Manifold.flat_offset(Manifold.flat_alloc(), s, delta, kind, by.miter_limit, segments_of(by.segments)))
+}
+
+priv fn shape_simplify(mut t: Table, a: Shape, epsilon: f64) -> Shape needs { Occt, Manifold } fails { Error } {
+    let s = flat_at(mut t, a)?
+    add_flat(mut t, Manifold.flat_simplify(Manifold.flat_alloc(), s, epsilon))
+}
+
+priv fn shape_decompose(mut t: Table, a: Shape) -> Vec<Shape> needs { Occt, Manifold } fails { Error } {
+    let out: Vec<Shape> = []
+    if shape_at(t, a)?.occ is .Some(id) {
+        for f in occ_parts(ctx_of(t)?, id, FACES)? { out.push(add_shape(mut t, .Some(f), .None)) }
+        return out
+    }
+    let v = Manifold.flat_decompose(Manifold.flat_vec_alloc(), flat_at(mut t, a)?)
+    for i in 0..Manifold.flat_vec_len(v) { out.push(add_flat(mut t, Manifold.flat_vec_get(Manifold.flat_alloc(), v, i))) }
+    Manifold.flat_vec_free(v)
+    out
+}
+
+/// The area of two squares that touch, of the first square less a part, and of a small shape after an offset.
+priv fn shape_areas() -> Vec<f64> needs { Kernel } fails { Error } {
+    let a = square(4.0, 4.0)?
+    let b = a.translate(x: 4.0)?
+    let far = a.translate(x: 20.0)?
+    [
+        a.add(b)?.area()?,
+        a.cut(a.translate(x: 3.0)?)?.area()?,
+        a.common(a.translate(x: 3.0)?)?.area()?,
+        a.offset(1.0)?.area()?,
+        a.offset(-3.0)?.area()?,
+        a.add(b)?.add(far)?.decompose()?.len().to_f64(),
+    ]
+}
+
+test "the operations on flat shapes are the same in the two kernels" {
+    let want: Vec<f64> = [32.0, 12.0, 4.0, 36.0, 0.0, 2.0]
+    let exact = provide { Kernel.Exact } { shape_areas()? }
+    let mesh = provide { Kernel.Mesh } { shape_areas()? }
+    for i in 0..6 { assert near(exact[i], want[i]) && near(mesh[i], want[i]) }
+}
+
+priv fn check_with_empty() needs { Kernel, Engine } fails { Error } {
+    let a = square(2.0, 3.0)?
+    let e = empty_shape()?
+    for s in [a.add(e)?, e.add(a)?, a.cut(e)?] { assert near(s.area()?, 6.0) && s.is_exact()? == Engine.is_exact() }
+    for s in [e.cut(a)?, a.common(e)?, e.common(a)?] { assert s.is_empty()? }
+}
+
+test "an empty shape changes nothing, and the common part with it is empty" {
+    provide { Kernel.Exact } { check_with_empty()? }
+    provide { Kernel.Mesh } { check_with_empty()? }
+}

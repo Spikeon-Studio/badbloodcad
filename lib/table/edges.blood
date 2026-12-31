@@ -1,0 +1,99 @@
+/// The edges of an exact solid, and their fillets and chamfers.
+namespace bloodcad
+
+/// The exact form of the solid. The mesh of a solid has no edges and no faces.
+priv fn exact_at(t: Table, a: Solid, op: str) -> u32 fails { Error } {
+    let .Some(id) = solid_at(t, a)?.occ else { fail Error { op: op.clone(), message: "the solid is not exact" } }
+    id
+}
+
+priv fn solid_tag(mut t: Table, a: Solid, name: str) -> Solid needs { Occt } fails { Error } {
+    if name.is_empty() { fail Error { op: "tag", message: "the name is empty" } }
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    must(c, "tag", Occt.tag(c, exact_at(t, a, "tag")?, std.bytes.of_str(name), mut id))?
+    add_exact(mut t, id)
+}
+
+priv fn solid_edges(t: Table, a: Solid, between: (str, str), kind: EdgeKind) -> Vec<Edge> needs { Occt } fails { Error } {
+    if between.0.is_empty() != between.1.is_empty() { fail Error { op: "edges", message: "give two names, or no name" } }
+    let c = ctx_of(t)?
+    let number: i32 = match kind {
+        .Any => 0,
+        .Convex => 1,
+        .Concave => 2,
+    }
+    let first: u32 = 0
+    let count: u64 = 0
+    let (one, two) = (std.bytes.of_str(between.0), std.bytes.of_str(between.1))
+    must(c, "edges", Occt.edges(c, exact_at(t, a, "edges")?, one, two, number, mut first, mut count))?
+    [Edge { id: first + i.to_u32() } for i in 0..count]
+}
+
+priv fn edge_length(t: Table, e: Edge) -> f64 needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let n: f64 = 0.0
+    must(c, "length", Occt.edge_length(c, e.id, mut n))?
+    n
+}
+
+priv fn edge_points(t: Table, e: Edge, step: f64) -> Vec<(f64, f64, f64)> needs { Occt } fails { Error } {
+    if !(step > 0.0) { fail Error { op: "points", message: "the step must be more than 0" } }
+    let c = ctx_of(t)?
+    must(c, "points", Occt.edge_points(c, e.id, step))?
+    let (v, _) = take_arrays(c)
+    [(v[3 * i], v[3 * i + 1], v[3 * i + 2]) for i in 0..v.len() / 3]
+}
+
+/// The result of a fillet or a chamfer, if it is good. OCCT can also give a solid that is not valid.
+priv fn add_cut_edges(mut t: Table, op: str, rc: i32, id: u32) -> Solid needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    if !done(c, op, rc)? || !is_valid(c, id)? {
+        fail Error { op: op.clone(), message: "OCCT can not make it: the size can be too large for a face" }
+    }
+    add_exact(mut t, id)
+}
+
+priv fn solid_fillet(mut t: Table, a: Solid, radius: f64, edges: Vec<Edge>) -> Solid needs { Occt } fails { Error } {
+    if edges.is_empty() { return a }
+    let id: u32 = 0
+    let rc = Occt.fillet(ctx_of(t)?, exact_at(t, a, "fillet")?, [e.id for e in edges], radius, mut id)
+    add_cut_edges(mut t, "fillet", rc, id)?
+}
+
+priv fn solid_chamfer(mut t: Table, a: Solid, distance: f64, edges: Vec<Edge>) -> Solid needs { Occt } fails { Error } {
+    if edges.is_empty() { return a }
+    let id: u32 = 0
+    let rc = Occt.chamfer(ctx_of(t)?, exact_at(t, a, "chamfer")?, [e.id for e in edges], distance, mut id)
+    add_cut_edges(mut t, "chamfer", rc, id)?
+}
+
+/// The text of the failure.
+priv fn refused_because<T>(made: Result<T, Error>) -> str { if made is .Err(e) { "${e.op}: ${e.message}" } else { "" } }
+
+test "a mesh has no edges, and a wrong name or step is an error" {
+    provide { Kernel.Mesh } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert refused_because(try a.edges()) == "edges: the solid is not exact"
+        assert refused_because(try a.tag("a")) == "tag: the solid is not exact"
+        assert refused_because(try a.fillet(0.1, [Edge { id: 0 }])) == "fillet: the solid is not exact"
+    }
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert refused_because(try a.tag("")) == "tag: the name is empty"
+        assert refused_because(try a.edges(between: ("a", ""))) == "edges: give two names, or no name"
+        assert refused_because(try a.edges()?[0].points(step: 0.0)) == "points: the step must be more than 0"
+        assert (try Edge { id: 999 }.length()) is .Err(_)
+    }
+}
+
+test "a size that is too large for the solid is an error" {
+    provide { Kernel.Exact } {
+        let a = cube(4.0, 4.0, 4.0)?
+        let edges = a.edges()?
+        assert refused_because(try a.fillet(9.0, edges)).starts_with("fillet: ")
+        assert refused_because(try a.chamfer(9.0, edges)).starts_with("chamfer: ")
+        // with no edges, the solid does not change
+        assert a.fillet(9.0, [])? == a && a.chamfer(9.0, [])? == a
+    }
+}

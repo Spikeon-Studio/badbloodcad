@@ -1,0 +1,115 @@
+/// Curves through many points.
+namespace bloodcad
+
+/// `closed`: the last point joins the first. `tolerance`: the largest distance (mm) from a point to its curve.
+/// `corner`: a turn of more than this angle (degrees) stays a corner. A run of fewer than `min_points` stays lines.
+@derive(Copy)
+pub struct Fit {
+    pub closed: bool = false
+    pub tolerance: f64 = 0.005
+    pub corner: f64 = 25.0
+    pub min_points: u64 = 4
+}
+
+/// Arcs and lines through points that stand for a smooth curve. Arcs are better than splines for the offsets and the
+/// fillets of OCCT.
+pub fn fit_polyline(points: Vec<(f64, f64)>, options: Fit = Fit {}) -> Vec<Curve> {
+    let out: Vec<Curve> = []
+    for r in smooth_runs(points, options) {
+        if r.points.len() < options.min_points { out.append_move(lines_of(r.points)) } else {
+            out.append_move([curve_of(t) for t in arcs_through(r.points, options.tolerance, r.seam)])
+        }
+    }
+    out
+}
+
+/// Points with no corner between them.
+priv struct SmoothRun {
+    priv points: Vec<(f64, f64)>
+    /// The run is a closed curve with no corner.
+    priv seam: bool
+}
+
+priv fn lines_of(points: Vec<(f64, f64)>) -> Vec<Curve> { [Curve.Line(points[i - 1], points[i]) for i in 1..points.len()] }
+
+/// Divide the points at each corner.
+priv fn smooth_runs(points: Vec<(f64, f64)>, options: Fit) -> Vec<SmoothRun> {
+    let p = without_spikes(without_equal(points, options.closed), options.closed)
+    let n = p.len()
+    if n < 2 { return [] }
+    if n < options.min_points {
+        // so few points are not a curve: each line is alone
+        let lines = if options.closed { n } else { n - 1 }
+        return [SmoothRun { points: [p[i], p[(i + 1) % n]], seam: false } for i in 0..lines]
+    }
+    let turns = [turn_at(p, i) for i in 0..n]
+    let limit = options.corner * std.f64.PI / 180.0
+    let corners = [i for i in 0..n if (!options.closed && (i == 0 || i == n - 1)) || turns[i] > limit]
+    if corners.is_empty() {
+        // start at the point with the smallest turn
+        let start: u64 = 0
+        for i in 1..n { if turns[i] < turns[start] { start = i } }
+        return [SmoothRun { points: [p[(start + i) % n] for i in 0..n + 1], seam: true }]
+    }
+    if options.closed { corners.push(corners[0] + n) }
+    [SmoothRun { points: [p[k % n] for k in corners[i - 1]..corners[i] + 1], seam: false } for i in 1..corners.len()]
+}
+
+/// The change of the direction at the point i of a closed line.
+priv fn turn_at(p: Vec<(f64, f64)>, i: u64) -> f64 {
+    let n = p.len()
+    angle_between(minus(p[i], p[(i + n - 1) % n]), minus(p[(i + 1) % n], p[i]))
+}
+
+priv fn without_equal(points: Vec<(f64, f64)>, closed: bool) -> Vec<(f64, f64)> {
+    let out = [points[i] for i in 0..points.len() if i == 0 || size_of(minus(points[i], points[i - 1])) > 1e-9]
+    if closed && out.len() > 2 && size_of(minus(out[0], out[out.len() - 1])) <= 1e-9 { out.truncate(out.len() - 1) }
+    out
+}
+
+/// Remove each point where the line turns back on itself.
+priv fn without_spikes(points: Vec<(f64, f64)>, closed: bool) -> Vec<(f64, f64)> {
+    let p = points.clone()
+    while p.len() > 3 {
+        let n = p.len()
+        let spike = [i for i in 0..n if (closed || (i > 0 && i < n - 1)) && is_spike(p, i)]
+        if spike.is_empty() { return p }
+        p = [p[i] for i in 0..n if i != spike[0]]
+    }
+    p
+}
+
+priv fn is_spike(p: Vec<(f64, f64)>, i: u64) -> bool {
+    let n = p.len()
+    let equal = size_of(minus(p[i], p[(i + n - 1) % n])) < 1e-9 || size_of(minus(p[(i + 1) % n], p[i])) < 1e-9
+    equal || turn_at(p, i) > 179.0 * std.f64.PI / 180.0
+}
+
+test "a square stays four lines, and a circle becomes arcs" {
+    let square: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 0.0)]
+    let v = fit_polyline(square, closed: true)
+    assert v.len() == 4 && v.all({ c => c is .Line(_, _) })
+    let circle = fit_polyline(on_circle(5.0, 0.0, 360.0, 60), closed: true)
+    assert circle.len() <= 4 && circle.all({ c => c is .Through(_, _, _) })
+}
+
+test "a corner between two arcs stays a corner" {
+    // a lens: two arcs of 90 degrees
+    let low = on_circle(5.0, 225.0, 315.0, 30)
+    let shift = -2.0 * low[0].1
+    let lens = low.clone()
+    for p in on_circle(5.0, 45.0, 135.0, 30) { lens.push((p.0, p.1 - shift)) }
+    let v = fit_polyline(lens, closed: true)
+    assert v.len() == 2 && v.all({ c => c is .Through(_, _, _) })
+    // with a large limit there is no corner, and the curve goes around the two ends
+    assert fit_polyline(lens, closed: true, corner: 170.0).len() > 2
+}
+
+test "an open line keeps its ends, and equal points and spikes go away" {
+    let v = fit_polyline([(0.0, 0.0), (0.0, 0.0), (3.0, 0.0), (9.0, 0.0), (5.0, 0.0), (5.0, 2.0)])
+    // the spike at (9, 0) has no area
+    assert v.len() == 3
+    let r = records([v])?
+    assert r.values == [0.0, 0.0, 3.0, 0.0, 3.0, 0.0, 5.0, 0.0, 5.0, 0.0, 5.0, 2.0]
+    assert fit_polyline([(1.0, 1.0)]).is_empty() && fit_polyline([]).is_empty()
+}

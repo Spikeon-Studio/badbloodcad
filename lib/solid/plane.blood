@@ -1,0 +1,101 @@
+/// Cut a solid with a plane.
+namespace bloodcad
+
+/// A plane: the direction that is square to it, and its distance (mm) from (0, 0, 0) along that direction.
+@derive(Copy)
+pub struct Plane {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub z: f64 = 0.0
+    pub offset: f64 = 0.0
+}
+
+/// A block that holds all of the solid on the side of the plane that its direction points to.
+priv fn half_space(b: Bounds, plane: Plane) -> Solid needs { Kernel } fails { Error } {
+    let n = unit((plane.x, plane.y, plane.z))?
+    let far: f64 = 0.0
+    for v in [b.x0, b.y0, b.z0, b.x1, b.y1, b.z1] { far = std.num.max(far, std.f64.abs(v)) }
+    let size = 4.0 * (diagonal(b) + far + std.f64.abs(plane.offset) + 1.0)
+    let block = Kernel.translate(Kernel.block(size, size, size)?, -size / 2.0, -size / 2.0, 0.0)?
+    block.orient(n, origin: (n.0 * plane.offset, n.1 * plane.offset, n.2 * plane.offset))?
+}
+
+/// The part of the solid on the side of the plane that the direction points to.
+pub fn Solid.trim_by_plane(a: Solid, plane: Plane) -> Solid needs { Kernel } fails { Error } {
+    if Kernel.is_empty(a)? { return a }
+    a.common(half_space(Kernel.bounds(a)?, plane)?)?
+}
+
+/// The two parts of the solid. The first part is on the side that the direction points to.
+pub fn Solid.split_by_plane(a: Solid, plane: Plane) -> (Solid, Solid) needs { Kernel } fails { Error } {
+    if Kernel.is_empty(a)? { return (a, a) }
+    a.split(half_space(Kernel.bounds(a)?, plane)?)?
+}
+
+/// The part of the solid that is inside `cutter`, and the part that is outside.
+pub fn Solid.split(a: Solid, cutter: Solid) -> (Solid, Solid) needs { Kernel } fails { Error } {
+    (a.common(cutter)?, a.cut(cutter)?)
+}
+
+const UP: (f64, f64, f64) = (0.0, 0.0, 1.0)
+
+pub struct Section {
+    pub normal: (f64, f64, f64) = UP
+    pub origin: (f64, f64, f64) = ORIGIN
+    pub x_axis: Option<(f64, f64, f64)> = .None
+}
+
+/// The cut of the solid with the plane through `origin` that is square to `normal`. The point `origin` goes to (0, 0).
+/// The x axis of the shape points along `x_axis`. The default is the world x axis, or y if `normal` is near x.
+pub fn Solid.section(a: Solid, plane: Section = Section {}) -> Shape needs { Kernel } fails { Error } {
+    let n = unit(plane.normal)?
+    let x_axis = plane.x_axis ?? if std.f64.abs(n.0) < 0.9 { (1.0, 0.0, 0.0) } else { (0.0, 1.0, 0.0) }
+    let m = frame(n, Orient { x_axis: .Some(x_axis) })?
+    let o = plane.origin
+    // the opposite of the frame: its rows are the axes
+    let back: Vec<f64> = [-(m[k] * o.0 + m[4 + k] * o.1 + m[8 + k] * o.2) for k in 0..3]
+    Kernel.slice(Kernel.transform(a, [m[0], m[4], m[8], back[0], m[1], m[5], m[9], back[1], m[2], m[6], m[10], back[2]])?, 0.0)?
+}
+
+priv fn check_planes() needs { Kernel, Engine } fails { Error } {
+    let a = cube(10.0, 4.0, 2.0)?
+    let right = a.trim_by_plane(x: 1.0, offset: 7.0)?
+    assert is_box(right.bounds()?, [7.0, 0.0, 0.0, 10.0, 4.0, 2.0]) && right.is_exact()? == Engine.is_exact()
+    assert is_box(a.trim_by_plane(x: -3.0, offset: -7.0)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 2.0])
+    let (top, bottom) = a.split_by_plane(z: 1.0, offset: 1.5)?
+    assert near(top.volume()?, 20.0) && near(bottom.volume()?, 60.0)
+    // a sloped plane through the center gives two equal parts
+    let (one, two) = a.split_by_plane(x: 1.0, y: 1.0, z: 1.0, offset: 8.0 / std.f64.sqrt(3.0))?
+    assert near(one.volume()?, 40.0) && near(two.volume()?, 40.0)
+    // a plane that does not touch the solid
+    assert a.trim_by_plane(z: 1.0, offset: 50.0)?.is_empty()? && near(a.trim_by_plane(z: 1.0, offset: -50.0)?.volume()?, 80.0)
+    assert empty()?.trim_by_plane(z: 1.0)?.is_empty()? && (try a.trim_by_plane(offset: 1.0)) is .Err(_)
+    let (inside, outside) = a.split(cube(3.0, 9.0, 9.0)?)?
+    assert near(inside.volume()?, 24.0) && near(outside.volume()?, 56.0)
+    assert empty()?.split_by_plane(z: 1.0)?.0.is_empty()?
+}
+
+test "a plane divides a solid" {
+    provide { Kernel.Exact } { check_planes()? }
+    provide { Kernel.Mesh } { check_planes()? }
+}
+
+priv fn check_sections() needs { Kernel, Engine } fails { Error } {
+    let a = cube(10.0, 4.0, 2.0)?
+    assert is_box(a.section(origin: (1.0, 1.0, 1.0))?.bounds()?, [-1.0, -1.0, 0.0, 9.0, 3.0, 0.0])
+    // along y: x stays x, and the y axis of the shape is normal x x_axis = -z
+    assert is_box(a.section(normal: (0.0, 2.0, 0.0), origin: (0.0, 1.0, 0.0))?.bounds()?, [0.0, -2.0, 0.0, 10.0, 0.0, 0.0])
+    // near x, the x axis of the shape is the world y axis
+    assert is_box(a.section(normal: (1.0, 0.0, 0.0), origin: (5.0, 0.0, 0.0))?.bounds()?, [0.0, 0.0, 0.0, 4.0, 2.0, 0.0])
+    let turned = a.section(normal: (1.0, 0.0, 0.0), origin: (5.0, 0.0, 0.0), x_axis: .Some((0.0, 0.0, 1.0)))?
+    assert is_box(turned.bounds()?, [0.0, -4.0, 0.0, 2.0, 0.0, 0.0]) && turned.is_exact()? == Engine.is_exact()
+    assert a.section(origin: (0.0, 0.0, 9.0))?.is_empty()?
+    // a sloped cut of a post is an ellipse
+    let post = cylinder(h: 40.0, r: 3.0, center: true)?
+    assert near(post.section(normal: (0.0, 1.0, 1.0))?.area()?, std.f64.sqrt(2.0) * disc_area(3.0))
+}
+
+test "a section has its own axes" {
+    provide { Kernel.Exact } { check_sections()? }
+    provide { Kernel.Mesh } { check_sections()? }
+}

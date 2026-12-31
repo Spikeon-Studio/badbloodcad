@@ -1,0 +1,37 @@
+/// The empty solid, and many solids in one.
+namespace bloodcad
+
+/// A solid with no volume.
+pub fn empty() -> Solid needs { Kernel } fails { Error } { Kernel.empty()? }
+
+/// Join many solids.
+pub fn union(items: Vec<Solid>) -> Solid needs { Kernel } fails { Error } { Kernel.union(items)? }
+
+/// One solid that holds the solids as different bodies, with no boolean. The bodies must not overlap.
+pub fn compose(items: Vec<Solid>) -> Solid needs { Kernel } fails { Error } { Kernel.compose(items)? }
+
+priv fn check_empty() needs { Kernel } fails { Error } {
+    let a = empty()?
+    assert a.is_empty()? && a.volume()? == 0.0
+}
+
+test "an empty solid" {
+    provide { Kernel.Exact } { check_empty()? }
+    provide { Kernel.Mesh } { check_empty()? }
+}
+
+priv fn check_groups() needs { Kernel } fails { Error } {
+    let a = cube(2.0, 2.0, 2.0)?
+    let items: Vec<Solid> = [a, a.translate(x: 1.0)?, a.translate(x: 10.0)?]
+    assert near(union(items)?.volume()?, 20.0)
+    assert union(items)?.decompose()?.len() == 2
+    assert near(union([a])?.volume()?, 8.0) && union([])?.is_empty()?
+    let apart = compose([a, a.translate(x: 10.0)?])?
+    assert near(apart.volume()?, 16.0) && apart.decompose()?.len() == 2
+    assert compose([])?.is_empty()?
+}
+
+test "union joins solids, and compose keeps the bodies" {
+    provide { Kernel.Exact } { check_groups()? }
+    provide { Kernel.Mesh } { check_groups()? }
+}

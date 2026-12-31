@@ -1,0 +1,63 @@
+/// A solid from a profile that goes around a flat shape.
+namespace bloodcad
+
+/// A part of a profile. Each point is (inset, z): at the height z, the outline is smaller by the inset, or larger if the
+/// inset is less than 0. The profile starts at (0, 0).
+@derive(Copy)
+pub enum ProfilePart {
+    /// A line to the point.
+    To(f64, f64)
+    /// An arc through the first point to the second point.
+    Through((f64, f64), (f64, f64))
+}
+
+/// `profile`: the parts of the profile. `round`: in place of a profile, a quarter of a circle with this radius, so that the
+/// top edge is round. `limit`: the longest time (s) for each try, because OCCT can calculate with no end for some outlines.
+pub struct Evolve {
+    pub profile: Vec<ProfilePart> = []
+    pub round: f64 = 0.0
+    pub limit: f64 = 60.0
+}
+
+/// The solid that a profile makes when it goes around the outline. If the outline becomes larger, its convex corners become
+/// round. Only for the exact kernel.
+pub fn Shape.evolve(a: Shape, by: Evolve) -> Solid needs { Kernel } fails { Error } {
+    if !(by.round > 0.0) { return Kernel.evolve(a, by.profile, by.limit)? }
+    // a fillet of the top edges gives the same solid, and OCCT makes it more reliably
+    if (try a.round_top(by.round)) is .Ok(s) { return s }
+    let r = by.round
+    let c = r * std.f64.sqrt(0.5)
+    Kernel.evolve(a, [.Through((r - c, c), (r, r))], by.limit)?
+}
+
+test "a straight profile makes a roof, and a round profile makes a round edge" {
+    provide { Kernel.Exact } {
+        let plate = square(20.0, 12.0)?
+        // the sides go in by 2 at the height 3
+        let roof = plate.evolve(profile: [.To(2.0, 3.0)])?
+        assert roof.is_exact()? && near(roof.volume()?, 3.0 * (240.0 + 16.0 * 8.0 + 4.0 * 18.0 * 10.0) / 6.0)
+        // an outline that becomes larger gets round corners: a cone with the radius 1 at each corner
+        let out = plate.evolve(profile: [.To(-1.0, 2.0)])?
+        assert near(out.volume()?, 480.0 + 64.0 + 2.0 / 3.0 * std.f64.PI) && near(out.bounds()?.x0, -1.0)
+        // two parts, and a profile with an arc
+        let two = circle(r: 5.0)?.add(circle(r: 5.0)?.translate(x: 20.0)?)?.evolve(profile: [.To(0.0, 1.0), .Through((0.5, 1.8), (1.0, 2.0))])?
+        assert two.decompose()?.len() == 2 && near(two.bounds()?.z1, 2.0)
+        // the top edge is a quarter of a circle
+        let round = plate.offset(3.0, join: .Round)?.evolve(round: 2.0)?
+        assert near(round.bounds()?.z1, 2.0) && near(round.volume()?, plate.offset(3.0, join: .Round)?.round_top(2.0)?.volume()?)
+        let sharp = plate.evolve(round: 2.0)?
+        // the mean of the area (20 - 2 d)(12 - 2 d) over the quarter circle
+        let (d1, d2) = (2.0 - std.f64.PI / 2.0, 10.0 / 3.0 * 2.0 - 2.0 * std.f64.PI)
+        assert std.f64.abs(sharp.volume()? - 2.0 * (240.0 - 64.0 * d1 + 4.0 * d2)) < 1e-3
+    }
+}
+
+test "a wrong profile is an error" {
+    provide { Kernel.Exact } {
+        let a = square(4.0, 4.0)?
+        assert refused_because(try a.evolve(profile: [])) == "evolve: give a profile or a round edge"
+    }
+    provide { Kernel.Mesh } {
+        assert refused_because(try square(4.0, 4.0)?.evolve(profile: [.To(1.0, 1.0)])) == "evolve: the shape is not exact"
+    }
+}

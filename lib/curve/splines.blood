@@ -1,0 +1,70 @@
+/// Smooth curves through many points.
+namespace bloodcad
+
+/// The same as `fit_polyline`, but with splines in place of arcs. A run of points that has no good spline becomes two runs.
+/// Use this for a smooth surface. For the offsets and the fillets of OCCT, arcs are better.
+pub fn fit_splines(points: Vec<(f64, f64)>, options: Fit = Fit {}) -> Vec<Curve> needs { Kernel } fails { Error } {
+    let runs: Vec<Vec<(f64, f64)>> = [r.points.clone() for r in smooth_runs(points, options)]
+    let all: Vec<f64> = []
+    for r in runs { all.append_move(lengths_of(r)) }
+    if all.is_empty() { return [] }
+    let step = median(all)
+    let out: Vec<Curve> = []
+    for r in runs {
+        // the last item is the next part of the run
+        let work: Vec<Vec<(f64, f64)>> = [r.clone()]
+        while (try work.pop()) is .Ok(q) {
+            if q.len() < options.min_points || q.len() <= 2 { out.append_move(lines_of(q)) }
+            else if Kernel.spline_fits(q, options.tolerance, step)? { out.push(.Smooth(q, 0.5 * options.tolerance)) }
+            else {
+                let parts = run_parts(q)
+                parts.reverse()
+                work.append_move(parts)
+            }
+        }
+    }
+    out
+}
+
+priv fn lengths_of(q: Vec<(f64, f64)>) -> Vec<f64> { [size_of(minus(q[i], q[i - 1])) for i in 1..q.len()] }
+
+/// If one line is much longer than the others, it is a straight part of the outline, so it is alone. If not, two halves.
+priv fn run_parts(q: Vec<(f64, f64)>) -> Vec<Vec<(f64, f64)>> {
+    let lengths = lengths_of(q)
+    let j: u64 = 0
+    for i in 1..lengths.len() { if lengths[i] > lengths[j] { j = i } }
+    if lengths[j] <= 4.0 * median(lengths) {
+        let h = q.len() / 2
+        return [[q[i] for i in 0..h + 1], [q[i] for i in h..q.len()]]
+    }
+    let out: Vec<Vec<(f64, f64)>> = []
+    if j > 0 { out.push([q[i] for i in 0..j + 1]) }
+    out.push([q[j], q[j + 1]])
+    if j + 2 < q.len() { out.push([q[i] for i in j + 1..q.len()]) }
+    out
+}
+
+test "a run is divided at a long line, or in the middle" {
+    let even: Vec<(f64, f64)> = [(i.to_f64(), 0.0) for i in 0..5]
+    let halves = run_parts(even)
+    assert halves.len() == 2 && halves[0].len() == 3 && halves[1].len() == 3 && halves[1][0] == (2.0, 0.0)
+    let long = run_parts([(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (20.0, 0.0), (21.0, 0.0), (22.0, 0.0)])
+    assert [p.len() for p in long] == [3, 2, 3] && long[1] == [(2.0, 0.0), (20.0, 0.0)]
+    let first = run_parts([(0.0, 0.0), (20.0, 0.0), (21.0, 0.0), (22.0, 0.0)])
+    assert [p.len() for p in first] == [2, 3]
+}
+
+test "splines through a circle, a slot, and a square" {
+    provide { Kernel.Exact } {
+        let circle = fit_splines(on_circle(5.0, 0.0, 360.0, 60), closed: true)?
+        assert !circle.is_empty() && circle.all({ c => c is .Smooth(_, _) })
+        assert std.f64.abs(curves_shape(circle)?.area()? - 25.0 * std.f64.PI) < 0.05
+        // the long sides of a slot stay lines
+        let slot = on_circle(3.0, 90.0, 270.0, 24)
+        for p in on_circle(3.0, -90.0, 90.0, 24) { slot.push((p.0 + 20.0, p.1)) }
+        let v = fit_splines(slot, closed: true)?
+        assert v.any({ c => c is .Line(_, _) }) && std.f64.abs(curves_shape(v)?.area()? - 120.0 - 9.0 * std.f64.PI) < 0.05
+        let square = fit_splines([(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)], closed: true)?
+        assert square.len() == 4 && square.all({ c => c is .Line(_, _) }) && fit_splines([])?.is_empty()
+    }
+}

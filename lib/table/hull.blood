@@ -1,0 +1,111 @@
+/// The smallest convex solid around other solids or around points, and the sum of two solids.
+namespace bloodcad
+
+/// The hull of solids. It is a mesh, because a hull of curved surfaces has no simple exact form.
+priv fn solid_hull(mut t: Table, items: Vec<Solid>) -> Solid needs { Occt, Manifold } fails { Error } {
+    let v = man_vec(mans_at(mut t, items)?)
+    let m = Manifold.hull(Manifold.alloc(), v)
+    Manifold.vec_free(v)
+    add_man(mut t, "hull", m)?
+}
+
+/// The hull of points. It has only flat faces, so it is exact in the exact kernel.
+priv fn hull_of_points(mut t: Table, points: Vec<(f64, f64, f64)>) -> Solid needs { Engine, Occt, Manifold } fails { Error } {
+    let values: Vec<f64> = Vec.with_capacity(3 * points.len())
+    for p in points { push_all(mut values, [p.0, p.1, p.2]) }
+    let m = good("hull_points", Manifold.hull_points(Manifold.alloc(), values, points.len()))?
+    if Manifold.volume(m) <= 1e-12 * std.f64.pow(Manifold.surface(m), 1.5) {
+        Manifold.free(m)
+        fail Error { op: "hull_points", message: "the points are in one plane" }
+    }
+    if !Engine.is_exact() { return add_solid(mut t, .None, .Some(m)) }
+    let hull = mesh_of(m)
+    Manifold.free(m)
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    must(c, "hull_points", Occt.solid_of_triangles(c, hull.points, hull.triangles, mut id))?
+    add_exact(mut t, id)
+}
+
+/// The radius of the ball if the solid is a ball that did not move.
+priv fn ball_radius(t: Table, a: Solid) -> Option<f64> {
+    for b in t.balls {
+        if b.0 == a.id { return .Some(b.1) }
+    }
+    .None
+}
+
+/// All the points p + q, with p in a and q in b. `grow` is false for the opposite: the points p with p + q in a for each q.
+/// With a ball, the result of an exact solid is exact.
+priv fn solid_minkowski(mut t: Table, a: Solid, b: Solid, grow: bool) -> Solid needs { Occt, Manifold } fails { Error } {
+    if solid_at(t, a)?.occ is .Some(o) && ball_radius(t, b) is .Some(r) {
+        // OCCT makes the offset of only one body
+        let c = ctx_of(t)?
+        let bodies: Vec<Solid> = []
+        for body in occ_parts(c, o, SOLIDS)? {
+            let id: u32 = 0
+            must(c, "minkowski", Occt.offset_solid(c, body, if grow { r } else { -r }, mut id))?
+            bodies.push(add_exact(mut t, id))
+        }
+        return if bodies.len() == 1 { bodies[0] } else { solid_union(mut t, bodies)? }
+    }
+    if solid_is_empty(t, a)? || solid_is_empty(t, b)? { return a }
+    let (x, y) = (man_at(mut t, a)?, man_at(mut t, b)?)
+    add_man(mut t, "minkowski", mesh_minkowski(x, y, grow))?
+}
+
+/// The solid with its first point at (0, 0, 0), and the place where this point was.
+priv fn at_origin(m: Man) -> (Man, (f64, f64, f64)) needs { Manifold } {
+    let p = mesh_of(m).points
+    (Manifold.translate(Manifold.alloc(), m, -p[0], -p[1], -p[2]), (p[0], p[1], p[2]))
+}
+
+/// The hull of one solid.
+priv fn hull_of(m: Man) -> Man needs { Manifold } {
+    let v = man_vec([m])
+    let out = Manifold.hull(Manifold.alloc(), v)
+    Manifold.vec_free(v)
+    out
+}
+
+priv fn is_convex(m: Man) -> bool needs { Manifold } {
+    let h = hull_of(m)
+    let (all, own) = (Manifold.volume(h), Manifold.volume(m))
+    Manifold.free(h)
+    all - own <= 1e-9 * all
+}
+
+/// Manifold gives a wrong solid if (0, 0, 0) is not in the two solids, because it always adds the first solid. Thus this
+/// function moves the solids there, and moves the result back.
+/// For a difference, Manifold exchanges a convex first solid and a second solid that is not convex. The hull of the second
+/// solid has the same result, and then Manifold does not exchange them.
+priv fn mesh_minkowski(a: Man, b: Man, grow: bool) -> Man needs { Manifold } {
+    let (x, u) = at_origin(a)
+    defer Manifold.free(x)
+    let (y, v) = at_origin(b)
+    defer Manifold.free(y)
+    let y_hull = hull_of(y)
+    defer Manifold.free(y_hull)
+    let m = if grow { Manifold.sum(Manifold.alloc(), x, y) } else {
+        Manifold.erode(Manifold.alloc(), x, if is_convex(x) { y_hull } else { y })
+    }
+    let out = Manifold.translate(Manifold.alloc(), m, u.0 + v.0, u.1 + v.1, u.2 + v.2)
+    Manifold.free(m)
+    out
+}
+
+test "only a ball that did not move has a radius" {
+    provide { Occt, Manifold, Engine.Occt } {
+        let m = open_table()
+        defer close_table(move m)
+        let ran = std.sync.Mutex.with(m) { mut t =>
+            let block = solid_block(mut t, 1.0, 1.0, 1.0)?
+            let ball = solid_ball(mut t, 3.0, 0)?
+            let away = solid_translate(mut t, ball, 1.0, 0.0, 0.0)?
+            assert ball_radius(t, ball) == .Some(3.0)
+            assert ball_radius(t, block) == .None && ball_radius(t, away) == .None
+            true
+        }
+        assert ran
+    }
+}

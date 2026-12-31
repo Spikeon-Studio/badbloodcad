@@ -1,0 +1,55 @@
+/// The union of exact solids, one after the other.
+namespace bloodcad
+
+/// The union of solids that touch on faces of the same surface, as the parts of a sweep do. One union of all of them can
+/// give a wrong solid, so this function checks each step: the solid is valid, and its volume is between the volume
+/// before the step and the sum. If a step is not good, it tries again with a tolerance.
+priv fn occ_fuse_all(c: Ctx, op: str, ids: Vec<u32>) -> u32 needs { Occt } fails { Error } {
+    if ids.is_empty() { fail Error { op: op.clone(), message: "there are no solids" } }
+    let all = ids[0]
+    for k in 1..ids.len() {
+        let .Some(next) = fused(c, op, all, ids[k])? else {
+            fail Error { op: op.clone(), message: "OCCT can not join part ${k + 1} of ${ids.len()} to the parts before it" }
+        }
+        all = next
+    }
+    // only at the end, because two parts can touch along a line until a later part fills the space around it
+    if !occ_mesh(c, all)?.is_closed() { fail Error { op: op.clone(), message: "the mesh of the solid has a hole" } }
+    all
+}
+
+priv fn fused(c: Ctx, op: str, a: u32, b: u32) -> Option<u32> needs { Occt } fails { Error } {
+    let low = occ_volume(c, a)? - 1e-3
+    let high = low + occ_volume(c, b)? + 2e-3
+    for fuzzy in [0.0f64, 1e-6, 1e-5, 1e-4] {
+        let made = try { run_try(c, a, b, .Add, Try { fuzzy, glue: 0, clip: false })? } catch { Error { .. } => Option<u32>.None }
+        let .Some(id) = made else { continue }
+        let size = occ_volume(c, id)?
+        if !(size >= low && size <= high) { continue }
+        if is_valid(c, id)? { return .Some(id) }
+        if repaired(c, id)? is .Some(fixed) {
+            let volume = occ_volume(c, fixed)?
+            if volume >= low && volume <= high { return .Some(fixed) }
+        }
+    }
+    .None
+}
+
+test "blocks in a row become one block" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let ids: Vec<u32> = []
+        for i in 0..5 {
+            let block: u32 = 0
+            let moved: u32 = 0
+            must(c, "cube", Occt.block(c, 2.0, 3.0, 4.0, mut block))?
+            must(c, "translate", Occt.translate(c, block, 2.0 * i.to_f64(), 0.0, 0.0, mut moved))?
+            ids.push(moved)
+        }
+        let all = occ_fuse_all(c, "fuse_all", ids)?
+        assert near(occ_volume(c, all)?, 120.0) && occ_count(c, all, SOLIDS)? == 1 && occ_count(c, all, FACES)? == 6
+        assert occ_fuse_all(c, "fuse_all", [ids[0]])? == ids[0]
+        assert refused_because(try occ_fuse_all(c, "fuse_all", [])) == "fuse_all: there are no solids"
+    }
+}

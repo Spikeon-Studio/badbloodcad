@@ -1,0 +1,38 @@
+/// Measures of the mesh of a solid.
+namespace bloodcad
+
+priv fn solid_surface(mut t: Table, a: Solid) -> f64 needs { Occt, Manifold } fails { Error } {
+    if solid_at(t, a)?.occ is .Some(o) { return occ_area(ctx_of(t)?, o)? }
+    Manifold.surface(man_at(mut t, a)?)
+}
+
+priv fn solid_count(mut t: Table, a: Solid, what: Count) -> i64 needs { Occt, Manifold } fails { Error } {
+    let m = man_at(mut t, a)?
+    match what {
+        .Points => Manifold.point_count(m).to_i64(),
+        .Edges => Manifold.edge_count(m).to_i64(),
+        .Triangles => Manifold.triangle_count(m).to_i64(),
+        .Genus => Manifold.genus(m).to_i64(),
+        .Original => Manifold.original_id(m).to_i64(),
+    }
+}
+
+/// The number of times that the line from p to q goes through the surface.
+priv fn solid_hits(mut t: Table, a: Solid, p: (f64, f64, f64), q: (f64, f64, f64)) -> u64 needs { Occt, Manifold } fails { Error } {
+    let m = man_at(mut t, a)?
+    let hits = Manifold.ray(Manifold.hits_alloc(), m, p.0, p.1, p.2, q.0, q.1, q.2)
+    let n = Manifold.hits_len(hits)
+    Manifold.hits_free(hits)
+    n
+}
+
+test "a line through a block with a slot goes through 4 faces" {
+    provide { Kernel.Exact } {
+        let s = cube(10.0, 4.0, 4.0)?.cut(cube(2.0, 9.0, 9.0)?.translate(x: 4.0, y: -1.0, z: 1.0)?)?
+        assert Kernel.hits(s, (-1.0, 1.7, 2.3), (11.0, 1.7, 2.3))? == 4
+        assert Kernel.hits(s, (-1.0, 1.7, 0.3), (11.0, 1.7, 0.3))? == 2
+        // the line ends in the slot
+        assert Kernel.hits(s, (-1.0, 1.7, 2.3), (5.0, 1.7, 2.3))? == 2
+        assert Kernel.hits(s, (-1.0, 1.7, 2.3), (-0.5, 1.7, 2.3))? == 0
+    }
+}

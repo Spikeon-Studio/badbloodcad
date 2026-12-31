@@ -1,0 +1,90 @@
+/// The position of the elements of an SVG file.
+namespace bloodcad
+
+priv fn read_transform(text: str) -> svg.Transform { svg.parse_transform(std.bytes.of_str(text), svg.Span { start: 0, end: text.len() }) }
+
+/// The transform of the attribute `transform`.
+priv fn svg_transform(text: str) -> svg.Transform fails { Error } {
+    let out = read_transform(text)
+    // the package gives no change for a text that it can not read, also if there is more text after it
+    let more = read_transform("$text translate(7 0)")
+    if !text.is_empty() && more.e == out.e && more.f == out.f { fail svg_error("the transform '$text' is not correct") }
+    out
+}
+
+/// A length in pixels: 96 for each inch (25.4 mm). `.None`: no length, or a part of the length of the parent.
+priv fn svg_length(text: str) -> Option<f64> fails { Error } {
+    let t = std.text.trim(text)
+    if t.is_empty() || t == "auto" || t.ends_with("%") { return .None }
+    for (unit, size) in [("px", 1.0f64), ("mm", 96.0 / 25.4), ("cm", 96.0 / 2.54), ("in", 96.0), ("pt", 96.0 / 72.0), ("pc", 16.0), ("", 1.0)] {
+        if t.ends_with(unit) && (try std.num.parse_f64(std.text.trim(t[..t.len() - unit.len()]))) is .Ok(v) { return .Some(v * size) }
+    }
+    fail svg_error("'$text' is not a length")
+}
+
+/// The transform for the attribute `viewBox` of an element `svg` or `symbol`. With no width and no height, one unit is one pixel.
+priv fn view_box(e: SvgNode, width: str, height: str) -> svg.Transform fails { Error } {
+    let text = e.get("viewBox")
+    if text.is_empty() { return svg.tf_identity() }
+    let v = [std.num.parse_f64(t) ?? std.f64.NAN for t in std.text.split_whitespace(text.replace(",", " "))]
+    if v.len() != 4 || !(v[2] > 0.0) || !(v[3] > 0.0) { fail svg_error("the viewBox '$text' is not correct") }
+    let (w, h) = (svg_length(width)?, svg_length(height)?)
+    // one length gives the other
+    let sx = if w is .Some(a) { a / v[2] } else if h is .Some(b) { b / v[3] } else { 1.0 }
+    let sy = if h is .Some(b) { b / v[3] } else { sx }
+    let rule = e.get("preserveAspectRatio")
+    if rule.contains("none") { return svg.tf_mul(svg.tf_scale(sx, sy), svg.tf_translate(-v[0], -v[1])) }
+    let s = if rule.contains("slice") { std.num.max(sx, sy) } else { std.num.min(sx, sy) }
+    // the free part of the width and of the height
+    let (x, y) = (v[2] * (sx - s) * part_before(rule, "xM"), v[3] * (sy - s) * part_before(rule, "YM"))
+    svg.tf_mul(svg.tf_translate(x, y), svg.tf_mul(svg.tf_scale(s, s), svg.tf_translate(-v[0], -v[1])))
+}
+
+/// The part of the free length before the picture: `xMinYMid` gives 0 for x and 0.5 for y. The usual value is the middle.
+priv fn part_before(rule: str, axis: str) -> f64 {
+    if rule.contains("${axis}in") { return 0.0 }
+    if rule.contains("${axis}ax") { return 1.0 }
+    0.5
+}
+
+test "a transform" {
+    let p = svg_transform("translate(5) scale(2,-1)")?.apply(1.0, 1.0)
+    assert p.x == 7.0 && p.y == -1.0 && svg_transform("")?.apply(3.0, 4.0).y == 4.0
+    assert svg_transform("rotate(90)")?.apply(1.0, 0.0).y == 1.0
+    let same = svg_transform("translate(0 0)")?.apply(3.0, 4.0)
+    assert same.x == 3.0 && same.y == 4.0
+    assert refused_because(try svg_transform("turn(4)")) == "svg: the transform 'turn(4)' is not correct"
+}
+
+test "a length" {
+    let assert .Some(mm) = svg_length("25.4mm")?
+    assert near(mm, 96.0) && svg_length("3")? == .Some(3.0) && svg_length(" 3 px")? == .Some(3.0) && svg_length("1in")? == .Some(96.0)
+    // each of these lengths is one inch
+    for text in ["2.54cm", "72pt", "6pc", "96px"] { assert near(svg_length(text)? ?? 0.0, 96.0) }
+    assert svg_length("")? is .None && svg_length("100%")? is .None
+    assert refused_because(try svg_length("4 parrots")) == "svg: '4 parrots' is not a length"
+}
+
+/// The position of the point (0, 0) and of the point (10, 10) for a viewBox that starts at (5, 5) and has the size 10.
+priv fn box_points(width: str, height: str, rule: str) -> [f64; 4] fails { Error } {
+    let e = SvgNode { name: "svg", attributes: [("viewBox", "5,5 10 10"), ("preserveAspectRatio", rule.clone())] }
+    let t = view_box(e, width, height)?
+    let (a, b) = (t.apply(0.0, 0.0), t.apply(10.0, 10.0))
+    [a.x, a.y, b.x, b.y]
+}
+
+test "the viewBox of a picture" {
+    // the Python version gives the first three rows
+    assert box_points("20", "40", "")? == [-10.0, 0.0, 10.0, 20.0]
+    assert box_points("20", "40", "none")? == [-10.0, -20.0, 10.0, 20.0]
+    let e = SvgNode { name: "svg", attributes: [("viewBox", "1 2 10 10"), ("preserveAspectRatio", "none")] }
+    let p = view_box(e, "20", "40")?.apply(3.0, 4.0)
+    assert (p.x, p.y) == (4.0, 8.0)
+    assert box_points("", "", "")? == [-5.0, -5.0, 5.0, 5.0]
+    assert box_points("20", "40", "xMidYMin")? == [-10.0, -10.0, 10.0, 10.0] && box_points("20", "40", "xMidYMax meet")? == [-10.0, 10.0, 10.0, 30.0]
+    assert box_points("20", "40", "xMinYMid slice")? == [-20.0, -20.0, 20.0, 20.0] && box_points("", "20", "")? == [-10.0, -10.0, 10.0, 10.0]
+    assert part_before("xMaxYMin", "xM") == 1.0 && part_before("xMaxYMin", "YM") == 0.0
+    let e = SvgNode { name: "svg", attributes: [("viewBox", "0 0 0 5")] }
+    assert refused_because(try view_box(e, "", "")) == "svg: the viewBox '0 0 0 5' is not correct"
+    assert view_box(SvgNode { name: "svg" }, "5", "5")?.apply(3.0, 4.0).x == 3.0
+}

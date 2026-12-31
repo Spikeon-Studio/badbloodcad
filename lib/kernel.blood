@@ -1,0 +1,266 @@
+/// Solids and flat shapes for 3D printing. A model needs only the service `Kernel`.
+/// A program gives one of two kernels to `provide`: `Kernel.Exact` (OpenCascade, OCCT) or `Kernel.Mesh` (Manifold).
+namespace bloodcad
+
+/// A number that names a solid in the table of the kernel.
+@derive(Copy, Eq)
+pub struct Solid {
+    pub id: u32
+}
+
+/// A number that names a flat shape (in the xy plane) in the table of the kernel.
+@derive(Copy, Eq)
+pub struct Shape {
+    pub id: u32
+}
+
+/// A number that names an edge of an exact solid.
+@derive(Copy, Eq)
+pub struct Edge {
+    pub id: u32
+}
+
+/// The angle between the two faces of an edge.
+@derive(Copy, Eq)
+pub enum EdgeKind {
+    Any
+    /// The material is inside the angle, as at the edges of a block.
+    Convex
+    /// The material is outside the angle, as at the foot of a wall on a plate.
+    Concave
+}
+
+@derive(Show)
+pub struct Error {
+    pub op: str
+    pub message: str
+}
+
+@derive(Copy, Eq)
+pub enum Op {
+    Add
+    Cut
+    Common
+}
+
+/// The corners of an offset.
+@derive(Copy, Eq)
+pub enum Join {
+    Round
+    Miter
+    /// A flat face at the distance from the corner. The result is a mesh.
+    Square
+}
+
+/// Which parts are inside when loops cross each other. Go from a point to the outside, and count the loops that you
+/// cross: +1 for a counterclockwise loop, and -1 for a clockwise loop.
+@derive(Copy, Eq)
+pub enum Fill {
+    /// Inside if the number of loops is odd.
+    EvenOdd
+    /// Inside if the sum is not 0.
+    NonZero
+    /// Inside if the sum is more than 0.
+    Positive
+    /// Inside if the sum is less than 0.
+    Negative
+}
+
+/// The way to make the side triangles of a loft in the mesh kernel.
+@derive(Copy, Eq)
+pub enum Stitch {
+    /// Join the points at the same part of the length around.
+    Arc
+    /// Use the shorter of the two next diagonals. This is good for outlines with a similar form.
+    Shortest
+}
+
+/// The largest distance (mm) and angle (radians) between a mesh and the true surface, and the largest distance between a
+/// line of a polygon and its curve. The kernel starts with 0.01, 0.1, and 0.005. A value of 0 does not change it.
+@derive(Copy)
+pub struct Tolerance {
+    pub linear: f64 = 0.0
+    pub angular: f64 = 0.0
+    pub curve: f64 = 0.0
+}
+
+/// A change of the mesh of a solid.
+@derive(Copy)
+pub enum Remesh {
+    /// The same mesh, as a new original.
+    Original
+    /// Divide each edge into this number of parts.
+    Refine(u32)
+    /// Divide the edges that are longer than this length (mm).
+    RefineTo(f64)
+    /// Remove the points that move no surface more than this tolerance (mm). 0 is the tolerance of the solid.
+    Simplify(f64)
+    /// Mark the edges for a smooth surface: the angle (degrees) above which an edge stays sharp, and how much (0 to 1)
+    /// the sharp edges become round.
+    Smooth(f64, f64)
+}
+
+/// A number of the mesh of a solid.
+@derive(Copy, Eq)
+pub enum Count {
+    Points
+    Edges
+    Triangles
+    /// The number of the holes through the solid.
+    Genus
+    /// The number that Manifold gave to the original solid, or -1.
+    Original
+}
+
+/// The curvature at each point of the mesh.
+pub struct Curvature {
+    pub mesh: Mesh
+    pub gaussian: Vec<f64>
+    pub mean: Vec<f64>
+}
+
+/// The grid of a level set. A smaller `edge_length` (mm) gives more detail and takes more time.
+@derive(Copy)
+pub struct Grid {
+    pub edge_length: f64
+    /// The surface is where the function has this value.
+    pub level: f64 = 0.0
+    /// The largest distance (mm) of a point from the true surface. A negative value puts each point in a straight line
+    /// between two values of the grid, which is fast.
+    pub tolerance: f64 = -1.0
+}
+
+/// The box that holds a solid. The z values of a flat shape are 0.
+@derive(Copy)
+pub struct Bounds {
+    pub x0: f64
+    pub y0: f64
+    pub z0: f64
+    pub x1: f64
+    pub y1: f64
+    pub z1: f64
+}
+
+/// One object of a 3MF file or of a STEP assembly. The color is `#RRGGBB`, or empty for no color.
+pub struct Part {
+    pub name: str
+    pub solid: Solid
+    pub color: str = ""
+}
+
+/// The geometry kernel. A result is exact if each input is exact and OCCT gives a result that passes the checks.
+/// In all other cases the result is a mesh, and `is_exact` gives false. `segments` is only for a mesh (0: the default).
+pub service Kernel {
+    fn empty() -> Solid fails { Error };
+    fn block(x: f64, y: f64, z: f64) -> Solid fails { Error };
+    fn cone(h: f64, r1: f64, r2: f64, segments: u32) -> Solid fails { Error };
+    fn ball(r: f64, segments: u32) -> Solid fails { Error };
+    fn translate(a: Solid, x: f64, y: f64, z: f64) -> Solid fails { Error };
+    fn rotate(a: Solid, x: f64, y: f64, z: f64) -> Solid fails { Error };
+    /// Apply a matrix: 3 rows of 4 numbers.
+    fn transform(a: Solid, matrix: [f64; 12]) -> Solid fails { Error };
+    fn boolean(a: Solid, b: Solid, op: Op) -> Solid fails { Error };
+    fn union(items: Vec<Solid>) -> Solid fails { Error };
+    fn compose(items: Vec<Solid>) -> Solid fails { Error };
+    fn decompose(a: Solid) -> Vec<Solid> fails { Error };
+    fn volume(a: Solid) -> f64 fails { Error };
+    fn bounds(a: Solid) -> Bounds fails { Error };
+    fn is_empty(a: Solid) -> bool fails { Error };
+    fn is_exact(a: Solid) -> bool fails { Error };
+    fn mesh(a: Solid) -> Mesh fails { Error };
+    fn surface_area(a: Solid) -> f64 fails { Error };
+    fn count(a: Solid, what: Count) -> i64 fails { Error };
+    /// The tolerance (mm) of the mesh.
+    fn precision(a: Solid) -> f64 fails { Error };
+    fn curvature(a: Solid) -> Curvature fails { Error };
+    /// The smallest distance between two solids. The search stops at `limit`.
+    fn min_gap(a: Solid, b: Solid, limit: f64) -> f64 fails { Error };
+    /// The number of times that the line from p to q goes through the surface.
+    fn hits(a: Solid, p: (f64, f64, f64), q: (f64, f64, f64)) -> u64 fails { Error };
+    /// The next three functions give a mesh.
+    fn remesh(a: Solid, how: Remesh) -> Solid fails { Error };
+    fn of_mesh(m: Mesh) -> Solid fails { Error };
+    fn hull(items: Vec<Solid>) -> Solid fails { Error };
+    fn hull_points(points: Vec<(f64, f64, f64)>) -> Solid fails { Error };
+    fn minkowski(a: Solid, b: Solid, grow: bool) -> Solid fails { Error };
+    /// One pass of a level set with the samples: x, y, and z of each point, and the value of each point.
+    priv fn level_set(points: Vec<f64>, values: Vec<f64>, box: Bounds, grid: Grid) -> Pass fails { Error };
+    fn project(a: Solid) -> Shape fails { Error };
+    fn slice(a: Solid, z: f64) -> Shape fails { Error };
+    /// The STEP file as bytes. The kernel never gets a path.
+    fn step(a: Solid) -> Vec<u8> fails { Error };
+    fn step_assembly(name: str, parts: Vec<Part>) -> Vec<u8> fails { Error };
+    /// The solid of a STEP file. The kernel gets the bytes of the file, never a path.
+    fn read_step(bytes: Vec<u8>) -> Solid fails { Error };
+    fn set_tolerance(to: Tolerance) fails { Error };
+
+    /// The next functions need an exact solid.
+    fn tag(a: Solid, name: str) -> Solid fails { Error };
+    fn edges(a: Solid, between: (str, str), kind: EdgeKind) -> Vec<Edge> fails { Error };
+    fn edge_length(e: Edge) -> f64 fails { Error };
+    fn edge_points(e: Edge, step: f64) -> Vec<(f64, f64, f64)> fails { Error };
+    fn fillet(a: Solid, radius: f64, edges: Vec<Edge>) -> Solid fails { Error };
+    fn chamfer(a: Solid, distance: f64, edges: Vec<Edge>) -> Solid fails { Error };
+    /// The edges with their middle at the height z.
+    priv fn top_edges(a: Solid, z: f64) -> Vec<Edge> fails { Error };
+    /// n points of the edge, with equal steps of its parameter.
+    priv fn edge_steps(e: Edge, n: u64) -> Vec<(f64, f64, f64)> fails { Error };
+    /// `radii`: the same number of values for each edge, for equal steps of its parameter.
+    priv fn fillet_radii(a: Solid, edges: Vec<Edge>, radii: Vec<f64>, seconds: f64) -> Solid fails { Error };
+    /// Points along each outline of a shape with one face. The last point is the first point again.
+    priv fn outline_points(a: Shape, step: f64) -> Vec<Vec<OutlinePoint>> fails { Error };
+
+    /// A solid through one polygon at each height.
+    fn loft(rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, stitch: Stitch) -> Solid fails { Error };
+    /// The next two functions need the exact kernel.
+    fn ruled_loft(rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>) -> Solid fails { Error };
+    fn loft_faces(shapes: Vec<Shape>, heights: Vec<f64>, how: LoftFaces) -> Solid fails { Error };
+
+    /// Move the shape along the path. `start` is its place at the first point: 3 rows of 4 numbers. None: OCCT gave no good
+    /// solid, or this is the mesh kernel.
+    fn sweep(a: Shape, start: [f64; 12], path: Vec<(f64, f64, f64)>, closed: bool, smooth: bool) -> Option<Solid> fails { Error };
+    fn ball_sweep(a: Shape, r: f64) -> Solid fails { Error };
+    fn round_top(a: Shape, r: f64, h: f64, walls: Option<Shape>) -> Solid fails { Error };
+    /// `seconds`: the longest time for OCCT, which runs in a second process.
+    fn evolve(a: Shape, profile: Vec<ProfilePart>, seconds: f64) -> Solid fails { Error };
+    fn fuse_all(items: Vec<Solid>) -> Solid fails { Error };
+    /// A copy of the solid for `warp_poly`, and the points of it that must move. `.None` if the solid is not exact.
+    priv fn warp_points(a: Solid, degree: u32) -> Option<WarpWork> fails { Error };
+    /// The solid after its points moved to `moved`.
+    priv fn warp_poly(work: WarpWork, moved: Vec<(f64, f64, f64)>) -> Solid fails { Error };
+    /// None: a solid is not exact, or OCCT gave no good solid.
+    fn join_touching(items: Vec<Solid>) -> Option<Solid> fails { Error };
+
+    fn flat_empty() -> Shape fails { Error };
+    /// True if one smooth curve is near all the points. `step`: the distance between the places that this measures.
+    fn spline_fits(points: Vec<(f64, f64)>, tolerance: f64, step: f64) -> bool fails { Error };
+    /// The outlines of the characters, and the number of units of the font for its size: see `letter_numbers`.
+    priv fn text_outline(letters: str, font: Vec<u8>) -> (Vec<f64>, f64) fails { Error };
+    /// The curves of each group make closed outlines, and all the outlines make one shape.
+    fn curves(groups: Vec<Vec<Curve>>, gap: f64, largest: bool) -> Shape fails { Error };
+    fn flat_circle(r: f64, segments: u32) -> Shape fails { Error };
+    fn flat_polygons(loops: Vec<Vec<(f64, f64)>>, fill: Fill) -> Shape fails { Error };
+    /// The same for the rule `EvenOdd`, but points that stand for a curve become arcs. The mesh kernel keeps the points.
+    fn flat_smooth(loops: Vec<Vec<(f64, f64)>>) -> Shape fails { Error };
+    /// The same, but the shape is always a mesh.
+    fn flat_mesh(loops: Vec<Vec<(f64, f64)>>, fill: Fill) -> Shape fails { Error };
+    /// Remove the points that move no line more than `epsilon`. The result is a mesh.
+    fn flat_simplify(a: Shape, epsilon: f64) -> Shape fails { Error };
+    /// Three numbers for each triangle of the face: the places of its points in all the loops together.
+    fn triangles(loops: Vec<Vec<(f64, f64)>>) -> Vec<u64>;
+    fn flat_translate(a: Shape, x: f64, y: f64) -> Shape fails { Error };
+    fn flat_rotate(a: Shape, degrees: f64) -> Shape fails { Error };
+    /// Apply a matrix: 2 rows of 3 numbers.
+    fn flat_transform(a: Shape, matrix: [f64; 6]) -> Shape fails { Error };
+    fn flat_boolean(a: Shape, b: Shape, op: Op) -> Shape fails { Error };
+    fn flat_offset(a: Shape, delta: f64, by: OffsetOptions) -> Shape fails { Error };
+    fn flat_decompose(a: Shape) -> Vec<Shape> fails { Error };
+    fn flat_area(a: Shape) -> f64 fails { Error };
+    fn flat_bounds(a: Shape) -> Bounds fails { Error };
+    fn flat_is_empty(a: Shape) -> bool fails { Error };
+    fn flat_is_exact(a: Shape) -> bool fails { Error };
+    fn flat_loops(a: Shape) -> Vec<Vec<(f64, f64)>> fails { Error };
+    /// The top turns by `twist` degrees in `slices` steps, and it gets the scale `top`. A twist gives a mesh.
+    fn extrude(a: Shape, h: f64, slices: u32, twist: f64, top: (f64, f64)) -> Solid fails { Error };
+    fn revolve(a: Shape, degrees: f64, segments: u32) -> Solid fails { Error };
+}
