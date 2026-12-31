@@ -1,5 +1,5 @@
 /// The checks on the size of an exact boolean.
-namespace bloodcad
+namespace badbloodcad
 
 /// The size (volume or area) of a mesh boolean: the result, and the first input.
 @derive(Copy)

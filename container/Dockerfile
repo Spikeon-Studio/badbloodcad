@@ -8,4 +8,6 @@ RUN set -eu; cd /tmp; a=blood-$VER-linux-x86_64.tar.gz; b=https://github.com/ano
     curl -fsSL "$b/$a" -o "$a"; curl -fsSL "$b/SHA256SUMS.txt" -o S; grep "  $a\$" S > s1; sha256sum -c s1; \
     mkdir -p /opt/blood; tar -xzf "$a" -C /opt/blood; rm -f "$a" S s1; test -s /opt/blood/std-store/sysroot.k2
 ENV PATH=/opt/blood:$PATH
+# A new volume gets the access rights of this folder, so each user can write to the cache.
+RUN mkdir /cache && chmod 1777 /cache
 RUN blood --version && clang --version | head -1

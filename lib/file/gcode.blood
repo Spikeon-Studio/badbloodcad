@@ -1,5 +1,5 @@
 /// G-code for a tool that follows outlines, for example to engrave text.
-namespace bloodcad
+namespace badbloodcad
 
 /// The tool goes along each line, with no correction for its radius. The speeds are in mm for each minute. `float_z`: the
 /// height of the tool between two outlines. `cut_z`: the height of the tool for a cut, usually less than 0. You can change

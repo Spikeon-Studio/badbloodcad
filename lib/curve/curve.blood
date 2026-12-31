@@ -1,5 +1,5 @@
 /// Curves in the xy plane.
-namespace bloodcad
+namespace badbloodcad
 
 pub enum Curve {
     Line((f64, f64), (f64, f64))

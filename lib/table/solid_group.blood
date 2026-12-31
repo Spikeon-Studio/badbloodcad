@@ -1,5 +1,5 @@
 /// Many solids: the union, one solid with many bodies, and the bodies of a solid.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn mans_at(mut t: Table, items: Vec<Solid>) -> Vec<Man> needs { Occt, Manifold } fails { Error } {
     let out: Vec<Man> = []

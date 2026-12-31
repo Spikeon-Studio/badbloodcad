@@ -1,5 +1,5 @@
 /// Measure an exact shape, and take it apart.
-namespace bloodcad
+namespace badbloodcad
 
 const SOLIDS: i32 = 0
 const FACES: i32 = 1

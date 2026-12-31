@@ -1,5 +1,5 @@
 /// The polygon code that the kernels use.
-namespace bloodcad
+namespace badbloodcad
 
 /// The area of a loop. A clockwise loop has a negative area.
 pub fn signed_area(points: Vec<(f64, f64)>) -> f64 {

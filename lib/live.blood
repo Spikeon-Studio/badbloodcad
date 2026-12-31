@@ -1,6 +1,6 @@
 /// The kernel. It frees all the solids when `provide` ends. The mutex lets one operation run at a time, because OCCT
 /// changes a shape when it makes the mesh.
-namespace bloodcad
+namespace badbloodcad
 
 pub layer Live: Kernel needs { Engine, Occt, Manifold } {
     let table: std.sync.Mutex<Table> = open_table()

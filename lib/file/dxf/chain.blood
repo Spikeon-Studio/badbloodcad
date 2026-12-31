@@ -1,5 +1,5 @@
 /// Closed outlines from the open lines of a DXF file.
-namespace bloodcad
+namespace badbloodcad
 
 /// Join the ends of the paths. `gap`: the largest distance (mm) between two ends that touch.
 priv fn dxf_chain(paths: Vec<Vec<(f64, f64)>>, gap: f64) -> Vec<Vec<(f64, f64)>> fails { Error } {

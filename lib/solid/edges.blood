@@ -1,5 +1,5 @@
 /// The edges of an exact solid. Python has the same names.
-namespace bloodcad
+namespace badbloodcad
 
 const NO_NAMES: (str, str) = ("", "")
 

@@ -1,5 +1,5 @@
 /// The points of the arcs and the splines of a DXF file.
-namespace bloodcad
+namespace badbloodcad
 
 /// A counterclockwise arc between two angles in radians, with its two end points. `segments`: the lines of a full circle.
 priv fn dxf_arc(center: (f64, f64), r: f64, a0: f64, a1: f64, segments: u32) -> Vec<(f64, f64)> {
@@ -66,7 +66,7 @@ priv fn DxfSpline.at(s: DxfSpline, t: f64) -> (f64, f64) {
 pub fn DxfEntity.spline(e: DxfEntity) -> DxfSpline fails { Error } {
     let (x, y, weights, knots) = (e.numbers("10")?, e.numbers("20")?, e.numbers("41")?, e.numbers("40")?)
     let degree: u64 = if e.get("71") is .Some(v) { std.num.parse_u64(v) ?? 0 } else { 3 }
-    if x.is_empty() { fail dxf_error("SPLINE without control points (bloodcad does not read a spline with only fit points)") }
+    if x.is_empty() { fail dxf_error("SPLINE without control points (badbloodcad does not read a spline with only fit points)") }
     if degree == 0 || x.len() <= degree || knots.len() != x.len() + degree + 1 {
         fail dxf_error("SPLINE has ${knots.len()} knots for ${x.len()} control points of degree $degree")
     }

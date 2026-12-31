@@ -1,5 +1,5 @@
 /// The two steps of an exact warp. See `shim/warp.cpp`.
-namespace bloodcad
+namespace badbloodcad
 
 /// A copy of a solid that has only spline surfaces, and its points that must move.
 priv struct WarpWork {

@@ -1,4 +1,4 @@
-# The functions and the parameters of badcad for Python that have a different name in bloodcad, or that bloodcad does not have.
+# The functions and the parameters of badcad for Python that have a different name in badbloodcad, or that badbloodcad does not have.
 # `tools/api.py` reads this file. See the text at the start of that file for the format.
 
 # All the functions
@@ -49,7 +49,7 @@ Solid.refine_to_length: edge_len = length
 Solid.warp_poly: fn = f
 Solid.minkowski_sum: other = b
 Solid.minkowski_difference: other = b
-Solid.png: max_edge - Python needs it because matplotlib sorts the triangles. The depth buffer of bloodcad has no such error
+Solid.png: max_edge - Python needs it because matplotlib sorts the triangles. The depth buffer of badbloodcad has no such error
 Shape.evolve: round_r = round
 Shape.evolve: join - the value `miter` always fails in Python, because OCCT does not have it. The other value is the usual one
 Shape.round_top_variable: rmax = most
@@ -247,11 +247,11 @@ occt.warp_poly: shape = a
 occt.warp_poly: fn = f
 occt.warp_poly: tol - the result is exact, and the function checks it
 
-# Not in bloodcad
+# Not in badbloodcad
 set_engine - `provide { Kernel.Exact }` or `provide { Kernel.Mesh }` selects the kernel for a block of code
 get_engine - see `Solid.is_exact`. The service `Engine` has the function `is_exact` for the kernel
-Solid.manifold - bloodcad does not give the objects of Manifold
-Shape.cross_section - bloodcad does not give the objects of Manifold
+Solid.manifold - badbloodcad does not give the objects of Manifold
+Shape.cross_section - badbloodcad does not give the objects of Manifold
 Solid.status - an operation that fails gives an error, so there is no solid with an error status
 Solid.num_prop - a mesh has no extra values for each point
 Solid.num_prop_vert - a mesh has no extra values for each point
@@ -264,7 +264,7 @@ display.fix_vscode_style - Jupyter only
 display.render_mesh - Jupyter only. `Solid.png` makes a picture
 display.display_meshes - Jupyter only. `Solid.png` makes a picture
 display.display - Jupyter only. `Solid.png` makes a picture
-occt.faces - it gives objects of OCCT. bloodcad does not give these objects
-occt.face_tags - it gives objects of OCCT. bloodcad does not give these objects
-occt.carry - it works on the objects of OCCT. In bloodcad, each operation does this step
-occt.merge_tags - it works on the objects of OCCT. In bloodcad, each operation does this step
+occt.faces - it gives objects of OCCT. badbloodcad does not give these objects
+occt.face_tags - it gives objects of OCCT. badbloodcad does not give these objects
+occt.carry - it works on the objects of OCCT. In badbloodcad, each operation does this step
+occt.merge_tags - it works on the objects of OCCT. In badbloodcad, each operation does this step

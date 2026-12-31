@@ -1,5 +1,5 @@
 /// Closed outlines from lines and Bezier curves.
-namespace bloodcad
+namespace badbloodcad
 
 /// Draw one outline after the other, and then give `polygons` to the function `polygons`. A curve becomes `segments` lines.
 pub struct PolyPath {

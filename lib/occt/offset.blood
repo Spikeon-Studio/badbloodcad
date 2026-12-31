@@ -1,5 +1,5 @@
 /// The exact offset of a flat shape.
-namespace bloodcad
+namespace badbloodcad
 
 /// Make each outline larger by delta, and each hole smaller. OCCT fails on a face with holes, so each wire is alone.
 priv fn occ_offset(c: Ctx, a: u32, delta: f64, join: Join) -> Option<u32> needs { Occt } fails { Error } {

@@ -1,5 +1,5 @@
 /// Measures of the mesh of a solid.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn solid_surface(mut t: Table, a: Solid) -> f64 needs { Occt, Manifold } fails { Error } {
     if solid_at(t, a)?.occ is .Some(o) { return occ_area(ctx_of(t)?, o)? }

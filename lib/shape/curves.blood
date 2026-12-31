@@ -1,5 +1,5 @@
 /// Flat shapes from curves.
-namespace bloodcad
+namespace badbloodcad
 
 /// `join`: the largest gap (mm) between the ends of two curves. `largest`: use only the outline with the largest area.
 @derive(Copy)

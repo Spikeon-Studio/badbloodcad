@@ -1,5 +1,5 @@
 /// The block. The names and the default values are those of badcad.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 pub struct BlockOptions {

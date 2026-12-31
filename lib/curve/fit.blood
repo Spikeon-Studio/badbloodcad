@@ -1,5 +1,5 @@
 /// Curves through many points.
-namespace bloodcad
+namespace badbloodcad
 
 /// `closed`: the last point joins the first. `tolerance`: the largest distance (mm) from a point to its curve.
 /// `corner`: a turn of more than this angle (degrees) stays a corner. A run of fewer than `min_points` stays lines.

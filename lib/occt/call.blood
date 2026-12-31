@@ -1,5 +1,5 @@
 /// Call OCCT, and make a failure of a call a failure of Blood.
-namespace bloodcad
+namespace badbloodcad
 
 /// True if the step gave a shape, and false if OCCT gave no shape. Each other result is a failure.
 priv fn done(c: Ctx, op: str, rc: i32) -> bool needs { Occt } fails { Error } {

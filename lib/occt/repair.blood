@@ -1,5 +1,5 @@
 /// Repair an invalid solid.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn is_valid(c: Ctx, a: u32) -> bool needs { Occt } fails { Error } {
     let valid: i32 = 0

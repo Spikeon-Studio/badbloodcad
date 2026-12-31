@@ -1,5 +1,5 @@
 /// One solid from solids that touch, and one solid from the parts of a sweep.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn solid_fuse_all(mut t: Table, items: Vec<Solid>) -> Solid needs { Occt } fails { Error } {
     let ids: Vec<u32> = []

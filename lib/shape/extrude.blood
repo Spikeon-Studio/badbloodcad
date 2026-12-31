@@ -1,5 +1,5 @@
 /// A solid from a flat shape.
-namespace bloodcad
+namespace badbloodcad
 
 const SAME_SIZE: (f64, f64) = (1.0, 1.0)
 

@@ -1,5 +1,5 @@
 Package {
-    name: "bloodcad"
+    name: "badbloodcad"
     src: "."
     caps: []
     test_caps: [.Scheduler]
@@ -8,7 +8,7 @@ Package {
         symbols: ["bc_*", "manifold_*"]
         linux: Link {
             lib_dirs: ["vendor/lib"]
-            libs: ["bloodcad_shim", "bloodcad_occt", "bloodcad_manifold", "bloodcad_freetype", "stdc++", "m"]
+            libs: ["badbloodcad_shim", "badbloodcad_occt", "badbloodcad_manifold", "badbloodcad_freetype", "stdc++", "m"]
         }
     }
 }

@@ -1,5 +1,5 @@
 /// Move the points of a solid with a polynomial.
-namespace bloodcad
+namespace badbloodcad
 
 /// Move each point with `f`, where each coordinate of the result is a polynomial of x, y, and z with this degree or less.
 /// An exact solid stays exact, and each face becomes a spline surface. For a mesh, or if the map is not such a

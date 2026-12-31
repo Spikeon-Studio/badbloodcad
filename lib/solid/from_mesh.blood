@@ -1,5 +1,5 @@
 /// Solids from triangles.
-namespace bloodcad
+namespace badbloodcad
 
 /// A solid from a mesh. The points at one place become one point, so a mesh with 3 points for each triangle is good. If
 /// the triangles look inside, the function turns them. A mesh with a hole is an error.

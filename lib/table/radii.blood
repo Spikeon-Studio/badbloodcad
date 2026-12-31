@@ -1,5 +1,5 @@
 /// Points along outlines and edges, and fillets with a radius that changes.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn solid_top_edges(t: Table, a: Solid, z: f64) -> Vec<Edge> needs { Occt } fails { Error } {
     let id = exact_at(t, a, "round_top_variable")?

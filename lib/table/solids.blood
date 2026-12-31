@@ -1,5 +1,5 @@
 /// The solids in the table.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn solid_at(t: Table, a: Solid) -> Item fails { Error } {
     let .Some(x) = t.solids.get_cloned(a.id.to_u64()) else {

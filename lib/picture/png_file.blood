@@ -1,5 +1,5 @@
 /// A picture as a PNG file.
-namespace bloodcad
+namespace badbloodcad
 
 /// The bytes of a PNG file. `pixels` has red, green, and blue for each pixel, row after row from the top.
 pub fn png_file(pixels: Vec<u8>, width: u64, height: u64) -> Vec<u8> fails { Error } {

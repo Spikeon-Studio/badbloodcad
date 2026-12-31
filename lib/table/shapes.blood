@@ -1,5 +1,5 @@
 /// The flat shapes in the table.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn shape_at(t: Table, a: Shape) -> FlatItem fails { Error } {
     let .Some(x) = t.shapes.get_cloned(a.id.to_u64()) else {

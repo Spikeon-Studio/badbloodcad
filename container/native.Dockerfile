@@ -1,5 +1,5 @@
-# The native libraries of bloodcad: OCCT, Manifold, and the shim.
-# Ubuntu 24.04 is the oldest system that bloodcad supports, so the libraries come from there.
+# The native libraries of badbloodcad: OCCT, Manifold, and the shim.
+# Ubuntu 24.04 is the oldest system that badbloodcad supports, so the libraries come from there.
 FROM ubuntu:24.04 AS tools
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     ca-certificates git cmake ninja-build g++ python3 >/dev/null && rm -rf /var/lib/apt/lists/*
@@ -11,9 +11,9 @@ RUN set -eu; git clone -q --depth 1 -b $MANIFOLD https://github.com/elalish/mani
       -DMANIFOLD_PAR=OFF -DMANIFOLD_TEST=OFF -DMANIFOLD_PYBIND=OFF -DMANIFOLD_JSBIND=OFF -DMANIFOLD_CBIND=ON \
       -DMANIFOLD_CROSS_SECTION=ON -DCMAKE_INSTALL_PREFIX=/opt/manifold >/tmp/c.log 2>&1 || { tail -30 /tmp/c.log; exit 1; }; \
     cmake --build b >/tmp/b.log 2>&1 || { tail -30 /tmp/b.log; exit 1; }; cmake --install b >/dev/null; \
-    mkdir -p /out/lib /out/include; { echo "create /out/lib/libbloodcad_manifold.a"; \
+    mkdir -p /out/lib /out/include; { echo "create /out/lib/libbadbloodcad_manifold.a"; \
       find /opt/manifold -name '*.a' | sort | sed 's/^/addlib /'; echo save; echo end; } | ar -M; \
-    ranlib /out/lib/libbloodcad_manifold.a; cp -r /opt/manifold/include/manifold /out/include/; cp LICENSE /out/LICENSE.manifold
+    ranlib /out/lib/libbadbloodcad_manifold.a; cp -r /opt/manifold/include/manifold /out/include/; cp LICENSE /out/LICENSE.manifold
 
 # BUILD_RELEASE_DISABLE_EXCEPTIONS=OFF keeps the range checks of OCCT, which a release build removes. With them, a wrong
 # index is an error with a message, and not a read of the wrong memory. The library is 17 % larger.
@@ -32,9 +32,9 @@ RUN set -eu; git clone -q --depth 1 -b $OCCT https://github.com/Open-Cascade-SAS
       -DUSE_TBB=OFF -DUSE_FREEIMAGE=OFF -DUSE_RAPIDJSON=OFF -DUSE_VTK=OFF >/tmp/c.log 2>&1 || { tail -40 /tmp/c.log; exit 1; }; \
     ! grep -q DNo_Exception b/build.ninja
 RUN set -eu; cd /src; nice ninja -C b -j20 >/tmp/b.log 2>&1 || { tail -40 /tmp/b.log; exit 1; }; \
-    mkdir -p /out/lib; { echo "create /out/lib/libbloodcad_occt.a"; \
+    mkdir -p /out/lib; { echo "create /out/lib/libbadbloodcad_occt.a"; \
       ls b/lin64/gcc/lib/*.a | sed 's/^/addlib /'; echo save; echo end; } | ar -M; \
-    strip --strip-debug /out/lib/libbloodcad_occt.a; ranlib /out/lib/libbloodcad_occt.a; \
+    strip --strip-debug /out/lib/libbadbloodcad_occt.a; ranlib /out/lib/libbadbloodcad_occt.a; \
     cp LICENSE_LGPL_21.txt OCCT_LGPL_EXCEPTION.txt /out/
 
 # The headers in the build folder only include the source files by their absolute path, so copy the source files.
@@ -50,8 +50,8 @@ RUN set -eu; git clone -q --depth 1 -b $FREETYPE https://github.com/freetype/fre
       -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON \
       -DCMAKE_INSTALL_PREFIX=/opt/freetype >/tmp/c.log 2>&1 || { tail -30 /tmp/c.log; exit 1; }; \
     cmake --build b >/tmp/b.log 2>&1 || { tail -30 /tmp/b.log; exit 1; }; cmake --install b >/dev/null; \
-    mkdir -p /out/lib /out/include; cp /opt/freetype/lib/libfreetype.a /out/lib/libbloodcad_freetype.a; \
-    strip --strip-debug /out/lib/libbloodcad_freetype.a; ranlib /out/lib/libbloodcad_freetype.a; \
+    mkdir -p /out/lib /out/include; cp /opt/freetype/lib/libfreetype.a /out/lib/libbadbloodcad_freetype.a; \
+    strip --strip-debug /out/lib/libbadbloodcad_freetype.a; ranlib /out/lib/libbadbloodcad_freetype.a; \
     cp -r /opt/freetype/include/freetype2 /out/include/; cp docs/FTL.TXT /out/LICENSE.freetype
 
 FROM scratch AS kernels
@@ -67,7 +67,7 @@ COPY shim /shim
 RUN set -eu; mkdir -p /out/lib /o; cd /shim; \
     ls *.cpp | xargs -P 16 -I F g++ -std=c++17 -O2 -fPIC -Wall -Wno-deprecated-declarations -I/usr/include/opencascade \
       -I/usr/include/freetype2 -c F -o /o/F.o; \
-    ar rcs /out/lib/libbloodcad_shim.a /o/*.o
+    ar rcs /out/lib/libbadbloodcad_shim.a /o/*.o
 
 FROM scratch AS shim
 COPY --from=shim-build /out /

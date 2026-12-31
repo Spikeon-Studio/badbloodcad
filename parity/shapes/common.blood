@@ -16,17 +16,17 @@ priv fn corners(n: u64, r: f64, start: f64) -> Vec<(f64, f64)> {
     out
 }
 
-priv fn prism(points: Vec<(f64, f64)>, z0: f64, h: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
-    bloodcad.polygon(points)?.extrude(h)?.translate(z: z0)?
+priv fn prism(points: Vec<(f64, f64)>, z0: f64, h: f64) -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
+    badbloodcad.polygon(points)?.extrude(h)?.translate(z: z0)?
 }
 
-priv fn hexagon(across_flats: f64, z0: f64, h: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+priv fn hexagon(across_flats: f64, z0: f64, h: f64) -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     prism(corners(6, across_flats / std.f64.sqrt(3.0), 30.0), z0, h)?
 }
 
 /// A cylinder from z0 up.
-priv fn rod(d: f64, z0: f64, h: f64, segments: u32) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
-    bloodcad.cylinder(h: h, d: d, segments: segments)?.translate(z: z0)?
+priv fn rod(d: f64, z0: f64, h: f64, segments: u32) -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
+    badbloodcad.cylinder(h: h, d: d, segments: segments)?.translate(z: z0)?
 }
 
 test "the corners of a square" {
@@ -36,7 +36,7 @@ test "the corners of a square" {
 }
 
 test "a prism, a hexagon, and a rod start at z0" {
-    provide { bloodcad.Kernel.Exact } {
+    provide { badbloodcad.Kernel.Exact } {
         let p = prism([(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)], 2.0, 5.0)?
         assert std.f64.abs(p.volume()? - 30.0) < 1e-6 && std.f64.abs(p.bounds()?.z0 - 2.0) < 1e-6
         // the area of a hexagon is the square of the distance across its flats, times half the root of 3

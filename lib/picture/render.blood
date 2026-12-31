@@ -1,5 +1,5 @@
 /// A picture of a solid.
-namespace bloodcad
+namespace badbloodcad
 
 /// The direction to the light.
 const TO_LIGHT: (f64, f64, f64) = (0.4, -0.6, 0.8)

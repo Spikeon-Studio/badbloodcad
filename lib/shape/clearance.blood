@@ -1,5 +1,5 @@
 /// The space inside an outline.
-namespace bloodcad
+namespace badbloodcad
 
 /// True if the point is inside an odd number of the loops.
 priv fn is_inside(loops: Vec<Vec<(f64, f64)>>, p: (f64, f64)) -> bool {

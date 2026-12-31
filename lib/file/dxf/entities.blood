@@ -1,5 +1,5 @@
 /// The entities of a DXF file.
-namespace bloodcad
+namespace badbloodcad
 
 /// One entity: its type, and its pairs of a group code and a value.
 pub struct DxfEntity {

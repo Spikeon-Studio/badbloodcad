@@ -1,5 +1,5 @@
 /// A triangle mesh.
-namespace bloodcad
+namespace badbloodcad
 
 pub struct Mesh {
     /// Three numbers (x, y, z) for each point.

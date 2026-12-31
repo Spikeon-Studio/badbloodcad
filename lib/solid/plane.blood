@@ -1,5 +1,5 @@
 /// Cut a solid with a plane.
-namespace bloodcad
+namespace badbloodcad
 
 /// A plane: the direction that is square to it, and its distance (mm) from (0, 0, 0) along that direction.
 @derive(Copy)

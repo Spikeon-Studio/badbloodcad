@@ -1,5 +1,5 @@
 /// Read the paths of an SVG file.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 pub struct Svg {

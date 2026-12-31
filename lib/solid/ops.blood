@@ -1,5 +1,5 @@
 /// The methods of a solid.
-namespace bloodcad
+namespace badbloodcad
 
 /// A distance (mm) or an angle (degrees) for each axis.
 @derive(Copy)

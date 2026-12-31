@@ -2,42 +2,42 @@
 namespace parity
 
 /// The hole for a countersunk M4 screw in a heat-set insert, in a direction that is not parallel to an axis.
-pub fn tilted_cut() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+pub fn tilted_cut() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let head = 8.96 + 0.6
     let h = (head - 4.5) / 2.0 / std.f64.tan(radians(45.0))
-    let cone = bloodcad.conic(h: h + 0.001, d1: 4.5, d2: head, segments: FN)?.translate(z: -0.5 - h)?
-    let tool = bloodcad.empty()?.add(cone)?.add(rod(head, -0.5, 1.5, FN)?)?
+    let cone = badbloodcad.conic(h: h + 0.001, d1: 4.5, d2: head, segments: FN)?.translate(z: -0.5 - h)?
+    let tool = badbloodcad.empty()?.add(cone)?.add(rod(head, -0.5, 1.5, FN)?)?
     tool = tool.add(rod(4.5, -4.501, 5.501, FN)?)?.add(rod(5.6, -13.1, 8.6, FN)?)?
     tool = tool.add(rod(4.5, -17.5, 4.9, FN)?)?
     tool.orient((1.0, 2.0, 2.0), origin: (5.0, -3.0, 8.0), x_axis: .Some((0.0, 0.0, 1.0)))?
 }
 
 /// A press-fit hole for a 6x3 magnet on its side: a round hole with 8 ribs and a pointed top.
-pub fn magnet_hole() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+pub fn magnet_hole() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let r = 3.1
     let rib = 0.72
     let reach = 2.95 + rib
-    let section = bloodcad.circle(r: r, segments: 96)?
+    let section = badbloodcad.circle(r: r, segments: 96)?
     for (x, y) in corners(8, reach, 22.5) {
-        section = section.cut(bloodcad.circle(r: rib, segments: 24)?.translate(x: x, y: y)?)?
+        section = section.cut(badbloodcad.circle(r: rib, segments: 24)?.translate(x: x, y: y)?)?
     }
     let s = r / std.f64.sqrt(2.0)
-    section = section.add(bloodcad.polygon([(s, s), (r * std.f64.sqrt(2.0), 0.0), (s, -s), (-s, -s), (-s, s)])?)?
+    section = section.add(badbloodcad.polygon([(s, s), (r * std.f64.sqrt(2.0), 0.0), (s, -s), (-s, -s), (-s, s)])?)?
     let hole = section.extrude(4.0)?.translate(z: -3.0)?
-    hole.add(bloodcad.conic(h: 1.4, r1: r, r2: r + 1.4, segments: FN)?.translate(z: -0.4)?)?
+    hole.add(badbloodcad.conic(h: 1.4, r1: r, r2: r + 1.4, segments: FN)?.translate(z: -0.4)?)?
 }
 
-pub fn knockout() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
-    let groove = bloodcad.cylinder(h: 3.4, d: 12.8)?.cut(rod(12.0, -1.0, 5.4, 0)?)?
+pub fn knockout() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
+    let groove = badbloodcad.cylinder(h: 3.4, d: 12.8)?.cut(rod(12.0, -1.0, 5.4, 0)?)?
     groove.translate(z: -4.0)?.orient((0.0, -1.0, 0.0), origin: (10.0, 20.0, 30.0))?
 }
 
-pub fn panel_hole() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+pub fn panel_hole() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let cut = rod(9.7, -8.0, 9.0, 0)?.add(rod(15.0, -0.5, 20.5, 0)?)?
     cut.orient((0.6, -0.8, 0.0), origin: (168.0, -100.0, 25.0))?
 }
 
-priv fn hole_tools() needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn hole_tools() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { badbloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
     check_solid("tilted_cut", tilted_cut()?)?
     check_solid("magnet_hole", magnet_hole()?)?
     check_solid("knockout", knockout()?)?
@@ -45,6 +45,6 @@ priv fn hole_tools() needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.t
 }
 
 test "the holes agree with Python" {
-    provide { std.sys.SystemFs, bloodcad.Kernel.Exact } { hole_tools()? }
-    provide { std.sys.SystemFs, bloodcad.Kernel.Mesh } { hole_tools()? }
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { hole_tools()? }
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { hole_tools()? }
 }

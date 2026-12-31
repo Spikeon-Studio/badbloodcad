@@ -1,5 +1,5 @@
 /// A solid from a flat shape, with a round top edge that is smaller where the shape is narrow.
-namespace bloodcad
+namespace badbloodcad
 
 /// `share`: the part of the largest disc that fits at a place. `smallest`: the smallest radius. `slope`: the largest change
 /// of the radius for each mm of the outline. `step`: the distance (mm) between two places where this measures the space.

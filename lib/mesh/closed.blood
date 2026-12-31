@@ -1,5 +1,5 @@
 /// Find a hole in a mesh.
-namespace bloodcad
+namespace badbloodcad
 
 /// True if the mesh has triangles and no hole: each edge is in 2 triangles, or in 4 where two parts touch along a line.
 pub fn Mesh.is_closed(m: Mesh) -> bool {

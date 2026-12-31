@@ -1,5 +1,5 @@
 /// Change the points of a flat shape.
-namespace bloodcad
+namespace badbloodcad
 
 /// The number of outlines and holes.
 pub fn Shape.num_contour(a: Shape) -> u64 needs { Kernel } fails { Error } { Kernel.flat_loops(a)?.len() }

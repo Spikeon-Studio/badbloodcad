@@ -1,5 +1,5 @@
 /// The exact boolean of two solids, also for a tool with many bodies.
-namespace bloodcad
+namespace badbloodcad
 
 /// The exact boolean, or none if the result can only be a mesh. `m` is the result of the same boolean on the meshes.
 priv fn exact_boolean(mut t: Table, a: Solid, oa: u32, ob: u32, op: Op, m: Man) -> Option<Solid> needs { Occt, Manifold } fails { Error } {

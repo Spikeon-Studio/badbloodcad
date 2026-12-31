@@ -2,13 +2,13 @@
 namespace parity
 
 /// A block with a hole, for the edges.
-priv fn bracket() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
-    bloodcad.cube(30.0, 20.0, 8.0)?.cut(bloodcad.cylinder(h: 10.0, d: 6.0)?.translate(x: 8.0, y: 10.0, z: -1.0)?)?
+priv fn bracket() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
+    badbloodcad.cube(30.0, 20.0, 8.0)?.cut(badbloodcad.cylinder(h: 10.0, d: 6.0)?.translate(x: 8.0, y: 10.0, z: -1.0)?)?
 }
 
 /// The edges with all their points at the height z.
-priv fn at_height(s: bloodcad.Solid, z: f64) -> Vec<bloodcad.Edge> needs { bloodcad.Kernel } fails { bloodcad.Error } {
-    let out: Vec<bloodcad.Edge> = []
+priv fn at_height(s: badbloodcad.Solid, z: f64) -> Vec<badbloodcad.Edge> needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
+    let out: Vec<badbloodcad.Edge> = []
     for e in s.edges()? {
         if e.points()?.all({ p => std.f64.abs(p.2 - z) < 0.01 }) { out.push(e) }
     }
@@ -16,18 +16,18 @@ priv fn at_height(s: bloodcad.Solid, z: f64) -> Vec<bloodcad.Edge> needs { blood
 }
 
 /// A plate with a post, and their names.
-priv fn named_post() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
-    let post = bloodcad.cylinder(h: 12.0, d: 8.0)?.tag("post")?.translate(x: 15.0, y: 10.0, z: 3.0)?
-    bloodcad.cube(30.0, 20.0, 4.0)?.tag("plate")?.add(post)?
+priv fn named_post() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
+    let post = badbloodcad.cylinder(h: 12.0, d: 8.0)?.tag("post")?.translate(x: 15.0, y: 10.0, z: 3.0)?
+    badbloodcad.cube(30.0, 20.0, 4.0)?.tag("plate")?.add(post)?
 }
 
-priv fn round_foot() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+priv fn round_foot() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let s = named_post()?
     s.fillet(2.0, s.edges(between: ("plate", "post"), kind: .Concave)?)?
 }
 
-priv fn round_rect(x: f64, y: f64, r: f64) -> bloodcad.Shape needs { bloodcad.Kernel } fails { bloodcad.Error } {
-    bloodcad.square(x - 2.0 * r, y - 2.0 * r, center: true)?.offset(r, join: .Round)?
+priv fn round_rect(x: f64, y: f64, r: f64) -> badbloodcad.Shape needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
+    badbloodcad.square(x - 2.0 * r, y - 2.0 * r, center: true)?.offset(r, join: .Round)?
 }
 
 /// A polygon with n corners. Each ring has the same first corner.
@@ -36,7 +36,7 @@ priv fn ring(n: u64, r: f64) -> Vec<(f64, f64)> {
 }
 
 /// The solids that only the exact kernel can make.
-priv fn edge_solids(each: (str, move Result<bloodcad.Solid, bloodcad.Error>) -> () fails E) needs { bloodcad.Kernel } fails E {
+priv fn edge_solids(each: (str, move Result<badbloodcad.Solid, badbloodcad.Error>) -> () fails E) needs { badbloodcad.Kernel } fails E {
     each("top_fillet", try {
         let s = bracket()?
         s.fillet(2.0, at_height(s, 8.0)?)?
@@ -50,26 +50,26 @@ priv fn edge_solids(each: (str, move Result<bloodcad.Solid, bloodcad.Error>) -> 
         s.fillet(1.0, s.edges()?)?
     })?
     each("round_foot", try round_foot())?
-    each("ruled_loft", try bloodcad.ruled_loft([ring(24, 10.0), ring(24, 6.0), ring(24, 8.0)], [0.0, 5.0, 12.0]))?
-    each("ruled_faces", try { bloodcad.loft_faces([round_rect(30.0, 20.0, 2.0)?, round_rect(26.0, 16.0, 3.0)?], [0.0, 6.0], ruled: true)? })?
-    each("smooth_faces", try { bloodcad.loft_faces([round_rect(30.0, 20.0, 4.0)?, round_rect(20.0, 14.0, 3.0)?, round_rect(30.0, 20.0, 4.0)?], [0.0, 6.0, 12.0])? })?
+    each("ruled_loft", try badbloodcad.ruled_loft([ring(24, 10.0), ring(24, 6.0), ring(24, 8.0)], [0.0, 5.0, 12.0]))?
+    each("ruled_faces", try { badbloodcad.loft_faces([round_rect(30.0, 20.0, 2.0)?, round_rect(26.0, 16.0, 3.0)?], [0.0, 6.0], ruled: true)? })?
+    each("smooth_faces", try { badbloodcad.loft_faces([round_rect(30.0, 20.0, 4.0)?, round_rect(20.0, 14.0, 3.0)?, round_rect(30.0, 20.0, 4.0)?], [0.0, 6.0, 12.0])? })?
     // the inset removes the round corners
-    each("lost_corners", try { bloodcad.loft_faces([round_rect(30.0, 20.0, 2.0)?, round_rect(30.0, 20.0, 2.0)?.offset(-2.0, join: .Round)?], [0.0, 2.0], ruled: true)? })?
+    each("lost_corners", try { badbloodcad.loft_faces([round_rect(30.0, 20.0, 2.0)?, round_rect(30.0, 20.0, 2.0)?.offset(-2.0, join: .Round)?], [0.0, 2.0], ruled: true)? })?
 }
 
 /// The solids that the two kernels can make.
-priv fn place_solids(each: (str, move Result<bloodcad.Solid, bloodcad.Error>) -> () fails E) needs { bloodcad.Kernel } fails E {
-    each("slope", try { bloodcad.cylinder(h: 10.0, d: 6.0)?.transform([1.0, 0.0, 0.5, 2.0, 0.0, 1.0, -0.25, 1.0, 0.0, 0.0, 1.0, 0.0])? })?
+priv fn place_solids(each: (str, move Result<badbloodcad.Solid, badbloodcad.Error>) -> () fails E) needs { badbloodcad.Kernel } fails E {
+    each("slope", try { badbloodcad.cylinder(h: 10.0, d: 6.0)?.transform([1.0, 0.0, 0.5, 2.0, 0.0, 1.0, -0.25, 1.0, 0.0, 0.0, 1.0, 0.0])? })?
     each("scaled", try { bracket()?.scale(x: 0.5, y: 2.0, z: 1.5)? })?
     each("mirrored", try { bracket()?.mirror(x: 1.0, y: 2.0, z: 0.5)? })?
     each("turned_about", try { bracket()?.rotate(x: 10.0, y: 20.0, z: 30.0, origin: (30.0, 20.0, 8.0))? })?
     each("aligned", try { bracket()?.align(xmax: .Some(5.0), y: .Some(0.0), zmin: .Some(-2.0))? })?
-    each("taper", try { bloodcad.square(20.0, 10.0)?.extrude(12.0, scale_top: (0.5, 0.8), center: true)? })?
+    each("taper", try { badbloodcad.square(20.0, 10.0)?.extrude(12.0, scale_top: (0.5, 0.8), center: true)? })?
     each("twist", try { round_rect(20.0, 10.0, 2.0)?.extrude(15.0, slices: 29, twist: 60.0)? })?
-    each("loft", try { bloodcad.loft([bloodcad.square(20.0, 20.0, center: true)?, bloodcad.square(12.0, 16.0, center: true)?, bloodcad.square(16.0, 8.0, center: true)?], [0.0, 5.0, 12.0])? })?
+    each("loft", try { badbloodcad.loft([badbloodcad.square(20.0, 20.0, center: true)?, badbloodcad.square(12.0, 16.0, center: true)?, badbloodcad.square(16.0, 8.0, center: true)?], [0.0, 5.0, 12.0])? })?
 }
 
-priv fn place_shapes(each: (str, move Result<bloodcad.Shape, bloodcad.Error>) -> () fails E) needs { bloodcad.Kernel } fails E {
+priv fn place_shapes(each: (str, move Result<badbloodcad.Shape, badbloodcad.Error>) -> () fails E) needs { badbloodcad.Kernel } fails E {
     each("flat_slope", try { round_rect(20.0, 10.0, 2.0)?.transform([1.0, 0.5, 3.0, 0.0, 1.0, -1.0])? })?
     each("flat_scaled", try { round_rect(20.0, 10.0, 2.0)?.scale(x: 0.5, y: 3.0)? })?
     each("flat_mirrored", try { round_rect(20.0, 10.0, 2.0)?.translate(x: 20.0, y: 5.0)?.mirror(x: 1.0, y: 2.0)? })?
@@ -78,7 +78,7 @@ priv fn place_shapes(each: (str, move Result<bloodcad.Shape, bloodcad.Error>) ->
 }
 
 /// Lengths and counts of edges. The order of the edges is not a part of the result.
-priv fn edge_numbers() -> Vec<f64> needs { bloodcad.Kernel } fails { bloodcad.Error } {
+priv fn edge_numbers() -> Vec<f64> needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let s = named_post()?
     let lengths: Vec<f64> = []
     for e in s.edges()? { lengths.push(e.length()?) }
@@ -86,23 +86,23 @@ priv fn edge_numbers() -> Vec<f64> needs { bloodcad.Kernel } fails { bloodcad.Er
     let foot = s.edges(between: ("plate", "post"))?
     lengths.push(foot[0].points()?.len().to_f64())
     lengths.push(foot[0].points(step: 0.01)?.len().to_f64())
-    for kind in [bloodcad.EdgeKind.Any, bloodcad.EdgeKind.Convex, bloodcad.EdgeKind.Concave] { lengths.push(s.edges(kind: kind)?.len().to_f64()) }
+    for kind in [badbloodcad.EdgeKind.Any, badbloodcad.EdgeKind.Convex, badbloodcad.EdgeKind.Concave] { lengths.push(s.edges(kind: kind)?.len().to_f64()) }
     lengths
 }
 
 test "the fillets, the chamfers, and the exact lofts agree with Python" {
-    provide { std.sys.SystemFs, bloodcad.Kernel.Exact } {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } {
         edge_solids({ name, move made => check_made(name, made)? })?
         check_numbers("edges", edge_numbers()?)?
     }
 }
 
-priv fn check_places() needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn check_places() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { badbloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
     place_solids({ name, move made => check_made(name, made)? })?
     place_shapes({ name, move made => check_flat_made(name, made)? })?
 }
 
 test "the transforms and the extrusions agree with Python" {
-    provide { std.sys.SystemFs, bloodcad.Kernel.Exact } { check_places()? }
-    provide { std.sys.SystemFs, bloodcad.Kernel.Mesh } { check_places()? }
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { check_places()? }
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { check_places()? }
 }

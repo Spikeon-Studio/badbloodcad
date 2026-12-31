@@ -1,6 +1,6 @@
-"""Find the functions and the parameters of badcad for Python that bloodcad does not have.
+"""Find the functions and the parameters of badcad for Python that badbloodcad does not have.
 
-Use: BADCAD=<folder of badcad> python3 tools/api.py    The exit code is 0 if each name is in bloodcad or in `tools/api.txt`.
+Use: BADCAD=<folder of badcad> python3 tools/api.py    The exit code is 0 if each name is in badbloodcad or in `tools/api.txt`.
 
 `tools/api.txt` has one line for each Python name that is different in Blood, or that Blood does not have:
     Solid.move = Solid.translate                 the name in Blood

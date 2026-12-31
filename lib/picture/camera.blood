@@ -1,5 +1,5 @@
 /// The camera of a picture.
-namespace bloodcad
+namespace badbloodcad
 
 /// The camera looks at the center of the box. A point gets a position in the picture (mm, x to the right and y up) and a depth.
 priv struct Camera {

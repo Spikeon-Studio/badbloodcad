@@ -1,5 +1,5 @@
 /// A text as a flat shape.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 pub struct Text {

@@ -1,5 +1,5 @@
 /// A flat shape that goes up, with round top edges.
-namespace bloodcad
+namespace badbloodcad
 
 /// `walls`: only the top edges on the outline of this shape become round.
 priv fn shape_round_top(mut t: Table, a: Shape, r: f64, h: f64, walls: Option<Shape>) -> Solid needs { Occt } fails { Error } {

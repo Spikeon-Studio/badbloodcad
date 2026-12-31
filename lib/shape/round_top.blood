@@ -1,5 +1,5 @@
 /// A solid from a flat shape, with round top edges.
-namespace bloodcad
+namespace badbloodcad
 
 /// `height`: the height of the solid. 0 is the radius. `walls`: only the top edges on the outline of this shape
 /// become round.

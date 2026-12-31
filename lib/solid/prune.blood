@@ -1,5 +1,5 @@
 /// Remove small bodies.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 pub struct Prune {

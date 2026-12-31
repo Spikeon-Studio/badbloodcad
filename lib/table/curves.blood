@@ -1,5 +1,5 @@
 /// Flat shapes from curves.
-namespace bloodcad
+namespace badbloodcad
 
 /// The curves of each group make their own wires.
 priv fn shape_curves(mut t: Table, groups: Vec<Vec<Curve>>, gap: f64, largest: bool) -> Shape needs { Engine, Occt, Manifold } fails { Error } {

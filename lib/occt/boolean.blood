@@ -1,5 +1,5 @@
 /// The exact boolean, with a check of each result.
-namespace bloodcad
+namespace badbloodcad
 
 /// The inputs of an exact boolean, and the size (volume or area) that the result must have.
 @derive(Copy)

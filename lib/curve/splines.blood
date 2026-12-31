@@ -1,5 +1,5 @@
 /// Smooth curves through many points.
-namespace bloodcad
+namespace badbloodcad
 
 /// The same as `fit_polyline`, but with splines in place of arcs. A run of points that has no good spline becomes two runs.
 /// Use this for a smooth surface. For the offsets and the fillets of OCCT, arcs are better.

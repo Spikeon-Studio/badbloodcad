@@ -1,5 +1,5 @@
 /// The ways to run an exact boolean.
-namespace bloodcad
+namespace badbloodcad
 
 /// One way to run a boolean. `clip`: use only the part of the tool that is in the box of the body.
 @derive(Copy)

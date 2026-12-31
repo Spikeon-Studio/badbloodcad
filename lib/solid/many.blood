@@ -1,5 +1,5 @@
 /// Booleans of many solids.
-namespace bloodcad
+namespace badbloodcad
 
 /// Remove all the cutters from `base`.
 pub fn difference(base: Solid, cutters: Vec<Solid>) -> Solid needs { Kernel } fails { Error } {

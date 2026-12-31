@@ -1,5 +1,5 @@
 /// The direction of the loops of a face.
-namespace bloodcad
+namespace badbloodcad
 
 /// Turn the loops of one face: the outline (the largest loop) counterclockwise, and the holes clockwise.
 pub fn turn_loops(move loops: Vec<Vec<(f64, f64)>>) -> Vec<Vec<(f64, f64)>> {

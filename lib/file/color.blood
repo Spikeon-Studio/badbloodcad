@@ -1,5 +1,5 @@
 /// The colors of a part.
-namespace bloodcad
+namespace badbloodcad
 
 const DIGITS: str = "0123456789ABCDEF"
 

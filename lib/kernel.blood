@@ -1,6 +1,6 @@
 /// Solids and flat shapes for 3D printing. A model needs only the service `Kernel`.
 /// A program gives one of two kernels to `provide`: `Kernel.Exact` (OpenCascade, OCCT) or `Kernel.Mesh` (Manifold).
-namespace bloodcad
+namespace badbloodcad
 
 /// A number that names a solid in the table of the kernel.
 @derive(Copy, Eq)

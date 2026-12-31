@@ -1,5 +1,5 @@
 /// More measures of a solid.
-namespace bloodcad
+namespace badbloodcad
 
 /// The area (mm2) of the surface.
 pub fn Solid.surface_area(a: Solid) -> f64 needs { Kernel } fails { Error } { Kernel.surface_area(a)? }

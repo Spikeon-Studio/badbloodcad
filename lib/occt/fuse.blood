@@ -1,5 +1,5 @@
 /// The union of exact solids, one after the other.
-namespace bloodcad
+namespace badbloodcad
 
 /// The union of solids that touch on faces of the same surface, as the parts of a sweep do. One union of all of them can
 /// give a wrong solid, so this function checks each step: the solid is valid, and its volume is between the volume

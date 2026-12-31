@@ -1,5 +1,5 @@
 /// The methods of a flat shape.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 pub struct Flat {

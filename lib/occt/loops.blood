@@ -1,5 +1,5 @@
 /// The loops of an exact flat shape, as polygons.
-namespace bloodcad
+namespace badbloodcad
 
 /// The loops of a flat shape. A face has one outline. An island in a hole is a face of its own.
 priv fn occ_loops(c: Ctx, a: u32) -> Vec<Vec<(f64, f64)>> needs { Occt } fails { Error } {

@@ -1,5 +1,5 @@
 /// The 3MF file (3MF core specification). It has no settings for a slicer.
-namespace bloodcad
+namespace badbloodcad
 
 const TYPES: str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>"#

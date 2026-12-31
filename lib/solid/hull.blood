@@ -1,5 +1,5 @@
 /// Convex solids around other solids, and the sum of two solids.
-namespace bloodcad
+namespace badbloodcad
 
 /// The smallest convex solid that holds all the solids. The result is a mesh.
 pub fn hull(items: Vec<Solid>) -> Solid needs { Kernel } fails { Error } { Kernel.hull(items)? }

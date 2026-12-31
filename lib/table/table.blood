@@ -1,5 +1,5 @@
 /// The table of the solids and the shapes. Each item is exact, a mesh, or both, as in badcad.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 priv struct Item {

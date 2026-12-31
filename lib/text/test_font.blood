@@ -1,5 +1,5 @@
 /// A small TrueType font for the tests, so that the repository has no font file.
-namespace bloodcad
+namespace badbloodcad
 
 /// The two bytes of a number, the high byte first.
 priv fn push16(mut out: Vec<u8>, v: i64) {

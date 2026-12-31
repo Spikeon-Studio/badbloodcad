@@ -1,5 +1,5 @@
 /// The edges of an exact solid, and their fillets and chamfers.
-namespace bloodcad
+namespace badbloodcad
 
 /// The exact form of the solid. The mesh of a solid has no edges and no faces.
 priv fn exact_at(t: Table, a: Solid, op: str) -> u32 fails { Error } {

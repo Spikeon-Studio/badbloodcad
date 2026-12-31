@@ -1,5 +1,5 @@
 /// A profile that goes around a flat shape.
-namespace bloodcad
+namespace badbloodcad
 
 /// The profile as numbers for the shim (`shim/evolve.cpp`).
 priv struct Parts {

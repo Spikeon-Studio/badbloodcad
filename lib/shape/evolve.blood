@@ -1,5 +1,5 @@
 /// A solid from a profile that goes around a flat shape.
-namespace bloodcad
+namespace badbloodcad
 
 /// A part of a profile. Each point is (inset, z): at the height z, the outline is smaller by the inset, or larger if the
 /// inset is less than 0. The profile starts at (0, 0).

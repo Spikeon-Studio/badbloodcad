@@ -1,5 +1,5 @@
 /// A flat shape that moves along a path.
-namespace bloodcad
+namespace badbloodcad
 
 /// `twist`: a turn (degrees) of the shape from the start to the end of the path. `closed`: the last point joins the first,
 /// and the solid has no end faces. `smooth`: the path of an exact solid is a smooth curve through the points, not lines

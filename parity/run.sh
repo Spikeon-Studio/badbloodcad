@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare bloodcad with badcad for Python. PYTHON is a Python with the packages of badcad. BADCAD and GRIMOIRE are the
+# Compare badbloodcad with badcad for Python. PYTHON is a Python with the packages of badcad. BADCAD and GRIMOIRE are the
 # folders of the two repositories.
 # 1. Python writes its numbers to parity/python.json, and the Blood tests compare the shapes with them.
 # 2. Blood writes STL, STEP, and 3MF files, and Python reads them and compares the surfaces.

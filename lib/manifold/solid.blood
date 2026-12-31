@@ -1,5 +1,5 @@
 /// The solids of Manifold.
-namespace bloodcad
+namespace badbloodcad
 
 /// The segments of a circle, if the caller gives no number. This is the value of badcad.
 const SEGMENTS: i32 = 64

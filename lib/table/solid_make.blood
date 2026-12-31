@@ -1,5 +1,5 @@
 /// The first solids. The exact kernel makes them with OCCT, and the mesh kernel with Manifold.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn solid_block(mut t: Table, x: f64, y: f64, z: f64) -> Solid needs { Engine, Occt, Manifold } fails { Error } {
     if !Engine.is_exact() { return add_man(mut t, "cube", Manifold.cube(Manifold.alloc(), x, y, z, 0))? }

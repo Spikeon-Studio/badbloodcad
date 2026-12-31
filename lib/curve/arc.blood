@@ -1,5 +1,5 @@
 /// One arc of a circle, or a line, that has a direction at its start.
-namespace bloodcad
+namespace badbloodcad
 
 /// The arc goes from `a` in the direction `along` to `b`. If the direction points to `b`, the arc is a line.
 @derive(Copy)

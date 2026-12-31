@@ -1,5 +1,5 @@
 /// The elements of an SVG file.
-namespace bloodcad
+namespace badbloodcad
 
 /// One element. The names have no prefix, for example `href` for `xlink:href`.
 pub struct SvgNode {

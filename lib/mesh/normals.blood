@@ -1,5 +1,5 @@
 /// The directions of the triangles of a mesh.
-namespace bloodcad
+namespace badbloodcad
 
 /// The direction to the outside for each triangle, with the length 1. A triangle with no area has (0, 0, 0).
 pub fn Mesh.normals(m: Mesh) -> Vec<(f64, f64, f64)> {

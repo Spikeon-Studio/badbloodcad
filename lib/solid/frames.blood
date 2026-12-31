@@ -1,5 +1,5 @@
 /// The directions of a flat shape that moves along a path.
-namespace bloodcad
+namespace badbloodcad
 
 /// One frame for each point of the path. The shape is square to `along`, and its x axis is `x`. The frame turns as little as
 /// it can from point to point (the double reflection method).

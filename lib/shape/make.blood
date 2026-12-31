@@ -1,5 +1,5 @@
 /// The first flat shapes.
-namespace bloodcad
+namespace badbloodcad
 
 /// A shape with no area.
 pub fn empty_shape() -> Shape needs { Kernel } fails { Error } { Kernel.flat_empty()? }

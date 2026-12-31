@@ -1,5 +1,5 @@
 /// A solid through flat shapes, each at its height.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 pub struct Loft {

@@ -1,16 +1,16 @@
 /// The screws and the insert of `src/partgrimoire/fasteners.py`.
 namespace parity
 
-priv fn turned(points: Vec<(f64, f64)>) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
-    bloodcad.polygon(points)?.revolve(segments: FN)?
+priv fn turned(points: Vec<(f64, f64)>) -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
+    badbloodcad.polygon(points)?.revolve(segments: FN)?
 }
 
-pub fn washer() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+pub fn washer() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     turned([(1.6, -0.5), (3.5, -0.5), (3.5, 0.0), (1.6, 0.0)])?
 }
 
 /// A shank with a ring for each turn of the thread, and a flat tip.
-priv fn shank(d: f64, length: f64, pitch: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+priv fn shank(d: f64, length: f64, pitch: f64) -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let r = d / 2.0
     let root = r - 0.55 * pitch
     let tip = std.num.min(0.15 * d, length / 4.0)
@@ -28,20 +28,20 @@ priv fn shank(d: f64, length: f64, pitch: f64) -> bloodcad.Solid needs { bloodca
 }
 
 /// An M3 screw with a socket head.
-pub fn socket_screw() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+pub fn socket_screw() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let c = 0.08 * 5.5
     let body = turned([(0.0, 0.0), (2.75, 0.0), (2.75, 3.0 - c), (2.75 - c, 3.0), (0.0, 3.0)])?
     body.cut(hexagon(2.5, 1.2, 2.8)?)?.add(shank(3.0, 10.0, 0.5)?)?
 }
 
-priv fn bar(length: f64, width: f64, z0: f64, h: f64, turn: f64) -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+priv fn bar(length: f64, width: f64, z0: f64, h: f64, turn: f64) -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let a = length / 2.0
     let b = width / 2.0
     prism([(-a, -b), (a, -b), (a, b), (-a, b)], z0, h)?.rotate(z: turn)?
 }
 
 /// An M4 screw with a countersunk head and a Phillips recess.
-pub fn countersunk_screw() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+pub fn countersunk_screw() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let k = (8.96 - 4.0) / 2.0 / std.f64.tan(radians(45.0))
     let depth = 0.6 * k
     let arm = 0.55 * 8.96
@@ -51,7 +51,7 @@ pub fn countersunk_screw() -> bloodcad.Solid needs { bloodcad.Kernel } fails { b
 }
 
 /// An M5 screw with a button head and a security Torx recess.
-pub fn button_screw() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+pub fn button_screw() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let k = 2.75
     let top = 0.55 * 9.5 / 2.0
     let points: Vec<(f64, f64)> = [(0.0, 0.0), (4.75, 0.0), (4.75, 0.15 * k)]
@@ -71,7 +71,7 @@ pub fn button_screw() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodc
     turned(points)?.cut(recess)?.add(shank(5.0, 16.0, 0.8)?)?
 }
 
-pub fn heat_set_insert() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
+pub fn heat_set_insert() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let depth = 0.05 * 4.6
     let points: Vec<(f64, f64)> = []
     for i in 0..48 {
@@ -84,7 +84,7 @@ pub fn heat_set_insert() -> bloodcad.Solid needs { bloodcad.Kernel } fails { blo
     body.cut(rod(3.0, -6.7, 7.7, FN)?)?
 }
 
-priv fn fastener_parts() needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn fastener_parts() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { badbloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
     check_solid("washer", washer()?)?
     check_solid("socket_screw", socket_screw()?)?
     check_solid("countersunk_screw", countersunk_screw()?)?
@@ -93,6 +93,6 @@ priv fn fastener_parts() needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, s
 }
 
 test "the fasteners agree with Python" {
-    provide { std.sys.SystemFs, bloodcad.Kernel.Exact } { fastener_parts()? }
-    provide { std.sys.SystemFs, bloodcad.Kernel.Mesh } { fastener_parts()? }
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { fastener_parts()? }
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { fastener_parts()? }
 }

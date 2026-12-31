@@ -7,7 +7,7 @@ python3 tools/gaps.py errors [N] [FILE...]
                                       list: some errors can not change a result. FILE selects the files by the end of
                                       their path, for example `errors 99 solid/cube.blood`.
 
-The tool examines the package `lib` of this repository. For a different workspace that uses bloodcad, set ROOT to its
+The tool examines the package `lib` of this repository. For a different workspace that uses badbloodcad, set ROOT to its
 folder and PACKAGES to its packages, for example PACKAGES=grimoire,cli. The folder of a package must be in the workspace.
 WORKERS is the number of copies at the same time. Tests that start the compiler need a small number, for example 4.
 TEST_SECONDS is the time limit of one test (default 30). The limit for all the tests of a copy is four times this value.
@@ -123,16 +123,16 @@ def places():
 def make_copy(number, place):
     path, start, end, new, _, _ = place
     folder = COPIES / f'{number:04}'
-    bloodcad = 'lib' if ROOT == HERE else 'bloodcad'
-    shutil.copytree(HERE / 'lib', folder / bloodcad, ignore=shutil.ignore_patterns('vendor'))
-    (folder / bloodcad / 'vendor/lib').mkdir(parents=True)
+    badbloodcad = 'lib' if ROOT == HERE else 'badbloodcad'
+    shutil.copytree(HERE / 'lib', folder / badbloodcad, ignore=shutil.ignore_patterns('vendor'))
+    (folder / badbloodcad / 'vendor/lib').mkdir(parents=True)
     for library in (HERE / 'lib/vendor/lib').glob('*.a'):
-        os.link(library, folder / bloodcad / 'vendor/lib' / library.name)
+        os.link(library, folder / badbloodcad / 'vendor/lib' / library.name)
     for package in PACKAGES:
-        if package != bloodcad:
+        if package != badbloodcad:
             shutil.copytree(ROOT / package, folder / package)
     shutil.copy(ROOT / 'package.lock', folder)
-    members = ', '.join(f'"{m}"' for m in dict.fromkeys([bloodcad, *PACKAGES]))
+    members = ', '.join(f'"{m}"' for m in dict.fromkeys([badbloodcad, *PACKAGES]))
     (folder / 'workspace.blood').write_text(re.sub(r'members: .*', f'members: [{members}]', (ROOT / 'workspace.blood').read_text()))
     text = path.read_text()
     (folder / path.relative_to(ROOT)).write_text(text[:start] + new + text[end:])

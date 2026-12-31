@@ -1,5 +1,5 @@
 /// Tests of the second process of the shim (`shim/child.cpp`).
-namespace bloodcad
+namespace badbloodcad
 
 /// The error of a step in a second process, or an empty text.
 priv fn child_error(c: Ctx, kind: i32, seconds: f64) -> str needs { Occt } {

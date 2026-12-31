@@ -1,5 +1,5 @@
 /// Make the mesh of an exact kernel ready for use.
-namespace bloodcad
+namespace badbloodcad
 
 /// The mesh of an exact kernel, ready for use: near points are one point, and triangles with no area or no volume go away.
 pub fn Mesh.tidy(m: Mesh) -> Mesh {

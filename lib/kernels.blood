@@ -1,6 +1,6 @@
-/// The two kernels. Give one of them to `provide`: `bloodcad.Kernel.Exact` or `bloodcad.Kernel.Mesh`. They differ only
+/// The two kernels. Give one of them to `provide`: `badbloodcad.Kernel.Exact` or `badbloodcad.Kernel.Mesh`. They differ only
 /// in the first shapes (a cube, a circle, ...): `Kernel.Exact` makes them with OCCT, and `Kernel.Mesh` with Manifold.
-namespace bloodcad
+namespace badbloodcad
 
 pub service Engine {
     fn is_exact() -> bool;

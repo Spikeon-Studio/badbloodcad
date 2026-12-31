@@ -1,5 +1,5 @@
 /// The side of a loft: triangles between two rings of points.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn push_all<T: std.Clone>(mut out: Vec<T>, items: [T]) { for x in items { out.push(x.clone()) } }
 

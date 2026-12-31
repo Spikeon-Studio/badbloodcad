@@ -1,5 +1,5 @@
 /// STEP files. Only an exact solid can be in a STEP file.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn step_id(t: Table, a: Solid, name: str) -> u32 fails { Error } {
     let .Some(id) = solid_at(t, a)?.occ else {

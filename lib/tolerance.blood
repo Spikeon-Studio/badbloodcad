@@ -1,5 +1,5 @@
 /// The tolerances of the meshes and the polygons.
-namespace bloodcad
+namespace badbloodcad
 
 /// Change the tolerances for the shapes that you make after this. A solid that has a mesh keeps it. The mesh kernel uses
 /// no tolerance.

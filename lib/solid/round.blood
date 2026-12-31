@@ -1,5 +1,5 @@
 /// The cylinder, the cone, and the ball. The names and the default values are those of badcad.
-namespace bloodcad
+namespace badbloodcad
 
 /// `r` has priority over `d`. `segments` is only for the mesh kernel (0: 64 segments).
 @derive(Copy)

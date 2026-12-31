@@ -1,5 +1,5 @@
 /// Manifold, through its own C interface.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 @repr(transparent)

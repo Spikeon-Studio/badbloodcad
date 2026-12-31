@@ -1,5 +1,5 @@
 /// A solid with a round top, from a ball that moves on a flat shape.
-namespace bloodcad
+namespace badbloodcad
 
 /// The space that the upper half of a ball with the radius r fills when its center moves on the shape: from z = 0 up to r.
 /// If the shape is an outline with an inset of r, this is a pocket with a round top. The outline must have only lines and

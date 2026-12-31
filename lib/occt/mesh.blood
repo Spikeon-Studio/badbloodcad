@@ -1,5 +1,5 @@
 /// The mesh of an exact solid.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn occ_mesh(c: Ctx, a: u32) -> Mesh needs { Occt } fails { Error } {
     must(c, "mesh", Occt.mesh(c, a))?

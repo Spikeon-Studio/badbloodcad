@@ -1,5 +1,5 @@
 /// Move, turn, and transform a solid.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn solid_translate(mut t: Table, a: Solid, x: f64, y: f64, z: f64) -> Solid needs { Occt, Manifold } fails { Error } {
     if solid_at(t, a)?.occ is .Some(o) {

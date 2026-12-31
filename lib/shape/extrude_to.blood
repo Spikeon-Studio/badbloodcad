@@ -1,5 +1,5 @@
 /// A solid between two different outlines.
-namespace bloodcad
+namespace badbloodcad
 
 /// Pairs of points (the place in a, the place in b) that go around the two loops, from the nearest points. Each step goes
 /// to the next point of the loop for which the new line is shorter.

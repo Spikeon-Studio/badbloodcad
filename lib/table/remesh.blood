@@ -1,5 +1,5 @@
 /// The functions that change only the mesh of a solid. The result is a mesh.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn solid_remesh(mut t: Table, a: Solid, how: Remesh) -> Solid needs { Occt, Manifold } fails { Error } {
     let m = man_at(mut t, a)?

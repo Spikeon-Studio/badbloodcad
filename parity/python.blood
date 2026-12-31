@@ -33,27 +33,27 @@ priv struct Numbers {
     priv mesh_numbers: std.Map<str, Vec<f64>>
 }
 
-priv fn row_of(name: str) -> Row needs { bloodcad.Engine, std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn row_of(name: str) -> Row needs { badbloodcad.Engine, std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let all = std.json.decode<Numbers>(std.sys.Fs.read_text("parity/python.json")?)?
-    let rows = if bloodcad.Engine.is_exact() { all.exact } else { all.mesh }
+    let rows = if badbloodcad.Engine.is_exact() { all.exact } else { all.mesh }
     let .Some(row) = rows.get_cloned(name) else { fail std.Malformed { at: 0 } }
     row
 }
 
 /// The areas of the loops in increasing order, with no loop that has no area.
-priv fn loop_areas(s: bloodcad.Shape) -> Vec<f64> needs { bloodcad.Kernel } fails { bloodcad.Error } {
+priv fn loop_areas(s: badbloodcad.Shape) -> Vec<f64> needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let out: Vec<f64> = []
     for l in s.to_polygons()? {
-        let a = bloodcad.signed_area(l)
+        let a = badbloodcad.signed_area(l)
         if std.f64.abs(a) > NO_AREA { out.push(a) }
     }
     out.sort()
     out
 }
 
-priv fn box_of(b: bloodcad.Bounds) -> Vec<f64> { [b.x0, b.y0, b.z0, b.x1, b.y1, b.z1] }
+priv fn box_of(b: badbloodcad.Bounds) -> Vec<f64> { [b.x0, b.y0, b.z0, b.x1, b.y1, b.z1] }
 
-priv fn solid_row(s: bloodcad.Solid) -> Row needs { bloodcad.Kernel } fails { bloodcad.Error } {
+priv fn solid_row(s: badbloodcad.Solid) -> Row needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let view = s.project()?
     Row {
         exact: s.is_exact()?
@@ -66,7 +66,7 @@ priv fn solid_row(s: bloodcad.Solid) -> Row needs { bloodcad.Kernel } fails { bl
     }
 }
 
-priv fn shape_row(s: bloodcad.Shape) -> Row needs { bloodcad.Kernel } fails { bloodcad.Error } {
+priv fn shape_row(s: badbloodcad.Shape) -> Row needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     Row {
         exact: s.is_exact()?
         empty: s.is_empty()?
@@ -104,24 +104,24 @@ priv fn differences(blood: Row, python: Row) -> Vec<str> {
 }
 
 /// Stop the test if the solid does not agree with the solid of Python with this name, or if its mesh has a hole.
-priv fn check_solid(name: str, s: bloodcad.Solid) needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn check_solid(name: str, s: badbloodcad.Solid) needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { badbloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
     for d in differences(solid_row(s)?, row_of(name)?) { std.test.fail_msg("$name: $d") }
     std.test.assert_msg(s.mesh()?.is_closed(), "$name: the mesh has a hole")
 }
 
-priv fn check_shape(name: str, s: bloodcad.Shape) needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn check_shape(name: str, s: badbloodcad.Shape) needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { badbloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
     for d in differences(shape_row(s)?, row_of(name)?) { std.test.fail_msg("$name: $d") }
 }
 
 /// The same for a result, so that the message of an error has the name of the shape.
-priv fn check_made(name: str, made: Result<bloodcad.Solid, bloodcad.Error>) needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn check_made(name: str, made: Result<badbloodcad.Solid, badbloodcad.Error>) needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { badbloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
     match made {
         .Ok(s) => check_solid(name, s)?,
         .Err(e) => std.test.fail_msg("$name: ${e.op}: ${e.message}"),
     }
 }
 
-priv fn check_flat_made(name: str, made: Result<bloodcad.Shape, bloodcad.Error>) needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn check_flat_made(name: str, made: Result<badbloodcad.Shape, badbloodcad.Error>) needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { badbloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
     match made {
         .Ok(s) => check_shape(name, s)?,
         .Err(e) => std.test.fail_msg("$name: ${e.op}: ${e.message}"),
@@ -129,14 +129,14 @@ priv fn check_flat_made(name: str, made: Result<bloodcad.Shape, bloodcad.Error>)
 }
 
 /// Stop the test if a number does not agree with the number of Python at the same place in the list with this name.
-priv fn check_numbers(name: str, blood: Vec<f64>) needs { bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn check_numbers(name: str, blood: Vec<f64>) needs { badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     check_near(name, blood, VOLUME, 1e-9)?
 }
 
 /// The same with a relative limit and a limit for the difference. It is enough if a number is in one of the two limits.
-priv fn check_near(name: str, blood: Vec<f64>, part: f64, most: f64) needs { bloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn check_near(name: str, blood: Vec<f64>, part: f64, most: f64) needs { badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let all = std.json.decode<Numbers>(std.sys.Fs.read_text("parity/python.json")?)?
-    let rows = if bloodcad.Engine.is_exact() { all.exact_numbers } else { all.mesh_numbers }
+    let rows = if badbloodcad.Engine.is_exact() { all.exact_numbers } else { all.mesh_numbers }
     let .Some(python) = rows.get_view(name) else { fail std.Malformed { at: 0 } }
     std.test.assert_msg(blood.len() == python.len(), "$name: Blood has ${blood.len()} numbers, and Python has ${python.len()}")
     for i in 0..blood.len() {
@@ -145,20 +145,20 @@ priv fn check_near(name: str, blood: Vec<f64>, part: f64, most: f64) needs { blo
 }
 
 /// True if the comparison finds a difference in a number whose name starts with `what`.
-priv fn finds(what: str, name: str, s: bloodcad.Solid) -> bool needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs } fails { bloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn finds(what: str, name: str, s: badbloodcad.Solid) -> bool needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs } fails { badbloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
     for d in differences(solid_row(s)?, row_of(name)?) { if d.starts_with(what) { return true } }
     false
 }
 
 test "the comparison finds a wrong solid" {
-    provide { std.sys.SystemFs, bloodcad.Kernel.Exact } {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } {
         assert finds("volume", "nut", nut(3.01)?)?
         assert finds("box", "nut", nut(3.0)?.translate(x: 0.02)?)?
-        assert finds("loops", "tray", tray()?.cut(bloodcad.cylinder(h: 30.0, d: 1.2)?.translate(x: -18.0, z: -1.0)?)?)?
-        assert finds("bodies", "nut", nut(3.0)?.add(bloodcad.cube(1.0, 1.0, 1.0)?.translate(x: 50.0)?)?)?
+        assert finds("loops", "tray", tray()?.cut(badbloodcad.cylinder(h: 30.0, d: 1.2)?.translate(x: -18.0, z: -1.0)?)?)?
+        assert finds("bodies", "nut", nut(3.0)?.add(badbloodcad.cube(1.0, 1.0, 1.0)?.translate(x: 50.0)?)?)?
         assert !finds("", "nut", nut(3.0)?)?
     }
-    provide { std.sys.SystemFs, bloodcad.Kernel.Mesh } {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } {
         assert finds("volume", "nut", nut(3.01)?)?
         assert !finds("", "nut", nut(3.0)?)?
     }
@@ -166,13 +166,13 @@ test "the comparison finds a wrong solid" {
 
 test "the comparison finds a wrong flat shape" {
     let good = Row { exact: true, empty: false, bodies: 1, volume: 0.0, area: 4.0, box: [0.0, 0.0, 0.0, 2.0, 2.0, 0.0], loops: [4.0] }
-    provide { bloodcad.Kernel.Exact } {
-        assert differences(shape_row(bloodcad.square(2.0, 2.0)?)?, good).is_empty()
-        assert differences(shape_row(bloodcad.square(2.0, 2.01)?)?, good).len() == 2
-        assert differences(shape_row(bloodcad.empty_shape()?)?, good).len() > 3
+    provide { badbloodcad.Kernel.Exact } {
+        assert differences(shape_row(badbloodcad.square(2.0, 2.0)?)?, good).is_empty()
+        assert differences(shape_row(badbloodcad.square(2.0, 2.01)?)?, good).len() == 2
+        assert differences(shape_row(badbloodcad.empty_shape()?)?, good).len() > 3
     }
-    provide { bloodcad.Kernel.Mesh } {
-        let found = differences(shape_row(bloodcad.square(2.0, 2.0)?)?, good)
+    provide { badbloodcad.Kernel.Mesh } {
+        let found = differences(shape_row(badbloodcad.square(2.0, 2.0)?)?, good)
         assert found.len() == 1 && found[0].starts_with("exact")
     }
 }

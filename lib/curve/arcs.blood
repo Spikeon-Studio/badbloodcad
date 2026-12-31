@@ -1,5 +1,5 @@
 /// Arcs through many points that stand for a smooth curve.
-namespace bloodcad
+namespace badbloodcad
 
 priv struct Run {
     priv points: Vec<(f64, f64)>

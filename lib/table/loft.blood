@@ -1,5 +1,5 @@
 /// A solid through outlines at different heights.
-namespace bloodcad
+namespace badbloodcad
 
 // How OCCT finds the pairs of edges of two outlines (`Match` in shim/loft.hpp).
 const AS_THEY_ARE: i32 = 0

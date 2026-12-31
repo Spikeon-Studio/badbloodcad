@@ -1,10 +1,10 @@
-# bloodcad
+# badbloodcad
 
-bloodcad is the version of [badcad](https://github.com/spikeon/badcad) for the [Blood](https://github.com/anomalyco/blood) language. It makes exact solids with OpenCascade (OCCT) and mesh solids with Manifold.
+badbloodcad is the version of [badcad](https://github.com/spikeon/badcad) for the [Blood](https://github.com/anomalyco/blood) language. It makes exact solids with OpenCascade (OCCT) and mesh solids with Manifold.
 
 Status: work in progress. There is no release, and the functions can change.
 
-bloodcad has the functions of badcad:
+badbloodcad has the functions of badcad:
 
 - **Solids:** `cube`, `cylinder`, `conic`, `sphere`, `threads`, `hull`, `loft`, `sweep`, and solids from flat shapes
 - **Flat shapes:** `square`, `circle`, `polygons`, `offset`, and `text`
@@ -12,17 +12,17 @@ bloodcad has the functions of badcad:
 - **Changes:** the booleans, moves, `warp`, `smooth`, `level_set`, and the Minkowski functions
 - **Files:** STL, STEP, 3MF, DXF, SVG, PNG pictures, and G-code
 
-The file [`tools/api.txt`](tools/api.txt) lists each name that is different from badcad. It also gives the reason for each function that bloodcad does not have, for example the functions for Jupyter.
+The file [`tools/api.txt`](tools/api.txt) lists each name that is different from badcad. It also gives the reason for each function that badbloodcad does not have, for example the functions for Jupyter.
 
 ## Example
 
 A function that makes a part needs only the service `Kernel`. It can not read files, and it can not call native code.
 
 ```rust
-pub fn plate() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Error } {
-    let body = bloodcad.cube(40.0, 40.0, 5.0, center: true)?
+pub fn plate() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
+    let body = badbloodcad.cube(40.0, 40.0, 5.0, center: true)?
     for x in [-15.0f64, 15.0] {
-        body = body.cut(bloodcad.cylinder(h: 20.0, d: 3.2, center: true)?.translate(x: x)?)?
+        body = body.cut(badbloodcad.cylinder(h: 20.0, d: 3.2, center: true)?.translate(x: x)?)?
     }
     body
 }
@@ -31,7 +31,7 @@ pub fn plate() -> bloodcad.Solid needs { bloodcad.Kernel } fails { bloodcad.Erro
 The program selects the kernel and writes the files:
 
 ```rust
-provide { bloodcad.Kernel.Exact } {
+provide { badbloodcad.Kernel.Exact } {
     let s = plate()?
     std.sys.Fs.write("plate.step", s.step()?)?
     std.sys.Fs.write("plate.stl", s.stl()?)?
@@ -50,13 +50,19 @@ You need Docker. The scripts install nothing on your computer.
 Make the development image:
 
 ```bash
-docker build -t bloodcad:dev container
+docker build -t badbloodcad:dev container
 ```
 
 Make the native libraries. The first run takes about 6 minutes, because it compiles OCCT:
 
 ```bash
 container/native.sh
+```
+
+Get the packages that the library uses. Only this step needs the network in the container:
+
+```bash
+NET=1 container/run.sh 'blood pkg fetch'
 ```
 
 If you change a file in `lib/shim`, make only the shim again:
@@ -76,13 +82,13 @@ container/run.sh 'blood test lib/solid/ops.blood'
 When the work is complete, run all the checks one time:
 
 ```bash
-container/run.sh 'blood check && blood lint && blood test bloodcad'
+container/run.sh 'blood check && blood lint && blood test badbloodcad'
 ```
 
 Run the tests with the memory checker:
 
 ```bash
-container/run.sh 'blood test bloodcad --asan'
+container/run.sh 'blood test badbloodcad --asan'
 ```
 
 Find code that the tests do not examine:
@@ -103,7 +109,7 @@ With `NEAR=1`, the command runs only the tests of the changed file and of its di
 NEAR=1 python3 tools/gaps.py errors 60 solid/sweep.blood
 ```
 
-Find the functions and the parameters of badcad that bloodcad does not have. An empty list is correct:
+Find the functions and the parameters of badcad that badbloodcad does not have. An empty list is correct:
 
 ```bash
 BADCAD=../badcad python3 tools/api.py
@@ -137,4 +143,4 @@ PYTHON=python3 BADCAD=../badcad GRIMOIRE=../part-grimoire parity/run.sh
 
 ## License
 
-bloodcad has the MIT license. OCCT has the LGPL 2.1 license with an exception. Manifold has the Apache 2.0 license, and FreeType has the FreeType license. `container/native.sh` puts the license files in `lib/vendor/lib`.
+badbloodcad has the MIT license. OCCT has the LGPL 2.1 license with an exception. Manifold has the Apache 2.0 license, and FreeType has the FreeType license. `container/native.sh` puts the license files in `lib/vendor/lib`.

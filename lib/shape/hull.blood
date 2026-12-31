@@ -1,5 +1,5 @@
 /// The smallest convex shape around points and around shapes.
-namespace bloodcad
+namespace badbloodcad
 
 /// Two times the area of the triangle a, b, c. It is positive if the triangle is counterclockwise.
 priv fn turn_of(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {

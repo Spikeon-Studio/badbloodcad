@@ -1,5 +1,5 @@
 /// A solid from a function of the place.
-namespace bloodcad
+namespace badbloodcad
 
 /// The solid where `value` is more than `grid.level`. The solid stops at the sides of the box. The result is a mesh.
 pub fn level_set(box: Bounds, grid: Grid, value: ((f64, f64, f64)) -> f64) -> Solid needs { Kernel } fails { Error } {

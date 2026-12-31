@@ -1,5 +1,5 @@
 /// OCCT, through the C functions in `shim/`.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 @repr(transparent)

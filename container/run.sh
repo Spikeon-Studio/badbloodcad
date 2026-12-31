@@ -5,4 +5,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 net=(--network none); [ -n "${NET:-}" ] && net=()
 exec docker run --rm "${net[@]}" --cpus 12 --memory 12g --user "$(id -u):$(id -g)" -e HOME=/cache -e BLOOD_CC=/usr/bin/clang \
-    -v bloodcad-cache:/cache -v "$PWD:/w" -w /w "${IMAGE:-bloodcad:dev}" bash -c "$*"
+    -v badbloodcad-cache:/cache -v "$PWD:/w" -w /w "${IMAGE:-badbloodcad:dev}" bash -c "$*"

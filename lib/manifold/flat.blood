@@ -1,5 +1,5 @@
 /// The flat shapes of Manifold.
-namespace bloodcad
+namespace badbloodcad
 
 const EVEN_ODD: i32 = 0
 const POSITIVE: i32 = 2

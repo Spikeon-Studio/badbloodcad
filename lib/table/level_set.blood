@@ -1,5 +1,5 @@
 /// One pass of a level set (see shim/level_set.cpp).
-namespace bloodcad
+namespace badbloodcad
 
 /// The solid, or the points whose values are necessary for the next pass.
 priv enum Pass {

@@ -1,5 +1,5 @@
 /// The triangle that each pixel of a picture shows.
-namespace bloodcad
+namespace badbloodcad
 
 /// A pixel that shows no triangle.
 const NO_TRIANGLE: u32 = 0xffffffff

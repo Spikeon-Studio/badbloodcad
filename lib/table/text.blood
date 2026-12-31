@@ -1,5 +1,5 @@
 /// The outlines of a text in a font.
-namespace bloodcad
+namespace badbloodcad
 
 /// The outlines of the characters, one after the other on the line y = 0, and the number of units for the size of the font. The
 /// numbers are: 0 x y (start an outline), 1 x y (a line), 2 and two points (a quadratic curve), 3 and three points (a cubic curve).

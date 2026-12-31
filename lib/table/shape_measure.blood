@@ -1,5 +1,5 @@
 /// Measure a flat shape, and make a solid from it.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn shape_area(mut t: Table, a: Shape) -> f64 needs { Occt, Manifold } fails { Error } {
     if shape_at(t, a)?.occ is .Some(o) { return occ_area(ctx_of(t)?, o)? }

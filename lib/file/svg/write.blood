@@ -1,5 +1,5 @@
 /// Write a shape as an SVG file.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 pub struct SvgFile {

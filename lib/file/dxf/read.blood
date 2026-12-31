@@ -1,5 +1,5 @@
 /// Read a DXF file as outlines.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 pub struct Dxf {

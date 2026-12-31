@@ -1,5 +1,5 @@
 /// Join the points of a mesh that are nearer than 20 um. The exact kernel gives one point for each face that meets there.
-namespace bloodcad
+namespace badbloodcad
 
 /// Two points of the exact kernel that are nearer than this distance (mm) are one point.
 const JOIN: f64 = 0.00002

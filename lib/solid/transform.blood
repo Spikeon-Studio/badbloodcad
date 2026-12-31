@@ -1,5 +1,5 @@
 /// Scale, mirror, and transform a solid, and put it at a place.
-namespace bloodcad
+namespace badbloodcad
 
 /// The factor for each axis.
 @derive(Copy)

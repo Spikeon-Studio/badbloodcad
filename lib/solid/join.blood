@@ -1,5 +1,5 @@
 /// Join solids that touch.
-namespace bloodcad
+namespace badbloodcad
 
 /// One solid from solids that touch only on whole faces, for example the parts of a body that a plane divided. It removes
 /// the faces that touch, and uses no boolean. If a solid is a mesh, or if this fails, the result is the union.

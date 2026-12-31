@@ -1,5 +1,5 @@
 /// Exact faces from polygon loops.
-namespace bloodcad
+namespace badbloodcad
 
 /// The faces of polygon loops (the even-odd rule), or none if no loop has an area.
 priv fn occ_polygons(c: Ctx, loops: Vec<Vec<(f64, f64)>>) -> Option<u32> needs { Occt } fails { Error } {

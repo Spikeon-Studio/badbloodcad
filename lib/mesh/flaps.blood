@@ -1,5 +1,5 @@
 /// Remove the triangles that close no volume.
-namespace bloodcad
+namespace badbloodcad
 
 /// A triangle with its point numbers in increasing order. `even` tells which way it turns.
 @derive(Copy)

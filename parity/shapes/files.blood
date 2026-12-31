@@ -2,10 +2,10 @@
 namespace parity
 
 /// The area, the box, and the area of each loop in increasing order.
-priv fn shape_numbers(s: bloodcad.Shape) -> Vec<f64> needs { bloodcad.Kernel } fails { bloodcad.Error } {
+priv fn shape_numbers(s: badbloodcad.Shape) -> Vec<f64> needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let b = s.bounds()?
     let out: Vec<f64> = [s.area()?, b.x0, b.y0, b.x1, b.y1]
-    let loops = [std.f64.abs(bloodcad.signed_area(l)) for l in s.to_polygons()?]
+    let loops = [std.f64.abs(badbloodcad.signed_area(l)) for l in s.to_polygons()?]
     loops.sort()
     for a in loops { out.push(a) }
     out
@@ -23,9 +23,9 @@ priv fn all_numbers(loops: Vec<Vec<(f64, f64)>>) -> Vec<f64> {
 }
 
 /// The numbers of the lines: how many lines, the sum of the speeds and of the heights, and the different x and y values.
-priv fn gcode_numbers() -> Vec<f64> needs { bloodcad.Kernel } fails { bloodcad.Error, std.Malformed } {
-    let tool = bloodcad.Engraver { cut_speed: 80.0 }
-    tool.engrave_shape(bloodcad.square(20.0, 10.0)?.cut(bloodcad.circle(d: 4.0, segments: 12)?.translate(x: 10.0, y: 5.0)?)?)?
+priv fn gcode_numbers() -> Vec<f64> needs { badbloodcad.Kernel } fails { badbloodcad.Error, std.Malformed } {
+    let tool = badbloodcad.Engraver { cut_speed: 80.0 }
+    tool.engrave_shape(badbloodcad.square(20.0, 10.0)?.cut(badbloodcad.circle(d: 4.0, segments: 12)?.translate(x: 10.0, y: 5.0)?)?)?
     let lines = std.text.split(std.text.trim(tool.gcode), "\n")
     let (speeds, heights) = (0.0f64, 0.0f64)
     let xs: Vec<f64> = []
@@ -46,14 +46,14 @@ priv fn gcode_numbers() -> Vec<f64> needs { bloodcad.Kernel } fails { bloodcad.E
 }
 
 test "the files and the paths agree with Python" {
-    provide { std.sys.SystemFs, bloodcad.Kernel.Mesh } {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } {
         let plate = std.sys.Fs.read_text("parity/files/plate.dxf")?
-        check_numbers("dxf_points", all_numbers(bloodcad.dxf_polygons(std.bytes.of_str(plate), segments: 48)?))?
-        check_numbers("dxf", shape_numbers(bloodcad.dxf(std.bytes.of_str(plate), segments: 48)?)?)?
+        check_numbers("dxf_points", all_numbers(badbloodcad.dxf_polygons(std.bytes.of_str(plate), segments: 48)?))?
+        check_numbers("dxf", shape_numbers(badbloodcad.dxf(std.bytes.of_str(plate), segments: 48)?)?)?
         let picture = std.sys.Fs.read_text("parity/files/picture.svg")?
-        check_numbers("svg_points", all_numbers(bloodcad.svg_polygons(std.bytes.of_str(picture), segments: 6)?))?
+        check_numbers("svg_points", all_numbers(badbloodcad.svg_polygons(std.bytes.of_str(picture), segments: 6)?))?
         let corners: Vec<(f64, f64, f64)> = [(0.0, 0.0, 2.0), (30.0, 0.0, 5.0), (30.0, 20.0, 0.0), (12.0, 8.0, 3.0), (0.0, 20.0, 1.0)]
-        check_numbers("corners", all_numbers([bloodcad.round_corners(corners, segments: 32)?]))?
+        check_numbers("corners", all_numbers([badbloodcad.round_corners(corners, segments: 32)?]))?
         check_numbers("gcode", gcode_numbers()?)?
     }
 }
@@ -62,12 +62,12 @@ test "the files and the paths agree with Python" {
 const FONT: str = "out/font.otf"
 
 test "a text agrees with Python" {
-    provide { std.sys.SystemFs, bloodcad.Kernel.Mesh } {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } {
         let .Ok(font) = try std.sys.Fs.read(FONT) else {
             std.test.fail_msg("$FONT does not exist. Run parity/reference.py")
             return
         }
         // Python rounds each point of a character to 1/64 mm at this size
-        check_near("text", shape_numbers(bloodcad.text("Grimoire 42 &@", font, size: 100.0)?)?, AREA, 0.02)?
+        check_near("text", shape_numbers(badbloodcad.text("Grimoire 42 &@", font, size: 100.0)?)?, AREA, 0.02)?
     }
 }

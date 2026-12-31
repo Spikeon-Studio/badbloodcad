@@ -1,5 +1,5 @@
 /// Triangles that fill polygons.
-namespace bloodcad
+namespace badbloodcad
 
 /// The point numbers of the triangles, counterclockwise from +z. The first loop has the numbers 0, 1, ..., and the next
 /// loop goes on with the next number.

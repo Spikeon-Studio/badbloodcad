@@ -1,5 +1,5 @@
 /// Booleans of many shapes.
-namespace bloodcad
+namespace badbloodcad
 
 /// Remove all the cutters from `base`.
 pub fn difference_shapes(base: Shape, cutters: Vec<Shape>) -> Shape needs { Kernel } fails { Error } {

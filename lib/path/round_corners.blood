@@ -1,5 +1,5 @@
 /// Round corners of an outline, each with its own radius.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy)
 pub struct RoundCorners {

@@ -1,5 +1,5 @@
 /// The first flat shapes, and their moves.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn shape_circle(mut t: Table, r: f64, segments: u32) -> Shape needs { Engine, Occt, Manifold } fails { Error } {
     if !Engine.is_exact() { return add_flat(mut t, Manifold.flat_circle(Manifold.flat_alloc(), r, segments_of(segments))) }

@@ -1,5 +1,5 @@
 /// The position of the elements of an SVG file.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn read_transform(text: str) -> svg.Transform { svg.parse_transform(std.bytes.of_str(text), svg.Span { start: 0, end: text.len() }) }
 

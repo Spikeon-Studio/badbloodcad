@@ -1,5 +1,5 @@
 /// Measure a solid, and make a flat shape from it.
-namespace bloodcad
+namespace badbloodcad
 
 priv fn solid_volume(mut t: Table, a: Solid) -> f64 needs { Occt, Manifold } fails { Error } {
     if solid_at(t, a)?.occ is .Some(o) { return occ_volume(ctx_of(t)?, o)? }

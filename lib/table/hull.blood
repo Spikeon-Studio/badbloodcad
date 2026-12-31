@@ -1,5 +1,5 @@
 /// The smallest convex solid around other solids or around points, and the sum of two solids.
-namespace bloodcad
+namespace badbloodcad
 
 /// The hull of solids. It is a mesh, because a hull of curved surfaces has no simple exact form.
 priv fn solid_hull(mut t: Table, items: Vec<Solid>) -> Solid needs { Occt, Manifold } fails { Error } {

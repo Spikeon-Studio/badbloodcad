@@ -1,5 +1,5 @@
 /// Change the triangles of a solid. An exact solid has no triangles, so most of these functions give it back.
-namespace bloodcad
+namespace badbloodcad
 
 /// The mesh of the solid as a new original, with a new number (see `original_id`).
 pub fn Solid.as_original(a: Solid) -> Solid needs { Kernel } fails { Error } { Kernel.remesh(a, .Original)? }

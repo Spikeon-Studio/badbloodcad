@@ -1,5 +1,5 @@
 /// Move each point of a solid with a function.
-namespace bloodcad
+namespace badbloodcad
 
 /// Move each point of the mesh. The result is a mesh. Use `refine_edges` first, so that a flat face can become curved.
 pub fn Solid.warp(a: Solid, place: ((f64, f64, f64)) -> (f64, f64, f64)) -> Solid needs { Kernel } fails { Error } {

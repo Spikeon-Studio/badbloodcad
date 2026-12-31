@@ -1,5 +1,5 @@
 /// The empty solid, and many solids in one.
-namespace bloodcad
+namespace badbloodcad
 
 /// A solid with no volume.
 pub fn empty() -> Solid needs { Kernel } fails { Error } { Kernel.empty()? }

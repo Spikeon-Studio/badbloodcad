@@ -9,9 +9,9 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
         return 2
     }
     let failed = if is_mesh {
-        provide { bloodcad.Kernel.Mesh } { write_all(dir) }
+        provide { badbloodcad.Kernel.Mesh } { write_all(dir) }
     } else {
-        provide { bloodcad.Kernel.Exact } { write_all(dir) }
+        provide { badbloodcad.Kernel.Exact } { write_all(dir) }
     }
     if failed { 1 } else { 0 }
 }
@@ -24,7 +24,7 @@ priv fn command(args: Vec<str>) -> Option<(str, bool)> {
 }
 
 /// True if a shape or a file has an error. The other files are complete.
-priv fn write_all(dir: str) -> bool needs { bloodcad.Kernel, bloodcad.Engine, std.sys.Fs, std.sys.Stdio } {
+priv fn write_all(dir: str) -> bool needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs, std.sys.Stdio } {
     let failed = false
     write(dir, mut failed, "demo_base", try demo_base())
     write(dir, mut failed, "demo_cap", try demo_cap())
@@ -68,7 +68,7 @@ priv fn write_all(dir: str) -> bool needs { bloodcad.Kernel, bloodcad.Engine, st
     place_solids({ name, move made => write(dir, mut failed, name, made) })
     mesh_solids({ name, move made => write(dir, mut failed, name, made) })
     sweep_solids({ name, move made => write(dir, mut failed, name, made) })
-    if bloodcad.Engine.is_exact() {
+    if badbloodcad.Engine.is_exact() {
         edge_solids({ name, move made => write(dir, mut failed, name, made) })
         exact_sweep_solids({ name, move made => write(dir, mut failed, name, made) })
     }
@@ -77,11 +77,11 @@ priv fn write_all(dir: str) -> bool needs { bloodcad.Kernel, bloodcad.Engine, st
         write(dir, mut failed, "sweep_tube", try swept_tube())
     }
     try { write_pictures(dir)? } catch {
-        bloodcad.Error { op, message } => report(mut failed, "the pictures: $op: $message"),
+        badbloodcad.Error { op, message } => report(mut failed, "the pictures: $op: $message"),
         e => report(mut failed, "the pictures: $e"),
     }
     try { write_parts(dir)? } catch {
-        bloodcad.Error { op, message } => report(mut failed, "the parts: $op: $message"),
+        badbloodcad.Error { op, message } => report(mut failed, "the parts: $op: $message"),
         e => report(mut failed, "the parts: $e"),
     }
     failed
@@ -92,10 +92,10 @@ priv fn report(mut failed: bool, text: str) needs { std.sys.Stdio } {
     failed = true
 }
 
-priv fn write(dir: str, mut failed: bool, name: str, made: Result<bloodcad.Solid, bloodcad.Error>) needs { bloodcad.Kernel, std.sys.Fs, std.sys.Stdio } {
+priv fn write(dir: str, mut failed: bool, name: str, made: Result<badbloodcad.Solid, badbloodcad.Error>) needs { badbloodcad.Kernel, std.sys.Fs, std.sys.Stdio } {
     match made {
         .Ok(s) => try { write_solid("$dir/$name", s)? } catch {
-            bloodcad.Error { op, message } => report(mut failed, "$name: $op: $message"),
+            badbloodcad.Error { op, message } => report(mut failed, "$name: $op: $message"),
             e => report(mut failed, "$name: $e"),
         },
         .Err(e) => report(mut failed, "$name: ${e.op}: ${e.message}"),
@@ -103,41 +103,41 @@ priv fn write(dir: str, mut failed: bool, name: str, made: Result<bloodcad.Solid
 }
 
 /// An STL file for each solid, and a STEP file for an exact solid.
-priv fn write_solid(path: str, s: bloodcad.Solid) needs { bloodcad.Kernel, std.sys.Fs } fails { bloodcad.Error, std.sys.IoError } {
+priv fn write_solid(path: str, s: badbloodcad.Solid) needs { badbloodcad.Kernel, std.sys.Fs } fails { badbloodcad.Error, std.sys.IoError } {
     std.sys.Fs.write("$path.stl", s.stl()?)?
     if s.is_exact()? { std.sys.Fs.write("$path.step", s.step()?)? }
 }
 
 /// Two pictures, and the shape of the DXF file as an SVG file.
-priv fn write_pictures(dir: str) needs { bloodcad.Kernel, std.sys.Fs } fails { bloodcad.Error, std.sys.IoError } {
+priv fn write_pictures(dir: str) needs { badbloodcad.Kernel, std.sys.Fs } fails { badbloodcad.Error, std.sys.IoError } {
     std.sys.Fs.write("$dir/base.png", demo_base()?.png()?)?
     std.sys.Fs.write("$dir/clip.png", clip_base()?.png(elev: 50.0, azim: 30.0, color: "#c9a54a", size: 600)?)?
-    let plate = bloodcad.dxf(std.sys.Fs.read("parity/files/plate.dxf")?, segments: 48)?
+    let plate = badbloodcad.dxf(std.sys.Fs.read("parity/files/plate.dxf")?, segments: 48)?
     std.sys.write_text("$dir/plate.svg", plate.svg(unit: "mm")?)?
 }
 
 /// The assembly in a STEP file, and the same parts in a 3MF file.
-priv fn write_parts(dir: str) needs { bloodcad.Kernel, std.sys.Fs } fails { bloodcad.Error, std.sys.IoError } {
-    let parts: Vec<bloodcad.Part> = [
-        bloodcad.Part { name: "base", solid: demo_base()?, color: "#c9a54a" }
-        bloodcad.Part { name: "cap <2> & \"top\"", solid: demo_cap()?, color: "#3A3D42" }
-        bloodcad.Part { name: "Schraube für ø3", solid: screw(3.0, 10.0)?.translate(x: 15.0, y: 15.0, z: 15.0)? }
+priv fn write_parts(dir: str) needs { badbloodcad.Kernel, std.sys.Fs } fails { badbloodcad.Error, std.sys.IoError } {
+    let parts: Vec<badbloodcad.Part> = [
+        badbloodcad.Part { name: "base", solid: demo_base()?, color: "#c9a54a" }
+        badbloodcad.Part { name: "cap <2> & \"top\"", solid: demo_cap()?, color: "#3A3D42" }
+        badbloodcad.Part { name: "Schraube für ø3", solid: screw(3.0, 10.0)?.translate(x: 15.0, y: 15.0, z: 15.0)? }
     ]
-    std.sys.Fs.write("$dir/parts.3mf", bloodcad.save_3mf(parts)?)?
-    if parts[0].solid.is_exact()? { std.sys.Fs.write("$dir/assembly.step", bloodcad.step_assembly("demo", parts)?)? }
+    std.sys.Fs.write("$dir/parts.3mf", badbloodcad.save_3mf(parts)?)?
+    if parts[0].solid.is_exact()? { std.sys.Fs.write("$dir/assembly.step", badbloodcad.step_assembly("demo", parts)?)? }
 }
 
 test "a solid with an error does not stop the other files" {
-    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Stdio.Capture, bloodcad.Kernel.Exact } {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Stdio.Capture, badbloodcad.Kernel.Exact } {
         std.sys.Fs.create_dir("/out")?
         let failed = false
-        write("/out", mut failed, "good", try bloodcad.cube(1.0, 2.0, 3.0))
+        write("/out", mut failed, "good", try badbloodcad.cube(1.0, 2.0, 3.0))
         assert !failed && std.sys.Fs.read("/out/good.stl")?.len() == 84 + 50 * 12
         assert std.sys.Fs.read_text("/out/good.step")?.starts_with("ISO-10303-21;")
-        write("/out", mut failed, "bad", try bloodcad.sphere(r: -1.0))
+        write("/out", mut failed, "bad", try badbloodcad.sphere(r: -1.0))
         assert failed && !std.sys.Fs.exists("/out/bad.stl")?
         failed = false
-        write("/nothing", mut failed, "lost", try bloodcad.cube(1.0, 2.0, 3.0))
+        write("/nothing", mut failed, "lost", try badbloodcad.cube(1.0, 2.0, 3.0))
         assert failed
         let text = std.sys.Stdio.CaptureControl.stderr_text()?
         assert text.contains("bad: sphere: ") && text.contains("lost: ")
@@ -145,9 +145,9 @@ test "a solid with an error does not stop the other files" {
 }
 
 test "the mesh kernel writes no STEP file" {
-    provide { std.sim.SimDisk(), std.sys.SimFs, bloodcad.Kernel.Mesh } {
+    provide { std.sim.SimDisk(), std.sys.SimFs, badbloodcad.Kernel.Mesh } {
         std.sys.Fs.create_dir("/out")?
-        write_solid("/out/a", bloodcad.cube(1.0, 2.0, 3.0)?)?
+        write_solid("/out/a", badbloodcad.cube(1.0, 2.0, 3.0)?)?
         write_parts("/out")?
         assert std.sys.Fs.exists("/out/a.stl")? && !std.sys.Fs.exists("/out/a.step")?
         assert std.sys.Fs.exists("/out/parts.3mf")? && !std.sys.Fs.exists("/out/assembly.step")?
@@ -155,7 +155,7 @@ test "the mesh kernel writes no STEP file" {
 }
 
 test "the assembly has the names of the parts" {
-    provide { std.sim.SimDisk(), std.sys.SimFs, bloodcad.Kernel.Exact } {
+    provide { std.sim.SimDisk(), std.sys.SimFs, badbloodcad.Kernel.Exact } {
         std.sys.Fs.create_dir("/out")?
         write_parts("/out")?
         let text = std.sys.Fs.read_text("/out/assembly.step")?
@@ -170,7 +170,7 @@ test "the command has a folder and the name of a kernel" {
 }
 
 test "if there is no folder, each file is an error, and the program does not stop" {
-    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Stdio.Capture, bloodcad.Kernel.Mesh } {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Stdio.Capture, badbloodcad.Kernel.Mesh } {
         assert write_all("/nothing")
         let text = std.sys.Stdio.CaptureControl.stderr_text()?
         assert text.contains("demo_base: ") && text.contains("near_mesh: ") && text.contains("the parts: ")

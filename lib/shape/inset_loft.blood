@@ -1,5 +1,5 @@
 /// A solid from the insets of a flat shape.
-namespace bloodcad
+namespace badbloodcad
 
 /// `levels`: the number of insets. `limit`: the longest time (s) for one loft of OCCT.
 @derive(Copy)

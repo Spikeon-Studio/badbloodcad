@@ -1,5 +1,5 @@
 /// Extrude a shape with round or sloped edges at the ends. This is `extrude_edges` of `badcad.contrib`.
-namespace bloodcad
+namespace badbloodcad
 
 @derive(Copy, Eq)
 pub enum EdgeStyle {
