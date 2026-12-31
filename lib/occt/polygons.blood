@@ -28,20 +28,43 @@ priv fn occ_compound(c: Ctx, ids: Vec<u32>) -> u32 needs { Occt } fails { Error 
     out
 }
 
-test "a clockwise outline with a hole and a second face" {
+/// A clockwise outline of 9 x 9 mm with a hole of 2 x 2 mm, and a triangle beside it.
+priv fn occ_polygons_two_faces() -> Shape needs { Kernel } fails { Error } {
+    polygons([
+        [(0.0, 0.0), (0.0, 9.0), (9.0, 9.0), (9.0, 0.0)],
+        [(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0)],
+        [(20.0, 0.0), (21.0, 0.0), (21.0, 1.0)],
+    ])?
+}
+
+test "polygon loops give an exact shape" {
     provide { Kernel.Exact } {
-        let s = polygons([
-            [(0.0, 0.0), (0.0, 9.0), (9.0, 9.0), (9.0, 0.0)],
-            [(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0)],
-            [(20.0, 0.0), (21.0, 0.0), (21.0, 1.0)],
-        ])?
+        let s = occ_polygons_two_faces()?
         assert s.is_exact()?
+    }
+}
+
+test "polygon loops give a shape with the area of the faces without the hole" {
+    provide { Kernel.Exact } {
+        let s = occ_polygons_two_faces()?
         assert std.f64.abs(s.area()? - 77.5) < 1e-9
+    }
+}
+
+test "polygon loops that are apart give two faces" {
+    provide { Kernel.Exact } {
+        let s = occ_polygons_two_faces()?
         assert s.decompose()?.len() == 2
+    }
+}
+
+test "a solid from polygon loops has the volume of the faces" {
+    provide { Kernel.Exact } {
+        let s = occ_polygons_two_faces()?
         assert std.f64.abs(s.extrude(2.0)?.volume()? - 155.0) < 1e-9
     }
 }
 
-test "loops with no area give an empty shape" {
+test "polygon loops with no area give an empty shape" {
     provide { Kernel.Exact } { assert polygons([[(0.0, 0.0), (1.0, 1.0)]])?.is_empty()? }
 }

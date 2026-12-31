@@ -3,7 +3,12 @@ Package {
     src: "."
     caps: []
     test_caps: [.Scheduler]
-    deps: [Dep { name: "zip", source: .Blood }, Dep { name: "svg", source: .Blood }, Dep { name: "xml", source: .Blood }]
+    deps: [
+        Dep { name: "image", source: .Blood }
+        Dep { name: "svg", source: .Blood }
+        Dep { name: "xml", source: .Blood }
+        Dep { name: "zip", source: .Blood }
+    ]
     ffi: Ffi {
         symbols: ["bc_*", "manifold_*"]
         linux: Link {

@@ -5,16 +5,66 @@ namespace badbloodcad
 /// no tolerance.
 pub fn set_tolerance(to: Tolerance) needs { Kernel } fails { Error } { Kernel.set_tolerance(to)? }
 
-test "a smaller tolerance gives more points and more triangles" {
+/// The number of points of a circle with the radius 10 as a polygon.
+priv fn tolerance_points() -> u64 needs { Kernel } fails { Error } { circle(r: 10.0)?.to_polygons()?[0].len() }
+
+/// The number of triangles of a cylinder with the radius 10.
+priv fn tolerance_triangles() -> u64 needs { Kernel } fails { Error } { cylinder(h: 1.0, r: 10.0)?.mesh()?.triangles.len() / 3 }
+
+test "a smaller curve tolerance gives a polygon more points" {
     provide { Kernel.Exact } {
-        let points = circle(r: 10.0)?.to_polygons()?[0].len()
-        let triangles = cylinder(h: 1.0, r: 10.0)?.mesh()?.triangles.len()
+        let points = tolerance_points()?
         set_tolerance(Tolerance { curve: 0.0002 })?
-        let more = circle(r: 10.0)?.to_polygons()?[0].len()
-        assert more > 2 * points && cylinder(h: 1.0, r: 10.0)?.mesh()?.triangles.len() == triangles
+        assert tolerance_points()? > 2 * points
+    }
+}
+
+test "a smaller curve tolerance does not change the triangles of a mesh" {
+    provide { Kernel.Exact } {
+        let triangles = tolerance_triangles()?
+        set_tolerance(Tolerance { curve: 0.0002 })?
+        assert tolerance_triangles()? == triangles
+    }
+}
+
+test "a smaller linear and a smaller angular tolerance give a mesh more triangles" {
+    provide { Kernel.Exact } {
+        let triangles = tolerance_triangles()?
         set_tolerance(Tolerance { linear: 0.0005, angular: 0.02 })?
-        assert cylinder(h: 1.0, r: 10.0)?.mesh()?.triangles.len() > 2 * triangles
-        // 0 changes nothing
-        assert circle(r: 10.0)?.to_polygons()?[0].len() == more
+        assert tolerance_triangles()? > 2 * triangles
+    }
+}
+
+test "a smaller linear tolerance alone gives a mesh more triangles" {
+    provide { Kernel.Exact } {
+        let triangles = tolerance_triangles()?
+        set_tolerance(Tolerance { linear: 0.0005 })?
+        assert tolerance_triangles()? > 2 * triangles
+    }
+}
+
+test "a smaller angular tolerance alone gives a mesh more triangles" {
+    provide { Kernel.Exact } {
+        let triangles = tolerance_triangles()?
+        set_tolerance(Tolerance { angular: 0.02 })?
+        assert tolerance_triangles()? > 2 * triangles
+    }
+}
+
+test "a tolerance of 0 does not change the tolerance of the curves" {
+    provide { Kernel.Exact } {
+        set_tolerance(Tolerance { curve: 0.0002 })?
+        let more = tolerance_points()?
+        set_tolerance(Tolerance { linear: 0.0005, angular: 0.02 })?
+        assert tolerance_points()? == more
+    }
+}
+
+test "a solid that has a mesh keeps it after a change of the tolerance" {
+    provide { Kernel.Exact } {
+        let a = cylinder(h: 1.0, r: 10.0)?
+        let triangles = a.mesh()?.triangle_count()
+        set_tolerance(Tolerance { linear: 0.0005, angular: 0.02 })?
+        assert a.mesh()?.triangle_count() == triangles
     }
 }

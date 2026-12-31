@@ -1,0 +1,112 @@
+/// A solid through flat shapes at different heights.
+namespace badbloodcad
+
+/// The result if it is valid, or a repaired copy of it.
+priv fn valid_or_repaired(c: Ctx, op: str, id: u32) -> u32 needs { Occt } fails { Error } {
+    if is_valid(c, id)? { return id }
+    let .Some(fixed) = repaired(c, id)? else { fail Error { op: op.clone(), message: "the result is not a valid solid" } }
+    fixed
+}
+
+priv fn loft_shapes(mut t: Table, shapes: Vec<Shape>, heights: Vec<f64>, how: LoftFaces) -> Solid needs { Engine, Occt } fails { Error } {
+    needs_exact("loft_faces")?
+    let ids: Vec<u32> = []
+    for s in shapes {
+        let .Some(id) = shape_at(t, s)?.occ else { fail Error { op: "loft_faces", message: "a shape is not exact" } }
+        ids.push(id)
+    }
+    // two insets of one outline can have a different number of edges
+    let pairs: i32 = if how.same_edges { AS_THEY_ARE } else if ids.len() == 2 || how.by_corners { BY_CORNERS } else { BY_OCCT }
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    let r: i32 = if how.ruled { 1 } else { 0 }
+    must(c, "loft_faces", Occt.loft_shapes(c, ids, heights, r, pairs, how.limit, mut id))?
+    let good = valid_or_repaired(c, "loft_faces", id)?
+    add_exact(mut t, good)
+}
+
+test "the error of a loft through faces without the exact kernel has the name of the function" {
+    provide { Kernel.Mesh } {
+        let a = square(1.0, 1.0)?
+        assert refused_because(try Kernel.loft_faces([a, a], [0.0, 1.0], LoftFaces {})) == "loft_faces: this function needs the exact kernel"
+    }
+}
+
+/// A loft of the kernel through circles with a radius of 2, 1, and 2 mm.
+priv fn loft_of_circles(how: LoftFaces) -> Solid needs { Kernel } fails { Error } {
+    Kernel.loft_faces([circle(r: 2.0)?, circle(r: 1.0)?, circle(r: 2.0)?], [0.0, 3.0, 6.0], how)?
+}
+
+test "ruled makes two cones from the faces of a loft, and without it the side is smooth" {
+    provide { Kernel.Exact } {
+        assert near(loft_of_circles(LoftFaces { ruled: true })?.volume()?, 14.0 * std.f64.PI)
+        // the radius is the parabola 1 + u^2 / 9, with u from -3 to 3
+        assert near(loft_of_circles(LoftFaces {})?.volume()?, 11.2 * std.f64.PI)
+    }
+}
+
+/// The volume of a loft of the kernel between a square of 4 mm and the same square after a rotation by 90 degrees.
+priv fn loft_of_turned(same_edges: bool) -> f64 needs { Kernel } fails { Error } {
+    let a = square(4.0, 4.0, center: true)?
+    Kernel.loft_faces([a, a.rotate(90.0)?], [0.0, 3.0], LoftFaces { ruled: true, same_edges: same_edges })?.volume()?
+}
+
+test "same_edges sets if a loft through faces joins the edges with the same number or the edges that are near" {
+    provide { Kernel.Exact } { assert near(loft_of_turned(false)?, 48.0) && near(loft_of_turned(true)?, 32.0) }
+}
+
+/// A loft of the kernel from round corners to sharp corners, and back.
+priv fn loft_of_corners(by_corners: bool) -> Result<Solid, Error> needs { Kernel } fails { Error } {
+    let outline = square(20.0, 20.0, center: true)?.offset(2.0, join: .Round)?
+    let inner = outline.offset(-3.0, join: .Round)?
+    try Kernel.loft_faces([outline, inner, outline], [0.0, 3.0, 6.0], LoftFaces { ruled: true, by_corners: by_corners })
+}
+
+test "a loft through three faces with by_corners can lose a corner" {
+    provide { Kernel.Exact } { assert loft_of_corners(true)? is .Ok(_) }
+}
+
+test "a loft through three faces without by_corners can not lose a corner" {
+    provide { Kernel.Exact } { assert refused_because(loft_of_corners(false)?) == "loft_faces: OCCT can not make the loft" }
+}
+
+test "a loft through faces stops at the time limit" {
+    provide { Kernel.Exact } { assert refused_because(try loft_of_circles(LoftFaces { limit: 0.000001 })) == "loft_faces: OCCT gave no result in 1 s" }
+}
+
+test "a loft through faces needs exact shapes" {
+    provide { Kernel.Exact } {
+        let a = square(4.0, 4.0)?
+        assert refused_because(try Kernel.loft_faces([a, a.offset(1.0, join: .Square)?], [0.0, 1.0], LoftFaces {})) == "loft_faces: a shape is not exact"
+    }
+}
+
+/// The result of `valid_or_repaired` for a cube of 1 mm from its first `corners` / 3 triangles, and the number of the cube.
+priv fn loft_repair(corners: u64, inside_out: bool) -> (Result<u32, Error>, u32) needs { Occt, Manifold } fails { Error } {
+    let m = open_table()
+    defer close_table(move m)
+    std.sync.Mutex.with(m) { mut t =>
+        let c = ctx_of(t)?
+        let b = if inside_out { turned(block_mesh(1.0, 1.0, 1.0)) } else { block_mesh(1.0, 1.0, 1.0) }
+        b.triangles.truncate(corners)
+        let id: u32 = 0
+        must(c, "cube", Occt.solid_of_triangles(c, b.points, b.triangles, mut id))?
+        (try valid_or_repaired(c, "cube", id), id)
+    }
+}
+
+test "a valid solid needs no repair" {
+    provide { Occt, Manifold } {
+        let (found, id) = loft_repair(36, false)?
+        let assert .Ok(same) = found
+        assert same == id
+    }
+}
+
+test "a cube without its last two triangles is an error, because its repair is not a solid" {
+    provide { Occt, Manifold } { assert refused_because(loft_repair(30, false)?.0) == "cube: the result is not a valid solid" }
+}
+
+test "a solid that OCCT can not repair is an error with the name of the function" {
+    provide { Occt, Manifold } { assert refused_because(loft_repair(30, true)?.0) == "cube: the result is not a valid solid" }
+}

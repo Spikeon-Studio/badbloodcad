@@ -28,51 +28,154 @@ pub fn text(letters: str, font: Vec<u8>, options: Text = Text {}) -> Shape needs
     polygons([[plus(p, to) for p in l] for l in loops], fill: .NonZero)?
 }
 
-/// The outlines from the numbers of `letter_numbers`.
-priv fn letter_loops(numbers: Vec<f64>, scale: f64, segments: u32) -> Vec<Vec<(f64, f64)>> {
-    let p = PolyPath { segments }
-    let i: u64 = 0
-    while i < numbers.len() {
-        let kind = numbers[i].to_u64()
-        let n = std.num.max(kind, 1)
-        let points: Vec<(f64, f64)> = [(numbers[i + 1 + 2 * k] * scale, numbers[i + 2 + 2 * k] * scale) for k in 0..n]
-        match kind {
-            0 => p.move_to(points[0]),
-            1 => p.line_to(points[0]),
-            _ => p.curve_to(points),
-        }
-        i += 1 + 2 * n
+test "the text O has the area of its frame in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = text("O", test_font(), size: 100.0)?
+        assert near(a.area()?, 60.0 * 70.0 - 40.0 * 50.0)
     }
-    p.close()
-    let out = p.polygons.clone()
-    for i in 0..out.len() {
-        // a font can give the first point again at the end of an outline
-        let last = out[i].len() - 1
-        if last > 0 && out[i][0] == out[i][last] { out[i].truncate(last) }
+}
+
+test "the text O has the area of its frame in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = text("O", test_font(), size: 100.0)?
+        assert near(a.area()?, 60.0 * 70.0 - 40.0 * 50.0)
     }
-    out
 }
 
-priv fn check_text() needs { Kernel } fails { Error } {
-    let a = text("O", test_font(), size: 100.0)?
-    assert near(a.area()?, 60.0 * 70.0 - 40.0 * 50.0) && is_box(a.bounds()?, [20.0, -90.0, 0.0, 80.0, -20.0, 0.0])
-    // the text starts at the first line of a letter, and not at a space
-    assert is_box(text(" O", test_font(), size: 100.0)?.bounds()?, [20.0, -90.0, 0.0, 80.0, -20.0, 0.0])
-    // the area below a quadratic curve is 2/3 of the area of its box, and the lines of the curve are inside it
-    let d = text("D", test_font(), size: 100.0, segments: 200)?
-    assert std.f64.abs(d.area()? - 70.0 * 60.0 * 2.0 / 3.0) < 0.2
-    let line = text("O D", test_font(), size: 100.0, segments: 200)?
-    assert near(line.area()?, a.area()? + d.area()?) && is_box(line.bounds()?, [20.0, -90.0, 0.0, 190.0, -20.0, 0.0])
-    assert text(" ", test_font())?.is_empty()? && text("", test_font())?.is_empty()?
-    assert refused_because(try text("O", test_font(), size: 0.0)) == "text: the size must be more than 0"
+test "the text O starts at 0.2 of the size from the left and from the top in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = text("O", test_font(), size: 100.0)?
+        assert is_box(a.bounds()?, [20.0, -90.0, 0.0, 80.0, -20.0, 0.0])
+    }
 }
 
-test "a text becomes a shape" {
-    provide { Kernel.Exact } { check_text()? }
-    provide { Kernel.Mesh } { check_text()? }
+test "the text O starts at 0.2 of the size from the left and from the top in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = text("O", test_font(), size: 100.0)?
+        assert is_box(a.bounds()?, [20.0, -90.0, 0.0, 80.0, -20.0, 0.0])
+    }
 }
 
-test "the outlines of the numbers" {
-    let v = letter_loops([0.0, 0.0, 0.0, 1.0, 4.0, 0.0, 2.0, 4.0, 4.0, 0.0, 4.0, 1.0, 0.0, 0.0, 0.0, 9.0, 9.0], 0.5, 2)
-    assert v == [[(0.0, 0.0), (2.0, 0.0), (1.5, 1.5), (0.0, 2.0)]]
+test "a text has the size 10 if the caller gives no size in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(text("O", test_font())?.bounds()?, [2.0, -9.0, 0.0, 8.0, -2.0, 0.0])
+    }
+}
+
+test "a text has the size 10 if the caller gives no size in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(text("O", test_font())?.bounds()?, [2.0, -9.0, 0.0, 8.0, -2.0, 0.0])
+    }
+}
+
+test "a text starts at the first line of a letter and not at a space in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(text(" O", test_font(), size: 100.0)?.bounds()?, [20.0, -90.0, 0.0, 80.0, -20.0, 0.0])
+    }
+}
+
+test "a text starts at the first line of a letter and not at a space in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(text(" O", test_font(), size: 100.0)?.bounds()?, [20.0, -90.0, 0.0, 80.0, -20.0, 0.0])
+    }
+}
+
+test "the text D with 200 segments has the area below its curve in the exact kernel" {
+    provide { Kernel.Exact } {
+        // the area below a quadratic curve is 2/3 of the area of its box, and the lines of the curve are inside it
+        let d = text("D", test_font(), size: 100.0, segments: 200)?
+        assert std.f64.abs(d.area()? - 70.0 * 60.0 * 2.0 / 3.0) < 0.2
+    }
+}
+
+test "the text D with 200 segments has the area below its curve in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        // the area below a quadratic curve is 2/3 of the area of its box, and the lines of the curve are inside it
+        let d = text("D", test_font(), size: 100.0, segments: 200)?
+        assert std.f64.abs(d.area()? - 70.0 * 60.0 * 2.0 / 3.0) < 0.2
+    }
+}
+
+test "the curve of the text D has 8 segments if the caller gives no segments in the exact kernel" {
+    provide { Kernel.Exact } {
+        // n lines lose 1 / (n * n) of the area below a quadratic curve
+        let d = text("D", test_font(), size: 100.0)?
+        assert near(d.area()?, 70.0 * 60.0 * 2.0 / 3.0 * (1.0 - 1.0 / 64.0))
+    }
+}
+
+test "the curve of the text D has 8 segments if the caller gives no segments in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        // n lines lose 1 / (n * n) of the area below a quadratic curve
+        let d = text("D", test_font(), size: 100.0)?
+        assert near(d.area()?, 70.0 * 60.0 * 2.0 / 3.0 * (1.0 - 1.0 / 64.0))
+    }
+}
+
+test "the text O D has the area of its two letters in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = text("O", test_font(), size: 100.0)?
+        let d = text("D", test_font(), size: 100.0, segments: 200)?
+        let line = text("O D", test_font(), size: 100.0, segments: 200)?
+        assert near(line.area()?, a.area()? + d.area()?)
+    }
+}
+
+test "the text O D has the area of its two letters in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = text("O", test_font(), size: 100.0)?
+        let d = text("D", test_font(), size: 100.0, segments: 200)?
+        let line = text("O D", test_font(), size: 100.0, segments: 200)?
+        assert near(line.area()?, a.area()? + d.area()?)
+    }
+}
+
+test "the text O D has the width of its letters and of the space in the exact kernel" {
+    provide { Kernel.Exact } {
+        let line = text("O D", test_font(), size: 100.0, segments: 200)?
+        assert is_box(line.bounds()?, [20.0, -90.0, 0.0, 190.0, -20.0, 0.0])
+    }
+}
+
+test "the text O D has the width of its letters and of the space in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let line = text("O D", test_font(), size: 100.0, segments: 200)?
+        assert is_box(line.bounds()?, [20.0, -90.0, 0.0, 190.0, -20.0, 0.0])
+    }
+}
+
+test "a text with only a space is an empty shape in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert text(" ", test_font())?.is_empty()?
+    }
+}
+
+test "a text with only a space is an empty shape in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert text(" ", test_font())?.is_empty()?
+    }
+}
+
+test "a text without letters is an empty shape in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert text("", test_font())?.is_empty()?
+    }
+}
+
+test "a text without letters is an empty shape in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert text("", test_font())?.is_empty()?
+    }
+}
+
+test "a text with the size 0 is an error in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert refused_because(try text("O", test_font(), size: 0.0)) == "text: the size must be more than 0"
+    }
+}
+
+test "a text with the size 0 is an error in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try text("O", test_font(), size: 0.0)) == "text: the size must be more than 0"
+    }
 }

@@ -50,37 +50,51 @@ priv fn solid_curvature(mut t: Table, a: Solid) -> Curvature needs { Occt, Manif
     out
 }
 
-test "a mesh with 3 points for each triangle becomes closed" {
+/// The mesh of a block of 2 x 3 x 4 mm, with 3 points for each of its first `corners` / 3 triangles.
+priv fn remesh_soup(corners: u64) -> Mesh {
     let b = block_mesh(2.0, 3.0, 4.0)
-    let soup = Mesh { points: [], triangles: [i for i in 0..36] }
+    let soup = Mesh { points: [], triangles: [i for i in 0..corners] }
     for k in b.triangles { push_all(mut soup.points, [b.points[3 * k], b.points[3 * k + 1], b.points[3 * k + 2]]) }
-    provide { Occt, Manifold, Engine.Manifold } {
-        let m = open_table()
-        defer close_table(move m)
-        let ran = std.sync.Mutex.with(m) { mut t =>
-            let s = solid_of_mesh(mut t, soup)?
-            assert solid_volume(mut t, s)? == 24.0 && Manifold.point_count(man_at(mut t, s)?) == 8
-            assert solid_is_empty(t, solid_of_mesh(mut t, Mesh { points: [], triangles: [] })?)?
-            let lost = Mesh { points: soup.points.clone(), triangles: [0, 1, 99] }
-            assert (try solid_of_mesh(mut t, lost)) is .Err(_)
-            soup.triangles.truncate(33)
-            assert (try solid_of_mesh(mut t, soup)) is .Err(_)
-            true
-        }
-        assert ran
+    soup
+}
+
+test "a mesh with 3 points for each triangle becomes closed" {
+    provide { Kernel.Mesh } { assert Kernel.of_mesh(remesh_soup(36))?.volume()? == 24.0 }
+}
+
+test "the points of a mesh at one place become one point" {
+    provide { Kernel.Mesh } { assert Kernel.of_mesh(remesh_soup(36))?.num_vert()? == 8 }
+}
+
+test "the kernel makes an empty solid from a mesh with no triangles" {
+    provide { Kernel.Mesh } { assert Kernel.of_mesh(Mesh { points: [], triangles: [] })?.is_empty()? }
+}
+
+test "a mesh with a triangle that has no point is an error" {
+    provide { Kernel.Mesh } { assert refused_because(try Kernel.of_mesh(Mesh { points: remesh_soup(36).points, triangles: [0, 1, 99] })) == "mesh: a triangle does not have 3 points of the mesh" }
+}
+
+test "a mesh that lost a triangle is an error" { provide { Kernel.Mesh } { assert refused_because(try Kernel.of_mesh(remesh_soup(33))) == "mesh: the mesh is not a closed manifold" } }
+
+/// The curvature of a ball with a radius of 2 mm.
+priv fn remesh_ball() -> Curvature needs { Kernel } fails { Error } { Kernel.curvature(sphere(r: 2.0, segments: 128)?)? }
+
+priv fn remesh_mean(values: Vec<f64>) -> f64 { values.fold(0.0, { sum, x => sum + x }) / values.len().to_f64() }
+
+test "the curvature of a ball has a value for each point of its mesh" {
+    provide { Kernel.Mesh } {
+        let c = remesh_ball()?
+        let n = c.gaussian.len()
+        assert n > 1000 && c.mean.len() == n && c.mesh.points.len() == 3 * n
     }
 }
 
-test "a ball of 2 mm has the Gaussian curvature 1/4 and the mean curvature 1" {
-    provide { Kernel.Mesh } {
-        let c = Kernel.curvature(sphere(r: 2.0, segments: 128)?)?
-        let n = c.gaussian.len()
-        assert n > 1000 && c.mean.len() == n && c.mesh.points.len() == 3 * n && c.mesh.is_closed()
-        let (gaussian, mean): (f64, f64) = (0.0, 0.0)
-        for i in 0..n {
-            gaussian += c.gaussian[i] / n.to_f64()
-            mean += c.mean[i] / n.to_f64()
-        }
-        assert std.f64.abs(gaussian - 0.25) < 0.01 && std.f64.abs(mean - 1.0) < 0.02
-    }
+test "the mesh with the curvature of a ball is closed" { provide { Kernel.Mesh } { assert remesh_ball()?.mesh.is_closed() } }
+
+test "a ball of 2 mm has the Gaussian curvature 1/4" {
+    provide { Kernel.Mesh } { assert std.f64.abs(remesh_mean(remesh_ball()?.gaussian) - 0.25) < 0.01 }
+}
+
+test "a ball of 2 mm has the mean curvature 1" {
+    provide { Kernel.Mesh } { assert std.f64.abs(remesh_mean(remesh_ball()?.mean) - 1.0) < 0.02 }
 }

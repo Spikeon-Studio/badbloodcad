@@ -30,33 +30,97 @@ pub fn Shape.evolve(a: Shape, by: Evolve) -> Solid needs { Kernel } fails { Erro
     Kernel.evolve(a, [.Through((r - c, c), (r, r))], by.limit)?
 }
 
-test "a straight profile makes a roof, and a round profile makes a round edge" {
+/// The plate of 20 x 12 mm for the profiles.
+priv fn evolve_plate() -> Shape needs { Kernel } fails { Error } { square(20.0, 12.0)? }
+
+test "evolve with a sloped line gives an exact solid" {
     provide { Kernel.Exact } {
-        let plate = square(20.0, 12.0)?
-        // the sides go in by 2 at the height 3
-        let roof = plate.evolve(profile: [.To(2.0, 3.0)])?
-        assert roof.is_exact()? && near(roof.volume()?, 3.0 * (240.0 + 16.0 * 8.0 + 4.0 * 18.0 * 10.0) / 6.0)
-        // an outline that becomes larger gets round corners: a cone with the radius 1 at each corner
-        let out = plate.evolve(profile: [.To(-1.0, 2.0)])?
-        assert near(out.volume()?, 480.0 + 64.0 + 2.0 / 3.0 * std.f64.PI) && near(out.bounds()?.x0, -1.0)
-        // two parts, and a profile with an arc
-        let two = circle(r: 5.0)?.add(circle(r: 5.0)?.translate(x: 20.0)?)?.evolve(profile: [.To(0.0, 1.0), .Through((0.5, 1.8), (1.0, 2.0))])?
-        assert two.decompose()?.len() == 2 && near(two.bounds()?.z1, 2.0)
-        // the top edge is a quarter of a circle
+        let roof = evolve_plate()?.evolve(profile: [.To(2.0, 3.0)])?
+        assert roof.is_exact()?
+    }
+}
+
+// the sides go in by 2 at the height 3
+test "evolve with a sloped line has the volume of a roof with a flat top" {
+    provide { Kernel.Exact } {
+        let roof = evolve_plate()?.evolve(profile: [.To(2.0, 3.0)])?
+        assert near(roof.volume()?, 3.0 * (240.0 + 16.0 * 8.0 + 4.0 * 18.0 * 10.0) / 6.0)
+    }
+}
+
+test "evolve makes a part of a cone at each corner if the outline becomes larger" {
+    provide { Kernel.Exact } {
+        let out = evolve_plate()?.evolve(profile: [.To(-1.0, 2.0)])?
+        assert near(out.volume()?, 480.0 + 64.0 + 2.0 / 3.0 * std.f64.PI)
+    }
+}
+
+test "evolve with a negative inset is larger than the plate" {
+    provide { Kernel.Exact } {
+        let out = evolve_plate()?.evolve(profile: [.To(-1.0, 2.0)])?
+        assert near(out.bounds()?.x0, -1.0)
+    }
+}
+
+/// Two discs after a profile with a line and an arc.
+priv fn evolve_two_discs() -> Solid needs { Kernel } fails { Error } {
+    let discs = circle(r: 5.0)?.add(circle(r: 5.0)?.translate(x: 20.0)?)?
+    discs.evolve(profile: [.To(0.0, 1.0), .Through((0.5, 1.8), (1.0, 2.0))])?
+}
+
+test "evolve makes one body from each face of the shape" {
+    provide { Kernel.Exact } {
+        let two = evolve_two_discs()?
+        assert two.decompose()?.len() == 2
+    }
+}
+
+test "evolve ends at the height of the last arc of the profile" {
+    provide { Kernel.Exact } {
+        let two = evolve_two_discs()?
+        assert near(two.bounds()?.z1, 2.0)
+    }
+}
+
+test "evolve with a round edge has the height of the radius" {
+    provide { Kernel.Exact } {
+        let round = evolve_plate()?.offset(3.0, join: .Round)?.evolve(round: 2.0)?
+        assert near(round.bounds()?.z1, 2.0)
+    }
+}
+
+test "evolve with a round edge gives the solid of round_top" {
+    provide { Kernel.Exact } {
+        let plate = evolve_plate()?
         let round = plate.offset(3.0, join: .Round)?.evolve(round: 2.0)?
-        assert near(round.bounds()?.z1, 2.0) && near(round.volume()?, plate.offset(3.0, join: .Round)?.round_top(2.0)?.volume()?)
-        let sharp = plate.evolve(round: 2.0)?
+        assert near(round.volume()?, plate.offset(3.0, join: .Round)?.round_top(2.0)?.volume()?)
+    }
+}
+
+test "evolve makes a round edge on a plate with sharp corners" {
+    provide { Kernel.Exact } {
+        let sharp = evolve_plate()?.evolve(round: 2.0)?
         // the mean of the area (20 - 2 d)(12 - 2 d) over the quarter circle
         let (d1, d2) = (2.0 - std.f64.PI / 2.0, 10.0 / 3.0 * 2.0 - 2.0 * std.f64.PI)
         assert std.f64.abs(sharp.volume()? - 2.0 * (240.0 - 64.0 * d1 + 4.0 * d2)) < 1e-3
     }
 }
 
-test "a wrong profile is an error" {
+test "evolve stops OCCT at the time limit" {
+    provide { Kernel.Exact } {
+        let a = evolve_plate()?
+        assert refused_because(try a.evolve(profile: [.To(2.0, 3.0)], limit: 1e-6)) == "evolve: OCCT gave no result in 1 s"
+    }
+}
+
+test "evolve with no profile and no round edge is an error" {
     provide { Kernel.Exact } {
         let a = square(4.0, 4.0)?
         assert refused_because(try a.evolve(profile: [])) == "evolve: give a profile or a round edge"
     }
+}
+
+test "evolve on a mesh is an error" {
     provide { Kernel.Mesh } {
         assert refused_because(try square(4.0, 4.0)?.evolve(profile: [.To(1.0, 1.0)])) == "evolve: the shape is not exact"
     }

@@ -58,24 +58,122 @@ priv fn bezier(points: Vec<(f64, f64)>, t: f64) -> (f64, f64) {
     v[0]
 }
 
-test "an outline with lines and a curve" {
+/// A closed path with a line of 4 mm and a quadratic curve with 4 segments, from (0, 0) to (0, 4).
+priv fn path_with_curve() -> PolyPath {
     let p = PolyPath { segments: 4 }
     p.move_to((0.0, 0.0))
     p.line_to((4.0, 0.0))
     p.curve_to([(4.0, 4.0), (0.0, 4.0)])
     p.close()
-    // the middle of the curve is a quarter of each end, and a half of the control point
-    assert p.open.is_empty() && p.polygons.len() == 1 && p.polygons[0].len() == 6 && p.polygons[0][3] == (3.0, 3.0)
-    // after `close`, the next line starts at the first point of the outline
+    p
+}
+
+test "a PolyPath that is closed has one outline and no open points" {
+    let p = path_with_curve()
+    assert p.open.is_empty() && p.polygons.len() == 1
+}
+
+test "a PolyPath gives a curve with 4 segments 4 points after its start" {
+    let p = path_with_curve()
+    assert p.polygons[0].len() == 6
+}
+
+test "a PolyPath gives a curve 32 points after its start if the caller gives no segments" {
+    let p = PolyPath {}
+    p.curve_to([(4.0, 4.0), (0.0, 4.0)])
+    assert p.open.len() == 33
+}
+
+test "the middle of a quadratic curve of a PolyPath is a quarter of each end and a half of the control point" {
+    let p = path_with_curve()
+    assert p.polygons[0][3] == (3.0, 3.0)
+}
+
+test "the first line of a PolyPath starts at (0, 0) if there is no move_to" {
+    let p = PolyPath {}
+    p.line_to((4.0, 1.0))
+    assert p.open == [(0.0, 0.0), (4.0, 1.0)]
+}
+
+test "the first line of a PolyPath starts at the x and the y that the caller gives" {
+    let p = PolyPath { x: 1.0, y: 2.0 }
+    p.line_to((4.0, 1.0))
+    assert p.open == [(1.0, 2.0), (4.0, 1.0)]
+}
+
+test "a PolyPath continues the open points that the caller gives" {
+    let p = PolyPath { open: [(1.0, 1.0), (2.0, 1.0)] }
+    p.line_to((2.0, 2.0))
+    assert p.open == [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0)]
+}
+
+test "a PolyPath adds an outline after the outlines that the caller gives" {
+    let first: Vec<(f64, f64)> = [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0)]
+    let p = PolyPath { polygons: [first.clone()] }
+    p.line_to((4.0, 1.0))
+    p.close()
+    assert p.polygons == [first, [(0.0, 0.0), (4.0, 1.0)]]
+}
+
+test "a line of a PolyPath after move_to starts at the point of move_to" {
+    let p = PolyPath {}
+    p.move_to((9.0, 8.0))
+    p.line_to((4.0, 1.0))
+    assert p.open == [(9.0, 8.0), (4.0, 1.0)]
+}
+
+test "a line of a PolyPath starts at the end of the curve before it" {
+    let p = PolyPath { segments: 1 }
+    p.curve_to([(4.0, 4.0), (0.0, 4.0)])
+    p.line_to((9.0, 9.0))
+    assert p.open == [(0.0, 0.0), (0.0, 4.0), (9.0, 9.0)]
+}
+
+test "a line of a PolyPath after close starts at the first point of the closed outline" {
+    let p = path_with_curve()
     p.line_to((0.0, -1.0))
     assert p.open == [(0.0, 0.0), (0.0, -1.0)]
+}
+
+test "move_to closes the open outline of a PolyPath" {
+    let p = path_with_curve()
+    p.line_to((0.0, -1.0))
     p.move_to((9.0, 9.0))
-    p.close()
-    p.curve_to([])
     assert p.polygons.len() == 2 && p.open.is_empty()
 }
 
-test "a cubic curve" {
-    let v: Vec<(f64, f64)> = [(0.0, 0.0), (0.0, 8.0), (8.0, 8.0), (8.0, 0.0)]
-    assert bezier(v, 0.0) == (0.0, 0.0) && bezier(v, 1.0) == (8.0, 0.0) && bezier(v, 0.5) == (4.0, 6.0) && bezier(v, 0.25) == (1.25, 4.5)
+test "close makes no outline if a PolyPath has no open points" {
+    let p = path_with_curve()
+    p.move_to((9.0, 9.0))
+    p.close()
+    assert p.polygons.len() == 1
+}
+
+test "curve_to makes no line if the caller gives no points" {
+    let p = path_with_curve()
+    p.curve_to([])
+    assert p.open.is_empty()
+}
+
+/// A cubic curve that is 8 mm wide and 6 mm high.
+priv fn path_cubic() -> Vec<(f64, f64)> { [(0.0, 0.0), (0.0, 8.0), (8.0, 8.0), (8.0, 0.0)] }
+
+test "a Bezier curve starts at its first point" {
+    let v = path_cubic()
+    assert bezier(v, 0.0) == (0.0, 0.0)
+}
+
+test "a Bezier curve ends at its last point" {
+    let v = path_cubic()
+    assert bezier(v, 1.0) == (8.0, 0.0)
+}
+
+test "the middle of a cubic Bezier curve is at 3/4 of the height of its control points" {
+    let v = path_cubic()
+    assert bezier(v, 0.5) == (4.0, 6.0)
+}
+
+test "a cubic Bezier curve goes through (1.25, 4.5) at the part 0.25" {
+    let v = path_cubic()
+    assert bezier(v, 0.25) == (1.25, 4.5)
 }

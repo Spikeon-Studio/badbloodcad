@@ -70,25 +70,82 @@ priv fn svg_node(token: xml.Token, buffer: [u8]) -> SvgNode {
     out
 }
 
-test "the elements of a file" {
-    let e = svg_tree(std.bytes.of_str("<?xml version='1.0'?><!-- a --><svg xmlns='x'><g id='a'><path d='M0&#32;0'/>\n</g><p:use p:href=\"#a\"/></svg>"))?
-    assert e.children.len() == 2 && e.children[1].name == "use" && e.children[1].get("href") == "#a" && e.get("id") == ""
-    let assert .Some(g) = e.with_id("a")
-    assert g.children[0].get("d") == "M0 0" && e.with_id("b") is .None
+/// The root of a file with an XML header, a comment, a group with a path, and an element with prefixes.
+priv fn svg_small_tree() -> SvgNode fails { Error } {
+    svg_tree(std.bytes.of_str("<?xml version='1.0'?><!-- a --><svg xmlns='x'><g id='a'><path d='M0&#32;0'/>\n</g><p:use p:href=\"#a\"/></svg>"))?
 }
 
-test "a hidden element" {
+test "the root of an SVG file has the elements below it, but no comments and no text" {
+    let e = svg_small_tree()?
+    assert e.children.len() == 2
+}
+
+test "the name of an SVG element has no prefix" {
+    let e = svg_small_tree()?
+    assert e.children[1].name == "use"
+}
+
+test "the name of an SVG attribute has no prefix" {
+    let e = svg_small_tree()?
+    assert e.children[1].get("href") == "#a"
+}
+
+test "an SVG attribute that is not in the element is an empty text" {
+    let e = svg_small_tree()?
+    assert e.get("id") == ""
+}
+
+test "with_id finds an SVG element below the root" {
+    let e = svg_small_tree()?
+    let assert .Some(g) = e.with_id("a")
+    assert g.name == "g"
+}
+
+test "the number of a character in an SVG attribute becomes the character" {
+    let e = svg_small_tree()?
+    let g = e.children[0].clone()
+    assert g.children[0].get("d") == "M0 0"
+}
+
+test "with_id finds no SVG element for an id that is not in the file" {
+    let e = svg_small_tree()?
+    assert e.with_id("b") is .None
+}
+
+test "with_id finds the SVG element itself" {
+    let assert .Some(e) = SvgNode { name: "g", attributes: [("id", "a")] }.with_id("a")
+    assert e.name == "g"
+}
+
+test "an SVG element with the attribute display='none' is hidden" {
     assert SvgNode { name: "g", attributes: [("display", "none")] }.is_hidden()
+}
+
+test "an SVG element with 'display: none' in its style is hidden" {
     assert SvgNode { name: "g", attributes: [("style", "fill:red; display: none")] }.is_hidden()
+}
+
+test "an SVG element without a fill is not hidden" {
     assert !SvgNode { name: "g", attributes: [("style", "fill:none")] }.is_hidden()
 }
 
-test "a file that is not SVG is an error" {
-    for (text, why) in [
-        ("<svg><g></svg></g>", "svg: the XML elements do not match"), ("", "svg: the XML elements do not match"),
-        ("<svg/><svg/>", "svg: the XML elements do not match"), ("<svg", "svg: the file is not valid XML"),
-        ("<html/>", "svg: the first element is 'html', not 'svg'"),
-    ] { assert refused_because(try svg_tree(std.bytes.of_str(text))) == why }
-    // the direct reader gives the root, or nothing
+/// The error for a file with this text.
+priv fn svg_refused_tree(text: str) -> str { refused_because(try svg_tree(std.bytes.of_str(text))) }
+
+test "an SVG file with end tags in the wrong order is an error" {
+    assert svg_refused_tree("<svg><g></svg></g>") == "svg: the XML elements do not match"
+}
+
+test "an empty SVG file is an error" { assert svg_refused_tree("") == "svg: the XML elements do not match" }
+
+test "an SVG file with two roots is an error" { assert svg_refused_tree("<svg/><svg/>") == "svg: the XML elements do not match" }
+
+test "an SVG file with a tag that does not end is an error" { assert svg_refused_tree("<svg") == "svg: the file is not valid XML" }
+
+test "an HTML file is not an SVG file" {
+    assert svg_refused_tree("<html/>") == "svg: the first element is 'html', not 'svg'"
+}
+
+test "svg_nodes gives no root for an end tag without a start tag" {
     assert (try svg_nodes(std.bytes.of_str("</g>"))) is .Ok(.None)
 }

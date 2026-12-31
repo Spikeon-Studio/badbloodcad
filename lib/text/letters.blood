@@ -1,0 +1,50 @@
+/// The outlines of the letters of a text.
+namespace badbloodcad
+
+/// The outlines from the numbers of `letter_numbers`.
+priv fn letter_loops(numbers: Vec<f64>, scale: f64, segments: u32) -> Vec<Vec<(f64, f64)>> {
+    let p = PolyPath { segments }
+    let i: u64 = 0
+    while i < numbers.len() {
+        let kind = numbers[i].to_u64()
+        let n = std.num.max(kind, 1)
+        let points: Vec<(f64, f64)> = [(numbers[i + 1 + 2 * k] * scale, numbers[i + 2 + 2 * k] * scale) for k in 0..n]
+        match kind {
+            0 => p.move_to(points[0]),
+            1 => p.line_to(points[0]),
+            _ => p.curve_to(points),
+        }
+        i += 1 + 2 * n
+    }
+    p.close()
+    let out = p.polygons.clone()
+    for i in 0..out.len() {
+        // a font can give the first point again at the end of an outline
+        let last = out[i].len() - 1
+        if last > 0 && out[i][0] == out[i][last] { out[i].truncate(last) }
+    }
+    out
+}
+
+test "letter_loops applies the scale to each point" {
+    assert letter_loops([0.0, 0.0, 0.0, 1.0, 4.0, 0.0, 1.0, 4.0, 2.0], 0.5, 2) == [[(0.0, 0.0), (2.0, 0.0), (2.0, 1.0)]]
+}
+
+test "letter_loops divides a curve into as many lines as the caller gives segments" {
+    // the middle of the curve is a quarter of each end and a half of the control point
+    assert letter_loops([0.0, 0.0, 0.0, 2.0, 4.0, 4.0, 0.0, 4.0], 1.0, 2) == [[(0.0, 0.0), (2.0, 3.0), (0.0, 4.0)]]
+}
+
+test "letter_loops removes the last point of an outline if it is the first point again" {
+    let v = letter_loops([0.0, 0.0, 0.0, 1.0, 4.0, 0.0, 1.0, 4.0, 2.0, 1.0, 0.0, 0.0], 1.0, 2)
+    assert v == [[(0.0, 0.0), (4.0, 0.0), (4.0, 2.0)]]
+}
+
+test "letter_loops gives no outline for one point after an outline" {
+    assert letter_loops([0.0, 0.0, 0.0, 1.0, 4.0, 0.0, 1.0, 4.0, 2.0, 0.0, 9.0, 9.0], 1.0, 2).len() == 1
+}
+
+test "letter_loops applies the scale also to the points of a curve" {
+    let v = letter_loops([0.0, 0.0, 0.0, 1.0, 4.0, 0.0, 2.0, 4.0, 4.0, 0.0, 4.0, 1.0, 0.0, 0.0, 0.0, 9.0, 9.0], 0.5, 2)
+    assert v == [[(0.0, 0.0), (2.0, 0.0), (1.5, 1.5), (0.0, 2.0)]]
+}

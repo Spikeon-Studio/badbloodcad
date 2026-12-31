@@ -46,33 +46,99 @@ priv fn solid_fillet_radii(mut t: Table, a: Solid, edges: Vec<Edge>, radii: Vec<
     add_exact(mut t, good)
 }
 
-test "the points of an outline have the length and the direction" {
-    provide { Occt, Manifold, Engine.Occt } {
-        let m = open_table()
-        defer close_table(move m)
-        let ran = std.sync.Mutex.with(m) { mut t =>
-            let disc = shape_circle(mut t, 2.0, 0)?
-            let w = shape_outline_points(t, disc, 0.5)?
-            let last = w[0][w[0].len() - 1]
-            assert w.len() == 1 && near(last.s, 4.0 * std.f64.PI) && last.at == w[0][0].at && w[0].len() == 27
-            for p in w[0] {
-                assert near(size_of(p.at), 2.0) && std.f64.abs(dot(p.at, p.along)) < 1e-9 && p.radius == 2.0 && size_of(p.center) == 0.0
-            }
-            let block = solid_block(mut t, 2.0, 3.0, 4.0)?
-            let edges = solid_top_edges(t, block, 4.0)?
-            assert edges.len() == 4
-            for e in edges {
-                let q = edge_step_points(t, e, 3)?
-                assert q.len() == 3 && near(q[1].2, 4.0) && near(q[1].0, (q[0].0 + q[2].0) / 2.0)
-            }
-            // the same radius along each edge is a usual fillet
-            let radii: Vec<f64> = Vec.filled(12, 0.5)
-            let round = solid_fillet_radii(mut t, block, edges, radii, 60.0)?
-            let usual = solid_fillet(mut t, block, 0.5, edges)?
-            assert std.f64.abs(solid_volume(mut t, round)? - solid_volume(mut t, usual)?) < 1e-3
-            assert refused_because(try solid_fillet_radii(mut t, block, edges, [1.0], 60.0)).contains("the radii of each edge")
-            true
+/// The points of a circle with a radius of 2 mm.
+priv fn outline_of_disc(step: f64) -> Vec<Vec<OutlinePoint>> needs { Kernel } fails { Error } { Kernel.outline_points(circle(r: 2.0)?, step)? }
+
+test "a disc has one outline" { provide { Kernel.Exact } { assert outline_of_disc(0.5)?.len() == 1 } }
+
+test "the last point of an outline has the length of all the outline" {
+    provide { Kernel.Exact } {
+        let w = outline_of_disc(0.5)?
+        assert near(w[0][w[0].len() - 1].s, 4.0 * std.f64.PI)
+    }
+}
+
+test "an outline ends at its first point" {
+    provide { Kernel.Exact } {
+        let w = outline_of_disc(0.5)?
+        assert w[0][w[0].len() - 1].at == w[0][0].at
+    }
+}
+
+test "the step is the largest distance between two points of an outline" {
+    provide { Kernel.Exact } {
+        // the length is 4 pi, which is 25.1 steps of 0.5 mm
+        assert outline_of_disc(0.5)?[0].len() == 27 && outline_of_disc(1.0)?[0].len() == 14
+    }
+}
+
+test "the points of the outline of a disc are on the circle" {
+    provide { Kernel.Exact } { for p in outline_of_disc(0.5)?[0] { assert near(size_of(p.at), 2.0) } }
+}
+
+test "the direction of an outline is square to the radius of a disc" {
+    provide { Kernel.Exact } { for p in outline_of_disc(0.5)?[0] { assert std.f64.abs(dot(p.at, p.along)) < 1e-9 } }
+}
+
+test "the points of an arc have its radius and its center" {
+    provide { Kernel.Exact } { for p in outline_of_disc(0.5)?[0] { assert p.radius == 2.0 && size_of(p.center) == 0.0 } }
+}
+
+/// A block of 2 x 3 x 4 mm, and its top edges.
+priv fn radii_block() -> (Solid, Vec<Edge>) needs { Kernel } fails { Error } {
+    let a = cube(2.0, 3.0, 4.0)?
+    (a, Kernel.top_edges(a, 4.0)?)
+}
+
+test "a block has 4 top edges for the round top" { provide { Kernel.Exact } { assert radii_block()?.1.len() == 4 } }
+
+test "the steps along an edge have the number of points of the caller" {
+    provide { Kernel.Exact } {
+        let (_, edges) = radii_block()?
+        assert Kernel.edge_steps(edges[0], 3)?.len() == 3 && Kernel.edge_steps(edges[0], 5)?.len() == 5
+    }
+}
+
+test "the points of the steps along a top edge are at the top" {
+    provide { Kernel.Exact } { for e in radii_block()?.1 { assert near(Kernel.edge_steps(e, 3)?[1].2, 4.0) } }
+}
+
+test "the steps along each top edge go from one end of the edge to the other end" {
+    provide { Kernel.Exact } {
+        for e in radii_block()?.1 {
+            let q = Kernel.edge_steps(e, 2)?
+            assert near(length(minus3(q[1], q[0])), e.length()?)
         }
-        assert ran
+    }
+}
+
+test "the second of three steps along an edge is in the middle" {
+    provide { Kernel.Exact } {
+        for e in radii_block()?.1 {
+            let q = Kernel.edge_steps(e, 3)?
+            assert near(q[1].0, (q[0].0 + q[2].0) / 2.0)
+        }
+    }
+}
+
+test "the same radius along each edge gives a usual fillet" {
+    provide { Kernel.Exact } {
+        let (block, edges) = radii_block()?
+        let round = Kernel.fillet_radii(block, edges, Vec.filled(12, 0.5), 60.0)?
+        assert std.f64.abs(round.volume()? - block.fillet(0.5, edges)?.volume()?) < 1e-3
+    }
+}
+
+test "a fillet with too few radii is an error" {
+    provide { Kernel.Exact } {
+        let (block, edges) = radii_block()?
+        assert refused_because(try Kernel.fillet_radii(block, edges, [1.0], 60.0)).contains("the radii of each edge")
+    }
+}
+
+test "a fillet with radii stops at the time limit" {
+    provide { Kernel.Exact } {
+        let (block, edges) = radii_block()?
+        assert refused_because(try Kernel.fillet_radii(block, edges, Vec.filled(12, 0.5), 0.000001)) == "round_top_variable: OCCT gave no result in 1 s"
     }
 }

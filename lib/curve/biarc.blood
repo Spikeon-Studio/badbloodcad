@@ -20,24 +20,51 @@ priv fn biarc(a: (f64, f64), from: (f64, f64), b: (f64, f64), to: (f64, f64)) ->
     .Some([Tangent { a, along: from, b: touch }, Tangent { a: touch, along: times(middle, 1.0 / size_of(middle)), b }])
 }
 
+/// The two arcs for the upper half of the circle with the radius 2 around (0, 0), counterclockwise.
+priv fn biarc_half_circle() -> Option<[Tangent; 2]> { biarc((2.0, 0.0), (0.0, 1.0), (-2.0, 0.0), (0.0, -1.0)) }
+
+test "the two arcs of a half circle touch at its middle" {
+    let assert .Some(v) = biarc_half_circle()
+    assert near(v[0].b.0 + 1.0, 1.0) && near(v[0].b.1, 2.0)
+}
+
+test "the second arc of a half circle starts in the direction of the circle at its middle" {
+    let assert .Some(v) = biarc_half_circle()
+    assert near(v[1].along.0, -1.0)
+}
+
 test "the two arcs of a half circle are on the circle" {
-    let assert .Some(v) = biarc((2.0, 0.0), (0.0, 1.0), (-2.0, 0.0), (0.0, -1.0))
-    assert near(v[0].b.0 + 1.0, 1.0) && near(v[0].b.1, 2.0) && near(v[1].along.0, -1.0)
+    let assert .Some(v) = biarc_half_circle()
     for t in v {
         let assert .Some((c, r)) = circle_of(t)
         assert size_of(c) < 1e-9 && near(r, 2.0)
     }
+}
+
+test "the second arc of a half circle ends in the direction that the caller gives" {
+    let assert .Some(v) = biarc_half_circle()
     let end = end_direction(v[1])
     assert near(end.1, -1.0)
 }
 
-test "an S has two arcs with opposite directions" {
-    let assert .Some(v) = biarc((0.0, 0.0), (1.0, 0.0), (4.0, 2.0), (1.0, 0.0))
+/// The two arcs of an S from (0, 0) to (4, 2). The direction at the two ends is +x.
+priv fn biarc_s() -> Option<[Tangent; 2]> { biarc((0.0, 0.0), (1.0, 0.0), (4.0, 2.0), (1.0, 0.0)) }
+
+test "the two arcs of an S have the same radius and opposite directions" {
+    let assert .Some(v) = biarc_s()
     let assert (.Some((_, r)), .Some((_, s))) = (circle_of(v[0]), circle_of(v[1]))
-    assert r > 0.0 && near(r, -s) && near(v[0].b.0, 2.0) && near(v[0].b.1, 1.0)
+    assert r > 0.0 && near(r, -s)
 }
 
-test "two equal points, or an end that points back, have no arcs" {
+test "the two arcs of an S touch at its middle" {
+    let assert .Some(v) = biarc_s()
+    assert near(v[0].b.0, 2.0) && near(v[0].b.1, 1.0)
+}
+
+test "there are no two arcs between two equal points" {
     assert biarc((1.0, 1.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)).is_none()
+}
+
+test "there are no two arcs to a point that is behind the start if the two directions are equal" {
     assert biarc((0.0, 0.0), (1.0, 0.0), (-4.0, 0.0), (1.0, 0.0)).is_none()
 }

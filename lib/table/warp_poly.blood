@@ -28,21 +28,40 @@ priv fn solid_warp_poly(mut t: Table, work: WarpWork, moved: Vec<(f64, f64, f64)
     add_exact(mut t, id)
 }
 
-test "the points of a block move, and a wrong number of points is an error" {
-    provide { Occt, Manifold, Engine.Occt } {
-        let m = open_table()
-        defer close_table(move m)
-        let ran = std.sync.Mutex.with(m) { mut t =>
-            let block = solid_block(mut t, 1.0, 2.0, 3.0)?
-            let .Some(work) = solid_warp_points(t, block, 1)? else { return false }
-            // each of the 6 faces has 4 places and 12 checks, each of the 12 edges has 2, and there are 8 corners
-            assert work.points.len() == 6 * 16 + 12 * 2 + 8
-            let s = solid_warp_poly(mut t, work, [(p.0 + 5.0, p.1, 2.0 * p.2) for p in work.points])?
-            assert near(solid_volume(mut t, s)?, 12.0) && near(solid_bounds(mut t, s)?.x1, 6.0)
-            let .Some(again) = solid_warp_points(t, block, 1)? else { return false }
-            assert refused_because(try solid_warp_poly(mut t, again, [(0.0, 0.0, 0.0)])).contains("wrong number of points")
-            true
-        }
-        assert ran
+/// The points of a block of 1 x 2 x 3 mm that a map of this degree must move.
+priv fn warp_work(degree: u32) -> WarpWork needs { Kernel } fails { Error } {
+    let .Some(work) = Kernel.warp_points(cube(1.0, 2.0, 3.0)?, degree)? else { fail Error { op: "warp_poly", message: "no points" } }
+    work
+}
+
+test "a block has points for its faces, its edges, and its corners" {
+    provide { Kernel.Exact } {
+        // each of the 6 faces has 4 places and 12 checks, each of the 12 edges has 2, and there are 8 corners
+        assert warp_work(1)?.points.len() == 6 * 16 + 12 * 2 + 8
     }
+}
+
+test "a map of a higher degree needs more points" {
+    provide { Kernel.Exact } { assert warp_work(2)?.points.len() > warp_work(1)?.points.len() }
+}
+
+/// The block after a move by 5 mm in x and a stretch by 2 in z.
+priv fn warp_moved() -> Solid needs { Kernel } fails { Error } {
+    let work = warp_work(1)?
+    let moved: Vec<(f64, f64, f64)> = [(p.0 + 5.0, p.1, 2.0 * p.2) for p in work.points]
+    Kernel.warp_poly(work, moved)?
+}
+
+test "a block whose points move to twice the height has twice the volume" {
+    provide { Kernel.Exact } { assert near(warp_moved()?.volume()?, 12.0) }
+}
+
+test "a block whose points move in x has its box there" { provide { Kernel.Exact } { assert near(warp_moved()?.bounds()?.x1, 6.0) } }
+
+test "a wrong number of points for a warp is an error" {
+    provide { Kernel.Exact } { assert refused_because(try Kernel.warp_poly(warp_work(1)?, [(0.0, 0.0, 0.0)])).contains("wrong number of points") }
+}
+
+test "a mesh has no points for an exact warp" {
+    provide { Kernel.Mesh } { assert Kernel.warp_points(cube(1.0, 2.0, 3.0)?, 1)?.is_none() }
 }

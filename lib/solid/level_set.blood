@@ -28,28 +28,108 @@ pub fn level_set(box: Bounds, grid: Grid, value: ((f64, f64, f64)) -> f64) -> So
 /// The distance to the surface of a ball of 3 mm. It is positive inside.
 priv fn in_ball(p: (f64, f64, f64)) -> f64 { 3.0 - length(p) }
 
-const BOX: Bounds = Bounds { x0: -4.0, y0: -4.0, z0: -4.0, x1: 4.0, y1: 4.0, z1: 4.0 }
+priv const BOX: Bounds = Bounds { x0: -4.0, y0: -4.0, z0: -4.0, x1: 4.0, y1: 4.0, z1: 4.0 }
 
-priv fn check_level_set() needs { Kernel } fails { Error } {
-    let want = 36.0 * std.f64.PI
-    let rough = level_set(BOX, Grid { edge_length: 0.5 }, { p => in_ball(p) })?
-    assert !rough.is_exact()? && std.f64.abs(rough.volume()? - want) < 0.03 * want && rough.genus()? == 0
-    // the points of the second solid are nearer to the true surface
-    let fine = level_set(BOX, Grid { edge_length: 0.5, tolerance: 0.0001 }, { p => in_ball(p) })?
-    let p = fine.mesh()?.points
-    for i in 0..p.len() / 3 { assert std.f64.abs(in_ball((p[3 * i], p[3 * i + 1], p[3 * i + 2]))) < 0.001 }
-    // the level 1 is a ball of 2 mm
-    let small = level_set(BOX, Grid { edge_length: 0.25, level: 1.0 }, { p => in_ball(p) })?
-    assert std.f64.abs(small.volume()? - 32.0 / 3.0 * std.f64.PI) < 1.0
-    // the solid stops at the box, and a function that is always negative gives nothing
-    let full = level_set(BOX, Grid { edge_length: 1.0 }, { _ => 1.0 })?
-    assert near(full.volume()?, 512.0) && is_box(full.bounds()?, [-4.0, -4.0, -4.0, 4.0, 4.0, 4.0])
-    assert level_set(BOX, Grid { edge_length: 1.0 }, { _ => -1.0 })?.is_empty()?
-    assert (try level_set(BOX, Grid { edge_length: 0.0 }, { p => in_ball(p) })) is .Err(_)
-    assert (try level_set(BOX, Grid { edge_length: 1.0 }, { _ => std.f64.NAN })) is .Err(_)
+/// The level set of the ball with this grid.
+priv fn level_ball(grid: Grid) -> Solid needs { Kernel } fails { Error } { level_set(BOX, grid, { p => in_ball(p) })? }
+
+test "a level set is a mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert !level_ball(Grid { edge_length: 0.5 })?.is_exact()? }
 }
 
-test "a ball from the distance to its surface" {
-    provide { Kernel.Exact } { check_level_set()? }
-    provide { Kernel.Mesh } { check_level_set()? }
+test "a level set is a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !level_ball(Grid { edge_length: 0.5 })?.is_exact()? }
+}
+
+test "the level set of a ball has the volume of the ball in the exact kernel" {
+    provide { Kernel.Exact } {
+        let want = 36.0 * std.f64.PI
+        assert std.f64.abs(level_ball(Grid { edge_length: 0.5 })?.volume()? - want) < 0.03 * want
+    }
+}
+
+test "the level set of a ball has the volume of the ball in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let want = 36.0 * std.f64.PI
+        assert std.f64.abs(level_ball(Grid { edge_length: 0.5 })?.volume()? - want) < 0.03 * want
+    }
+}
+
+test "the level set of a ball has no hole in the exact kernel" {
+    provide { Kernel.Exact } { assert level_ball(Grid { edge_length: 0.5 })?.genus()? == 0 }
+}
+
+test "the level set of a ball has no hole in the mesh kernel" {
+    provide { Kernel.Mesh } { assert level_ball(Grid { edge_length: 0.5 })?.genus()? == 0 }
+}
+
+test "a small tolerance puts the points of a level set near the true surface in the exact kernel" {
+    provide { Kernel.Exact } {
+        let p = level_ball(Grid { edge_length: 0.5, tolerance: 0.0001 })?.mesh()?.points
+        for i in 0..p.len() / 3 { assert std.f64.abs(in_ball((p[3 * i], p[3 * i + 1], p[3 * i + 2]))) < 0.001 }
+    }
+}
+
+test "a small tolerance puts the points of a level set near the true surface in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let p = level_ball(Grid { edge_length: 0.5, tolerance: 0.0001 })?.mesh()?.points
+        for i in 0..p.len() / 3 { assert std.f64.abs(in_ball((p[3 * i], p[3 * i + 1], p[3 * i + 2]))) < 0.001 }
+    }
+}
+
+test "the level 1 of the distance to a ball is a ball that is smaller by 1 mm in the exact kernel" {
+    provide { Kernel.Exact } {
+        let small = level_ball(Grid { edge_length: 0.25, level: 1.0 })?
+        assert std.f64.abs(small.volume()? - 32.0 / 3.0 * std.f64.PI) < 1.0
+    }
+}
+
+test "the level 1 of the distance to a ball is a ball that is smaller by 1 mm in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let small = level_ball(Grid { edge_length: 0.25, level: 1.0 })?
+        assert std.f64.abs(small.volume()? - 32.0 / 3.0 * std.f64.PI) < 1.0
+    }
+}
+
+/// The level set of a function that is positive at each point.
+priv fn level_of_all() -> Solid needs { Kernel } fails { Error } { level_set(BOX, Grid { edge_length: 1.0 }, { _ => 1.0 })? }
+
+test "a level set with no surface fills its box in the exact kernel" {
+    provide { Kernel.Exact } { assert near(level_of_all()?.volume()?, 512.0) }
+}
+
+test "a level set with no surface fills its box in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(level_of_all()?.volume()?, 512.0) }
+}
+
+test "a level set stops at the sides of its box in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(level_of_all()?.bounds()?, [-4.0, -4.0, -4.0, 4.0, 4.0, 4.0]) }
+}
+
+test "a level set stops at the sides of its box in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(level_of_all()?.bounds()?, [-4.0, -4.0, -4.0, 4.0, 4.0, 4.0]) }
+}
+
+test "the level set of a function that is always negative is empty in the exact kernel" {
+    provide { Kernel.Exact } { assert level_set(BOX, Grid { edge_length: 1.0 }, { _ => -1.0 })?.is_empty()? }
+}
+
+test "the level set of a function that is always negative is empty in the mesh kernel" {
+    provide { Kernel.Mesh } { assert level_set(BOX, Grid { edge_length: 1.0 }, { _ => -1.0 })?.is_empty()? }
+}
+
+test "a level set with an edge length of 0 is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try level_ball(Grid { edge_length: 0.0 })) == "level_set: the box and the edge length must be larger than 0" }
+}
+
+test "a level set with an edge length of 0 is an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try level_ball(Grid { edge_length: 0.0 })) == "level_set: the box and the edge length must be larger than 0" }
+}
+
+test "a level set of a value that is not a number is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try level_set(BOX, Grid { edge_length: 1.0 }, { _ => std.f64.NAN })) == "level_set: the function gave a value that is not a number" }
+}
+
+test "a level set of a value that is not a number is an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try level_set(BOX, Grid { edge_length: 1.0 }, { _ => std.f64.NAN })) == "level_set: the function gave a value that is not a number" }
 }

@@ -1,0 +1,81 @@
+/// Put a flat shape at a place.
+namespace badbloodcad
+
+/// The place of a side (`xmin`, `xmax`, ...) or of the middle (`x`, `y`) of the box of a shape.
+pub struct FlatAlign {
+    pub xmin: Option<f64> = .None
+    pub x: Option<f64> = .None
+    pub xmax: Option<f64> = .None
+    pub ymin: Option<f64> = .None
+    pub y: Option<f64> = .None
+    pub ymax: Option<f64> = .None
+}
+
+/// Move the shape, so that its box is at the given place.
+pub fn Shape.align(a: Shape, to: FlatAlign) -> Shape needs { Kernel } fails { Error } {
+    let b = Kernel.flat_bounds(a)?
+    Kernel.flat_translate(a, shift(b.x0, b.x1, to.xmin, to.x, to.xmax), shift(b.y0, b.y1, to.ymin, to.y, to.ymax))?
+}
+
+/// A rectangle of 1 x 2 mm with its lower left corner at (7, 7).
+priv fn align_rectangle() -> Shape needs { Kernel } fails { Error } { square(1.0, 2.0)?.translate(x: 7.0, y: 7.0)? }
+
+test "align puts the left side and the middle of the height of a flat shape at a place in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(align_rectangle()?.align(xmin: .Some(0.0), y: .Some(0.0))?.bounds()?, [0.0, -1.0, 0.0, 1.0, 1.0, 0.0])
+    }
+}
+
+test "align puts the left side and the middle of the height of a flat shape at a place in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(align_rectangle()?.align(xmin: .Some(0.0), y: .Some(0.0))?.bounds()?, [0.0, -1.0, 0.0, 1.0, 1.0, 0.0])
+    }
+}
+
+test "align puts the right side and the lower side of a flat shape at a place in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(align_rectangle()?.align(xmax: .Some(0.0), ymin: .Some(5.0))?.bounds()?, [-1.0, 5.0, 0.0, 0.0, 7.0, 0.0])
+    }
+}
+
+test "align puts the right side and the lower side of a flat shape at a place in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(align_rectangle()?.align(xmax: .Some(0.0), ymin: .Some(5.0))?.bounds()?, [-1.0, 5.0, 0.0, 0.0, 7.0, 0.0])
+    }
+}
+
+test "align puts the middle of the width and the upper side of a flat shape at a place in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(align_rectangle()?.align(x: .Some(0.0), ymax: .Some(0.0))?.bounds()?, [-0.5, -2.0, 0.0, 0.5, 0.0, 0.0])
+    }
+}
+
+test "align puts the middle of the width and the upper side of a flat shape at a place in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(align_rectangle()?.align(x: .Some(0.0), ymax: .Some(0.0))?.bounds()?, [-0.5, -2.0, 0.0, 0.5, 0.0, 0.0])
+    }
+}
+
+test "align does not move a flat shape along y if the caller gives only a place for x in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(align_rectangle()?.align(xmin: .Some(0.0))?.bounds()?, [0.0, 7.0, 0.0, 1.0, 9.0, 0.0])
+    }
+}
+
+test "align does not move a flat shape along y if the caller gives only a place for x in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(align_rectangle()?.align(xmin: .Some(0.0))?.bounds()?, [0.0, 7.0, 0.0, 1.0, 9.0, 0.0])
+    }
+}
+
+test "align does not move a flat shape along x if the caller gives only a place for y in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(align_rectangle()?.align(ymin: .Some(0.0))?.bounds()?, [7.0, 0.0, 0.0, 8.0, 2.0, 0.0])
+    }
+}
+
+test "align does not move a flat shape along x if the caller gives only a place for y in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(align_rectangle()?.align(ymin: .Some(0.0))?.bounds()?, [7.0, 0.0, 0.0, 8.0, 2.0, 0.0])
+    }
+}

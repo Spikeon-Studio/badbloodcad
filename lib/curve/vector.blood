@@ -17,16 +17,44 @@ priv fn dot3(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 { a.0 * b.0 + a.1 * 
 /// The angle between two directions, from 0 to pi (radians).
 priv fn angle_between(a: (f64, f64), b: (f64, f64)) -> f64 { std.f64.abs(std.f64.atan2(left_of(a, b), dot(a, b))) }
 
-test "the functions for vectors in the plane" {
-    let (a, b) = ((3.0f64, 4.0f64), (-4.0f64, 3.0f64))
-    assert minus(a, b) == (7.0, 1.0) && plus(a, b) == (-1.0, 7.0) && times(a, 2.0) == (6.0, 8.0)
-    assert dot(a, b) == 0.0 && left_of(a, b) == 25.0 && left_of(b, a) == -25.0 && size_of(a) == 5.0
-    assert near(angle_between(a, b), std.f64.PI / 2.0) && near(angle_between(b, a), std.f64.PI / 2.0)
-    assert angle_between(a, a) == 0.0 && near(angle_between(a, times(a, -1.0)), std.f64.PI)
+test "minus gives the difference of two vectors in the plane" { assert minus((3.0, 4.0), (-4.0, 3.0)) == (7.0, 1.0) }
+
+test "plus gives the sum of two vectors in the plane" { assert plus((3.0, 4.0), (-4.0, 3.0)) == (-1.0, 7.0) }
+
+test "times makes a vector in the plane longer" { assert times((3.0, 4.0), 2.0) == (6.0, 8.0) }
+
+test "dot is 0 for two square vectors in the plane" { assert dot((3.0, 4.0), (-4.0, 3.0)) == 0.0 }
+
+test "dot is the sum of the products of x and of y" { assert dot((1.0, 2.0), (3.0, 4.0)) == 11.0 }
+
+test "left_of is more than 0 if the second vector is on the left" { assert left_of((3.0, 4.0), (-4.0, 3.0)) == 25.0 }
+
+test "left_of is less than 0 if the second vector is on the right" { assert left_of((-4.0, 3.0), (3.0, 4.0)) == -25.0 }
+
+test "size_of gives the length of a vector in the plane" { assert size_of((3.0, 4.0)) == 5.0 }
+
+test "the angle between a vector and a square vector on its left is 90 degrees" {
+    assert near(angle_between((3.0, 4.0), (-4.0, 3.0)), std.f64.PI / 2.0)
 }
 
-test "the functions for vectors in space" {
-    let (a, b) = ((1.0f64, 2.0f64, 2.0f64), (2.0f64, 0.0f64, -1.0f64))
-    assert minus3(a, b) == (-1.0, 2.0, 3.0) && plus3(a, b) == (3.0, 2.0, 1.0) && times3(a, 3.0) == (3.0, 6.0, 6.0)
-    assert dot3(a, b) == 0.0
+test "the angle between a vector and a square vector on its right is 90 degrees" {
+    assert near(angle_between((-4.0, 3.0), (3.0, 4.0)), std.f64.PI / 2.0)
 }
+
+test "the angle between two equal vectors is 0" { assert angle_between((3.0, 4.0), (3.0, 4.0)) == 0.0 }
+
+test "the angle between two opposite vectors is 180 degrees" {
+    assert near(angle_between((3.0, 4.0), (-3.0, -4.0)), std.f64.PI)
+}
+
+test "minus3 gives the difference of two vectors in space" {
+    assert minus3((1.0, 2.0, 2.0), (2.0, 0.0, -1.0)) == (-1.0, 2.0, 3.0)
+}
+
+test "plus3 gives the sum of two vectors in space" { assert plus3((1.0, 2.0, 2.0), (2.0, 0.0, -1.0)) == (3.0, 2.0, 1.0) }
+
+test "times3 makes a vector in space longer" { assert times3((1.0, 2.0, 2.0), 3.0) == (3.0, 6.0, 6.0) }
+
+test "dot3 is 0 for two square vectors in space" { assert dot3((1.0, 2.0, 2.0), (2.0, 0.0, -1.0)) == 0.0 }
+
+test "dot3 is the sum of the products of x, of y, and of z" { assert dot3((1.0, 2.0, 3.0), (4.0, 5.0, 6.0)) == 32.0 }

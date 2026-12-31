@@ -12,7 +12,7 @@ priv struct Try {
 /// A boolean with no tolerance, small tolerances, and the glue modes for parts that touch on equal faces. Then a
 /// smaller tool, because a tool much larger than the body can make OCCT fail. Last, a tolerance of 1 to 2 um for faces
 /// that a model keeps 0.001 mm apart.
-const TRIES: [Try; 10] = [
+priv const TRIES: [Try; 10] = [
     Try { fuzzy: 0.0, glue: 0, clip: false },
     Try { fuzzy: 0.000001, glue: 0, clip: false },
     Try { fuzzy: 0.00001, glue: 0, clip: false },
@@ -58,60 +58,122 @@ priv fn volumes(c: Ctx, a: u32, b: u32, op: Op, glued: bool) -> Vec<f64> needs {
     out
 }
 
-test "each try with no glue gives the correct volume for a post in a block" {
+/// A cube of 10 mm, and a post of 2 x 2 mm that is much higher than the cube. Their common part has the volume 20.
+priv fn tries_post(c: Ctx) -> (u32, u32) needs { Occt } fails { Error } {
+    let a: u32 = 0
+    let post: u32 = 0
+    let b: u32 = 0
+    must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
+    must(c, "cube", Occt.block(c, 2.0, 2.0, 900.0, mut post))?
+    must(c, "translate", Occt.translate(c, post, 4.0, 4.0, 5.0, mut b))?
+    (a, b)
+}
+
+test "each of the 8 tries with no glue cuts a post from a block" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
-        let a: u32 = 0
-        let post: u32 = 0
-        let b: u32 = 0
-        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
-        must(c, "cube", Occt.block(c, 2.0, 2.0, 900.0, mut post))?
-        must(c, "translate", Occt.translate(c, post, 4.0, 4.0, 5.0, mut b))?
+        let (a, b) = tries_post(c)?
         let cut = volumes(c, a, b, .Cut, false)?
-        let common = volumes(c, a, b, .Common, false)?
-        assert cut.len() == 8 && common.len() == 8
+        assert cut.len() == 8
+    }
+}
+
+test "each try with no glue gives the correct volume for a cut" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let (a, b) = tries_post(c)?
+        let cut = volumes(c, a, b, .Cut, false)?
         for v in cut { assert std.f64.abs(v - 980.0) < 0.01 }
+    }
+}
+
+test "each of the 8 tries with no glue gives the common part of a post and a block" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let (a, b) = tries_post(c)?
+        let common = volumes(c, a, b, .Common, false)?
+        assert common.len() == 8
+    }
+}
+
+test "each try with no glue gives the correct volume for a common part" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let (a, b) = tries_post(c)?
+        let common = volumes(c, a, b, .Common, false)?
         for v in common { assert std.f64.abs(v - 20.0) < 0.01 }
     }
 }
 
-test "the glue tries join two blocks that have one equal face" {
+/// Two cubes of 10 mm that have one equal face.
+priv fn tries_two_cubes(c: Ctx) -> (u32, u32) needs { Occt } fails { Error } {
+    let a: u32 = 0
+    let b: u32 = 0
+    must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
+    must(c, "translate", Occt.translate(c, a, 10.0, 0.0, 0.0, mut b))?
+    (a, b)
+}
+
+test "each of the 2 glue tries joins two blocks that have one equal face" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
-        let a: u32 = 0
-        let b: u32 = 0
-        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
-        must(c, "translate", Occt.translate(c, a, 10.0, 0.0, 0.0, mut b))?
+        let (a, b) = tries_two_cubes(c)?
         let sums = volumes(c, a, b, .Add, true)?
         assert sums.len() == 2
+    }
+}
+
+test "each glue try gives the correct volume for a union" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let (a, b) = tries_two_cubes(c)?
+        let sums = volumes(c, a, b, .Add, true)?
         for v in sums { assert std.f64.abs(v - 2000.0) < 0.01 }
     }
 }
 
+/// The part of a cube of 4000 mm at (0, 0, 0) that is near a block with these sizes at this place.
+priv fn tries_clip(c: Ctx, size: (f64, f64, f64), at: (f64, f64, f64)) -> u32 needs { Occt } fails { Error } {
+    let (block, moved, tool): (u32, u32, u32) = (0, 0, 0)
+    must(c, "cube", Occt.block(c, size.0, size.1, size.2, mut block))?
+    must(c, "translate", Occt.translate(c, block, at.0, at.1, at.2, mut moved))?
+    must(c, "cube", Occt.block(c, 4000.0, 4000.0, 4000.0, mut tool))?
+    clipped(c, moved, tool)?
+}
+
+// the box of the body with 1 mm more is from -1 to 11, and the tool starts at 0
 test "the clip keeps only the part of the tool that is near the body" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
-        let a: u32 = 0
-        let b: u32 = 0
-        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
-        must(c, "cube", Occt.block(c, 4000.0, 4000.0, 4000.0, mut b))?
-        // the box of the body with 1 mm more is from -1 to 11, and the tool starts at 0
-        assert std.f64.abs(occ_volume(c, clipped(c, a, b)?)? - 1331.0) < 1e-6
-        // a body that is not at (0, 0, 0), in the middle of the tool
-        let slab: u32 = 0
-        let away: u32 = 0
-        must(c, "cube", Occt.block(c, 2.0, 3.0, 4.0, mut slab))?
-        must(c, "translate", Occt.translate(c, slab, 50.0, 200.0, 900.0, mut away))?
-        let k = occ_bounds(c, clipped(c, away, b)?)?
+        let k = tries_clip(c, (10.0, 10.0, 10.0), (0.0, 0.0, 0.0))?
+        assert std.f64.abs(occ_volume(c, k)? - 1331.0) < 1e-6
+    }
+}
+
+test "the clip has 1 mm more than the body on each side, also for a body in the middle of the tool" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let k = occ_bounds(c, tries_clip(c, (2.0, 3.0, 4.0), (50.0, 200.0, 900.0))?)?
         assert is_box(k, [49.0, 199.0, 899.0, 53.0, 204.0, 905.0])
     }
 }
 
-test "the order of the tries is the same as in badcad" {
+test "the tries use a smaller tool in the same order as badcad" {
     assert [t.clip for t in TRIES] == [false, false, false, false, false, false, true, true, false, false]
+}
+
+test "the tries use the glue modes in the same order as badcad" {
     assert [t.glue for t in TRIES] == [0, 0, 0, 0, 1, 2, 0, 0, 0, 0]
+}
+
+test "the tries use the tolerances in the same order as badcad" {
     assert [t.fuzzy for t in TRIES] == [0.0, 0.000001, 0.00001, 0.0001, 0.000001, 0.000001, 0.0, 0.000001, 0.001, 0.002]
 }

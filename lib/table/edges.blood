@@ -71,29 +71,122 @@ priv fn solid_chamfer(mut t: Table, a: Solid, distance: f64, edges: Vec<Edge>) -
 /// The text of the failure.
 priv fn refused_because<T>(made: Result<T, Error>) -> str { if made is .Err(e) { "${e.op}: ${e.message}" } else { "" } }
 
-test "a mesh has no edges, and a wrong name or step is an error" {
-    provide { Kernel.Mesh } {
-        let a = cube(1.0, 1.0, 1.0)?
-        assert refused_because(try a.edges()) == "edges: the solid is not exact"
-        assert refused_because(try a.tag("a")) == "tag: the solid is not exact"
-        assert refused_because(try a.fillet(0.1, [Edge { id: 0 }])) == "fillet: the solid is not exact"
-    }
+test "a mesh has no edges" {
+    provide { Kernel.Mesh } { assert refused_because(try cube(1.0, 1.0, 1.0)?.edges()) == "edges: the solid is not exact" }
+}
+
+test "a mesh can not have a name" {
+    provide { Kernel.Mesh } { assert refused_because(try cube(1.0, 1.0, 1.0)?.tag("a")) == "tag: the solid is not exact" }
+}
+
+test "a mesh can not have a fillet" {
+    provide { Kernel.Mesh } { assert refused_because(try cube(1.0, 1.0, 1.0)?.fillet(0.1, [Edge { id: 0 }])) == "fillet: the solid is not exact" }
+}
+
+test "a mesh can not have a chamfer" {
+    provide { Kernel.Mesh } { assert refused_because(try cube(1.0, 1.0, 1.0)?.chamfer(0.1, [Edge { id: 0 }])) == "chamfer: the solid is not exact" }
+}
+
+test "an empty name of a solid is an error" {
+    provide { Kernel.Exact } { assert refused_because(try cube(1.0, 1.0, 1.0)?.tag("")) == "tag: the name is empty" }
+}
+
+/// The number of edges between two faces of a cube with the name "a".
+priv fn edges_with_names(between: (str, str)) -> u64 needs { Kernel } fails { Error } { Kernel.edges(cube(1.0, 1.0, 1.0)?.tag("a")?, between, .Any)?.len() }
+
+test "the kernel finds the edges between two faces with the names of the caller" {
+    provide { Kernel.Exact } { assert edges_with_names(("a", "a"))? == 12 }
+}
+
+test "the kernel finds no edge if no face has the first name" {
+    provide { Kernel.Exact } { assert edges_with_names(("b", "a"))? == 0 }
+}
+
+test "the kernel finds no edge if no face has the second name" {
+    provide { Kernel.Exact } { assert edges_with_names(("a", "b"))? == 0 }
+}
+
+test "the edges between two names need the two names" {
+    provide { Kernel.Exact } { assert refused_because(try cube(1.0, 1.0, 1.0)?.edges(between: ("a", ""))) == "edges: give two names, or no name" }
+}
+
+test "the points of an edge with a step of 0 are an error" {
+    provide { Kernel.Exact } { assert refused_because(try cube(1.0, 1.0, 1.0)?.edges()?[0].points(step: 0.0)) == "points: the step must be more than 0" }
+}
+
+test "each edge of a block has the length of its side" {
     provide { Kernel.Exact } {
-        let a = cube(1.0, 1.0, 1.0)?
-        assert refused_because(try a.tag("")) == "tag: the name is empty"
-        assert refused_because(try a.edges(between: ("a", ""))) == "edges: give two names, or no name"
-        assert refused_because(try a.edges()?[0].points(step: 0.0)) == "points: the step must be more than 0"
-        assert (try Edge { id: 999 }.length()) is .Err(_)
+        let lengths = [e.length()? for e in cube(2.0, 3.0, 4.0)?.edges()?]
+        for side in [2.0f64, 3.0, 4.0] { assert lengths.filter({ n => near(n, side) }).len() == 4 }
     }
 }
 
-test "a size that is too large for the solid is an error" {
+test "the points of each edge of a block go from one end of the edge to the other end" {
     provide { Kernel.Exact } {
-        let a = cube(4.0, 4.0, 4.0)?
-        let edges = a.edges()?
+        for e in cube(2.0, 3.0, 4.0)?.edges()? {
+            let p = e.points()?
+            assert near(length(minus3(p[p.len() - 1], p[0])), e.length()?)
+        }
+    }
+}
+
+test "an edge that the kernel did not give has no length" {
+    provide { Kernel.Exact } { assert refused_because(try Edge { id: 999 }.length()) == "length: no shape with this number" }
+}
+
+/// A plate of 4 x 4 x 2 mm that lost a corner of 2 x 2 mm.
+priv fn edges_of_angle(kind: EdgeKind) -> u64 needs { Kernel } fails { Error } {
+    Kernel.edges(cube(4.0, 4.0, 2.0)?.cut(cube(2.0, 2.0, 9.0)?)?, ("", ""), kind)?.len()
+}
+
+test "an angle plate has 18 edges" { provide { Kernel.Exact } { assert edges_of_angle(.Any)? == 18 } }
+test "an angle plate has 17 convex edges" { provide { Kernel.Exact } { assert edges_of_angle(.Convex)? == 17 } }
+test "an angle plate has one concave edge" { provide { Kernel.Exact } { assert edges_of_angle(.Concave)? == 1 } }
+
+/// A cube of 4 mm, and all its edges.
+priv fn edges_cube() -> (Solid, Vec<Edge>) needs { Kernel } fails { Error } {
+    let a = cube(4.0, 4.0, 4.0)?
+    (a, a.edges()?)
+}
+
+test "a fillet that is too large for the solid is an error" {
+    provide { Kernel.Exact } {
+        let (a, edges) = edges_cube()?
         assert refused_because(try a.fillet(9.0, edges)).starts_with("fillet: ")
+    }
+}
+
+test "a chamfer that is too large for the solid is an error" {
+    provide { Kernel.Exact } {
+        let (a, edges) = edges_cube()?
         assert refused_because(try a.chamfer(9.0, edges)).starts_with("chamfer: ")
-        // with no edges, the solid does not change
-        assert a.fillet(9.0, [])? == a && a.chamfer(9.0, [])? == a
+    }
+}
+
+test "a fillet of no edges gives the same solid" {
+    provide { Kernel.Exact } {
+        let (a, _) = edges_cube()?
+        assert a.fillet(9.0, [])? == a
+    }
+}
+
+test "a chamfer of no edges gives the same solid" {
+    provide { Kernel.Exact } {
+        let (a, _) = edges_cube()?
+        assert a.chamfer(9.0, [])? == a
+    }
+}
+
+test "the distance of a chamfer is the side of the prism that it removes" {
+    provide { Kernel.Exact } {
+        let (a, edges) = edges_cube()?
+        assert near(a.chamfer(1.0, [edges[0]])?.volume()?, 64.0 - 4.0 * 0.5) && near(a.chamfer(2.0, [edges[0]])?.volume()?, 64.0 - 4.0 * 2.0)
+    }
+}
+
+test "the radius of a fillet is the radius of the round edge" {
+    provide { Kernel.Exact } {
+        let (a, edges) = edges_cube()?
+        assert near(a.fillet(2.0, [edges[0]])?.volume()?, 64.0 - 4.0 * (4.0 - std.f64.PI))
     }
 }

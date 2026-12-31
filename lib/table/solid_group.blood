@@ -66,24 +66,41 @@ priv fn body_volumes() -> Vec<f64> needs { Kernel } fails { Error } {
     out
 }
 
-test "a union joins the blocks that touch" {
-    let exact = provide { Kernel.Exact } { body_volumes()? }
-    let mesh = provide { Kernel.Mesh } { body_volumes()? }
-    for v in [exact, mesh] { assert v.len() == 2 && near(v[0], 1.0) && near(v[1], 2.0) }
-}
-
-test "compose keeps each body, and the result is exact" {
+test "a union joins only the blocks that touch in the exact kernel" {
     provide { Kernel.Exact } {
-        let a = cube(1.0, 1.0, 1.0)?
-        let s = compose([a, a.translate(x: 3.0)?, a.translate(x: 6.0)?])?
-        assert s.is_exact()? && s.decompose()?.len() == 3 && near(s.volume()?, 3.0)
+        let v = body_volumes()?
+        assert v.len() == 2 && near(v[0], 1.0) && near(v[1], 2.0)
     }
 }
 
-test "a union of exact blocks is exact, and a union of nothing is empty" {
+test "a union joins only the blocks that touch in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let v = body_volumes()?
+        assert v.len() == 2 && near(v[0], 1.0) && near(v[1], 2.0)
+    }
+}
+
+/// Three blocks of 1 mm that do not touch.
+priv fn group_blocks() -> Vec<Solid> needs { Kernel } fails { Error } {
+    let a = cube(1.0, 1.0, 1.0)?
+    [a, a.translate(x: 3.0)?, a.translate(x: 6.0)?]
+}
+
+test "compose of exact blocks is exact" { provide { Kernel.Exact } { assert compose(group_blocks()?)?.is_exact()? } }
+
+test "compose keeps each exact block as a body" {
+    provide { Kernel.Exact } { assert compose(group_blocks()?)?.decompose()?.len() == 3 }
+}
+
+test "compose of exact blocks has the volume of all the blocks" {
+    provide { Kernel.Exact } { assert near(compose(group_blocks()?)?.volume()?, 3.0) }
+}
+
+test "a union of exact blocks is exact" {
     provide { Kernel.Exact } {
         let block = cube(1.0, 1.0, 1.0)?
-        assert union([])?.is_empty()?
         assert union([block, block.translate(x: 4.0)?])?.is_exact()?
     }
 }
+
+test "a union of no solids is empty" { provide { Kernel.Exact } { assert union([])?.is_empty()? } }

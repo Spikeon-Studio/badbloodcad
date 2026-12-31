@@ -70,7 +70,5 @@ priv fn special_shapes() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys
     check_shape("vanished", vanished()?)?
 }
 
-test "the special shapes agree with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { special_shapes()? }
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { special_shapes()? }
-}
+test "the special shapes agree with Python in the exact kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { special_shapes()? } }
+test "the special shapes agree with Python in the mesh kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { special_shapes()? } }

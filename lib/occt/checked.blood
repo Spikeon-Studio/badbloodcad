@@ -1,0 +1,107 @@
+/// The checks on the result of an exact boolean.
+namespace badbloodcad
+
+priv struct Checked {
+    priv id: u32
+    priv mesh: Option<Mesh>
+}
+
+/// The result of a try if it passes all the checks. A solid that is not valid gets one repair.
+priv fn checked(c: Ctx, job: Job, made: u32, va: f64, vb: f64) -> Option<Checked> needs { Occt } fails { Error } {
+    let id = made
+    if is_wrong(job, occ_size(c, id, job.solid)?, va, vb) { return .None }
+    if !is_valid(c, id)? {
+        if !job.solid { return .None }
+        let .Some(fixed) = repaired(c, id)? else { return .None }
+        if is_wrong(job, occ_volume(c, fixed)?, va, vb) { return .None }
+        id = fixed
+    }
+    if !job.solid { return .Some(Checked { id, mesh: .None }) }
+    let m = occ_mesh(c, id)?
+    if m.is_closed() { .Some(Checked { id, mesh: .Some(m) }) } else { .None }
+}
+
+priv fn is_wrong(job: Job, size: f64, va: f64, vb: f64) -> bool {
+    if job.want is .Some(want) && is_off(size, va, want, if job.solid { 1.0 } else { 0.1 }) { return true }
+    !is_possible(job.op, va, vb, size)
+}
+
+// b has the volume 500, and so has the correct result
+test "the check of an exact boolean accepts a result with the volume of the mesh boolean" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let (a, b) = boolean_blocks(c)?
+        let good = boolean_cut_job(a, b, 500.0)
+        assert checked(c, good, b, 1000.0, 500.0)?.is_some()
+    }
+}
+
+test "the check of an exact boolean refuses a result with a different volume than the mesh boolean" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let (a, b) = boolean_blocks(c)?
+        let small = boolean_cut_job(a, b, 700.0)
+        assert checked(c, small, b, 1000.0, 500.0)?.is_none()
+    }
+}
+
+test "the check of an exact boolean refuses a cut that is larger than the body" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let (a, b) = boolean_blocks(c)?
+        let good = boolean_cut_job(a, b, 500.0)
+        assert checked(c, good, a, 900.0, 500.0)?.is_none()
+    }
+}
+
+test "the check of an exact boolean gives the mesh of a solid" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let (a, b) = boolean_blocks(c)?
+        let assert .Some(found) = checked(c, boolean_cut_job(a, b, 500.0), b, 1000.0, 500.0)?
+        let assert .Some(m) = found.mesh
+        assert near(m.volume(), 500.0)
+    }
+}
+
+test "the check of an exact boolean accepts a union that is not larger than the sum of the inputs" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let (_, b) = boolean_blocks(c)?
+        let job = Job { a: b, b, op: .Add, solid: true, want: .None }
+        assert checked(c, job, b, 400.0, 200.0)?.is_some()
+    }
+}
+
+test "the check of an exact boolean of flat shapes gives no mesh" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let assert .Some(a) = occ_polygons(c, [box_loop(0.0, 0.0, 2.0)])?
+        let assert .Some(found) = checked(c, Job { a, b: a, op: .Add, solid: false, want: .None }, a, 16.0, 16.0)?
+        assert found.mesh.is_none()
+    }
+}
+
+/// A union that must not change the size 1000, with the inputs 1000 and 5.
+priv fn boolean_same_job(solid: bool, want: Option<Expected>) -> Job { Job { a: 0, b: 0, op: .Add, solid, want } }
+
+test "an exact volume of 1000 can differ by 1 from the mesh" {
+    let job = boolean_same_job(true, .Some(Expected { result: 1000.0, base: 1000.0 }))
+    assert !is_wrong(job, 1001.0, 1000.0, 5.0) && is_wrong(job, 1001.1, 1000.0, 5.0)
+}
+
+test "an exact area of 1000 can differ by 0.1 from the mesh" {
+    let job = boolean_same_job(false, .Some(Expected { result: 1000.0, base: 1000.0 }))
+    assert !is_wrong(job, 1000.1, 1000.0, 5.0) && is_wrong(job, 1000.2, 1000.0, 5.0)
+}
+
+test "an exact size with no mesh to compare must only be possible" {
+    let job = boolean_same_job(true, .None)
+    assert !is_wrong(job, 1004.0, 1000.0, 5.0) && is_wrong(job, 1006.0, 1000.0, 5.0)
+}

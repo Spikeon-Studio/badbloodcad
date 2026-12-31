@@ -7,37 +7,84 @@ priv fn is_valid(c: Ctx, a: u32) -> bool needs { Occt } fails { Error } {
     valid != 0
 }
 
-/// A repaired copy of the solid, or none if OCCT can not repair it.
+/// A repaired copy of the solid, or none if OCCT can not repair it. OCCT can make a surface with a hole from a solid that
+/// is not closed. That surface is also valid, but it is not a solid.
 priv fn repaired(c: Ctx, a: u32) -> Option<u32> needs { Occt } fails { Error } {
     let out: u32 = 0
     must(c, "fix", Occt.fix(c, a, mut out))?
-    if is_valid(c, out)? && occ_volume(c, out)? > 0.0 { .Some(out) } else { .None }
+    if is_valid(c, out)? && occ_volume(c, out)? > 0.0 && occ_count(c, out, SOLIDS)? > 0 { .Some(out) } else { .None }
 }
 
-test "the repair of a good solid is a copy with the same volume" {
+/// An exact ball with the radius 5.
+priv fn repair_ball(c: Ctx) -> u32 needs { Occt } fails { Error } {
+    let a: u32 = 0
+    must(c, "sphere", Occt.sphere(c, 5.0, mut a))?
+    a
+}
+
+test "an exact ball is valid" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
-        let a: u32 = 0
-        must(c, "sphere", Occt.sphere(c, 5.0, mut a))?
-        assert is_valid(c, a)?
+        assert is_valid(c, repair_ball(c)?)?
+    }
+}
+
+test "the repair of a good solid is a copy" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let a = repair_ball(c)?
         let assert .Some(b) = repaired(c, a)?
         assert a != b
+    }
+}
+
+test "the repair of a good solid keeps its volume" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let a = repair_ball(c)?
+        let assert .Some(b) = repaired(c, a)?
         assert std.f64.abs(occ_volume(c, b)? - occ_volume(c, a)?) < 1e-9
     }
+}
+
+/// A solid that crosses itself: its outline has the form of the figure 8.
+priv fn repair_crossed(c: Ctx) -> u32 needs { Occt } fails { Error } {
+    let face: u32 = 0
+    let a: u32 = 0
+    must(c, "face", Occt.face(c, [0.0, 0.0, 9.0, 9.0, 9.0, 0.0, 0.0, 7.0], [4], mut face))?
+    must(c, "extrude", Occt.extrude(c, face, 5.0, mut a))?
+    a
 }
 
 test "a solid that crosses itself is not valid" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
-        let face: u32 = 0
-        let a: u32 = 0
-        // the outline has the form of the figure 8
-        must(c, "face", Occt.face(c, [0.0, 0.0, 9.0, 9.0, 9.0, 0.0, 0.0, 7.0], [4], mut face))?
-        must(c, "extrude", Occt.extrude(c, face, 5.0, mut a))?
+        let a = repair_crossed(c)?
         assert !is_valid(c, a)?
-        // OCCT gives a solid that is also not valid, so there is no repaired solid
+    }
+}
+
+// OCCT gives a solid that is also not valid
+test "a solid that crosses itself has no repaired solid" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let a = repair_crossed(c)?
         assert repaired(c, a)?.is_none()
+    }
+}
+
+test "a cube without its last two triangles has no repaired solid" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let m = block_mesh(1.0, 1.0, 1.0)
+        let open: u32 = 0
+        must(c, "cube", Occt.solid_of_triangles(c, m.points, m.triangles[0..30], mut open))?
+        assert repaired(c, open)?.is_none()
     }
 }

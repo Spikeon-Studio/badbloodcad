@@ -1,4 +1,4 @@
-/// The methods of a solid.
+/// Booleans and moves of solids.
 namespace badbloodcad
 
 /// A distance (mm) or an angle (degrees) for each axis.
@@ -33,97 +33,167 @@ pub fn Solid.rotate(a: Solid, by: Rotation) -> Solid needs { Kernel } fails { Er
     Kernel.translate(Kernel.rotate(Kernel.translate(a, -x, -y, -z)?, by.x, by.y, by.z)?, x, y, z)?
 }
 
-pub fn Solid.volume(a: Solid) -> f64 needs { Kernel } fails { Error } { Kernel.volume(a)? }
-pub fn Solid.bounds(a: Solid) -> Bounds needs { Kernel } fails { Error } { Kernel.bounds(a)? }
-pub fn Solid.is_empty(a: Solid) -> bool needs { Kernel } fails { Error } { Kernel.is_empty(a)? }
-
-/// True if the solid has exact surfaces, so that `step` can write it.
-pub fn Solid.is_exact(a: Solid) -> bool needs { Kernel } fails { Error } { Kernel.is_exact(a)? }
-
-/// The bodies that do not touch, as different solids.
-pub fn Solid.decompose(a: Solid) -> Vec<Solid> needs { Kernel } fails { Error } { Kernel.decompose(a)? }
-
-/// The outline of the solid from +z, as polygons.
-pub fn Solid.project(a: Solid) -> Shape needs { Kernel } fails { Error } { Kernel.project(a)? }
-
-/// The cut of the solid at the height z.
-pub fn Solid.slice(a: Solid, z: f64) -> Shape needs { Kernel } fails { Error } { Kernel.slice(a, z)? }
-
-pub fn Solid.mesh(a: Solid) -> Mesh needs { Kernel } fails { Error } { Kernel.mesh(a)? }
-
-/// The binary STL file as bytes.
-pub fn Solid.stl(a: Solid) -> Vec<u8> needs { Kernel } fails { Error } { stl_bytes(Kernel.mesh(a)?) }
-
-/// The STEP file as bytes. The solid must be exact.
-pub fn Solid.step(a: Solid) -> Vec<u8> needs { Kernel } fails { Error } { Kernel.step(a)? }
-
-/// The STEP file of an assembly. Each part keeps its name and its color. Each part must be exact.
-pub fn step_assembly(name: str, parts: Vec<Part>) -> Vec<u8> needs { Kernel } fails { Error } {
-    Kernel.step_assembly(name, parts)?
-}
-
-/// The solid of a STEP file, in mm. A file with many solids gives one solid with many bodies.
-pub fn read_step(bytes: Vec<u8>) -> Solid needs { Kernel } fails { Error } { Kernel.read_step(bytes)? }
-
-priv fn check_booleans() needs { Kernel } fails { Error } {
+/// Two cubes of 4 mm. The second starts at x = 3.
+priv fn ops_cubes() -> (Solid, Solid) needs { Kernel } fails { Error } {
     let a = cube(4.0, 4.0, 4.0)?
-    let b = cube(4.0, 4.0, 4.0)?.translate(x: 3.0)?
-    assert near(a.add(b)?.volume()?, 112.0) && is_box(a.add(b)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 4.0])
-    assert near(a.cut(b)?.volume()?, 48.0) && is_box(a.cut(b)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 4.0, 4.0])
-    assert near(a.common(b)?.volume()?, 16.0) && is_box(a.common(b)?.bounds()?, [3.0, 0.0, 0.0, 4.0, 4.0, 4.0])
+    (a, a.translate(x: 3.0)?)
 }
 
-test "add, cut, and common" {
-    provide { Kernel.Exact } { check_booleans()? }
-    provide { Kernel.Mesh } { check_booleans()? }
-}
-
-priv fn check_moves() needs { Kernel } fails { Error } {
-    let a = cube(1.0, 2.0, 3.0)?
-    assert is_box(a.translate(x: 10.0, y: 20.0, z: 30.0)?.bounds()?, [10.0, 20.0, 30.0, 11.0, 22.0, 33.0])
-    assert is_box(a.translate(y: 5.0)?.bounds()?, [0.0, 5.0, 0.0, 1.0, 7.0, 3.0])
-    assert is_box(a.rotate(x: 90.0)?.bounds()?, [0.0, -3.0, 0.0, 1.0, 0.0, 2.0])
-    assert is_box(a.rotate(y: 90.0)?.bounds()?, [0.0, 0.0, -1.0, 3.0, 2.0, 0.0])
-    assert is_box(a.rotate(z: 90.0)?.bounds()?, [-2.0, 0.0, 0.0, 0.0, 1.0, 3.0])
-    // x is first, then z. The other order gives a different box
-    assert is_box(a.rotate(x: 90.0, z: 90.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 1.0, 2.0])
-    // about a point: the corner at that point does not move
-    assert is_box(a.rotate(z: 90.0, origin: (1.0, 2.0, 3.0))?.bounds()?, [1.0, 1.0, 0.0, 3.0, 2.0, 3.0])
-    // the first solid does not change
-    assert is_box(a.bounds()?, [0.0, 0.0, 0.0, 1.0, 2.0, 3.0])
-}
-
-test "translate and rotate" {
-    provide { Kernel.Exact } { check_moves()? }
-    provide { Kernel.Mesh } { check_moves()? }
-}
-
-priv fn check_measures() needs { Kernel, Engine } fails { Error } {
-    let a = cube(4.0, 3.0, 2.0)?.add(cube(1.0, 1.0, 1.0)?.translate(x: 9.0)?)?
-    assert !a.is_empty()? && a.is_exact()? == Engine.is_exact()
-    let bodies = a.decompose()?
-    assert bodies.len() == 2 && near(bodies[0].volume()? + bodies[1].volume()?, 25.0)
-    assert near(a.project()?.area()?, 13.0)
-    assert near(a.slice(0.5)?.area()?, 13.0) && near(a.slice(1.5)?.area()?, 12.0) && a.slice(5.0)?.is_empty()?
-    let m = a.mesh()?
-    assert m.is_closed() && near(m.volume(), 25.0) && m.triangle_count() == 24
-    assert a.stl()?.len() == 84 + 50 * 24
-}
-
-test "measure a solid, and look at it from the top" {
-    provide { Kernel.Exact } { check_measures()? }
-    provide { Kernel.Mesh } { check_measures()? }
-}
-
-test "only the exact kernel writes a STEP file" {
+test "add counts the common part of two solids one time in the exact kernel" {
     provide { Kernel.Exact } {
-        let a = cube(1.0, 1.0, 1.0)?
-        assert std.text.from_utf8(a.step()?)?.starts_with("ISO-10303-21;")
-        assert std.text.from_utf8(step_assembly("two", [Part { name: "one", solid: a }])?)?.contains("'one'")
+        let (a, b) = ops_cubes()?
+        assert near(a.add(b)?.volume()?, 112.0)
     }
+}
+
+test "add counts the common part of two solids one time in the mesh kernel" {
     provide { Kernel.Mesh } {
-        let a = cube(1.0, 1.0, 1.0)?
-        assert (try a.step()) is .Err(_)
-        assert (try step_assembly("two", [Part { name: "one", solid: a }])) is .Err(_)
+        let (a, b) = ops_cubes()?
+        assert near(a.add(b)?.volume()?, 112.0)
+    }
+}
+
+test "the box of the sum holds the two solids in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = ops_cubes()?
+        assert is_box(a.add(b)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 4.0])
+    }
+}
+
+test "the box of the sum holds the two solids in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = ops_cubes()?
+        assert is_box(a.add(b)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 4.0])
+    }
+}
+
+test "cut removes the common part from the first solid in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = ops_cubes()?
+        assert near(a.cut(b)?.volume()?, 48.0)
+    }
+}
+
+test "cut removes the common part from the first solid in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = ops_cubes()?
+        assert near(a.cut(b)?.volume()?, 48.0)
+    }
+}
+
+test "the box after a cut is the box of the part that stays in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = ops_cubes()?
+        assert is_box(a.cut(b)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 4.0, 4.0])
+    }
+}
+
+test "the box after a cut is the box of the part that stays in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = ops_cubes()?
+        assert is_box(a.cut(b)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 4.0, 4.0])
+    }
+}
+
+test "common keeps only the part that the two solids have in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = ops_cubes()?
+        assert near(a.common(b)?.volume()?, 16.0)
+    }
+}
+
+test "common keeps only the part that the two solids have in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = ops_cubes()?
+        assert near(a.common(b)?.volume()?, 16.0)
+    }
+}
+
+test "the box of the common part is inside the two solids in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = ops_cubes()?
+        assert is_box(a.common(b)?.bounds()?, [3.0, 0.0, 0.0, 4.0, 4.0, 4.0])
+    }
+}
+
+test "the box of the common part is inside the two solids in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = ops_cubes()?
+        assert is_box(a.common(b)?.bounds()?, [3.0, 0.0, 0.0, 4.0, 4.0, 4.0])
+    }
+}
+
+/// A block with three different sizes.
+priv fn ops_block() -> Solid needs { Kernel } fails { Error } { cube(1.0, 2.0, 3.0)? }
+
+test "translate moves a solid along the three axes in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(ops_block()?.translate(x: 10.0, y: 20.0, z: 30.0)?.bounds()?, [10.0, 20.0, 30.0, 11.0, 22.0, 33.0]) }
+}
+
+test "translate moves a solid along the three axes in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(ops_block()?.translate(x: 10.0, y: 20.0, z: 30.0)?.bounds()?, [10.0, 20.0, 30.0, 11.0, 22.0, 33.0]) }
+}
+
+test "translate does not move a solid along an axis that the caller does not give in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(ops_block()?.translate(y: 5.0)?.bounds()?, [0.0, 5.0, 0.0, 1.0, 7.0, 3.0]) }
+}
+
+test "translate does not move a solid along an axis that the caller does not give in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(ops_block()?.translate(y: 5.0)?.bounds()?, [0.0, 5.0, 0.0, 1.0, 7.0, 3.0]) }
+}
+
+test "rotate turns a solid about the x axis in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(ops_block()?.rotate(x: 90.0)?.bounds()?, [0.0, -3.0, 0.0, 1.0, 0.0, 2.0]) }
+}
+
+test "rotate turns a solid about the x axis in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(ops_block()?.rotate(x: 90.0)?.bounds()?, [0.0, -3.0, 0.0, 1.0, 0.0, 2.0]) }
+}
+
+test "rotate turns a solid about the y axis in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(ops_block()?.rotate(y: 90.0)?.bounds()?, [0.0, 0.0, -1.0, 3.0, 2.0, 0.0]) }
+}
+
+test "rotate turns a solid about the y axis in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(ops_block()?.rotate(y: 90.0)?.bounds()?, [0.0, 0.0, -1.0, 3.0, 2.0, 0.0]) }
+}
+
+test "rotate turns a solid about the z axis in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(ops_block()?.rotate(z: 90.0)?.bounds()?, [-2.0, 0.0, 0.0, 0.0, 1.0, 3.0]) }
+}
+
+test "rotate turns a solid about the z axis in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(ops_block()?.rotate(z: 90.0)?.bounds()?, [-2.0, 0.0, 0.0, 0.0, 1.0, 3.0]) }
+}
+
+test "rotate turns about x before it turns about z in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(ops_block()?.rotate(x: 90.0, z: 90.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 1.0, 2.0]) }
+}
+
+test "rotate turns about x before it turns about z in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(ops_block()?.rotate(x: 90.0, z: 90.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 1.0, 2.0]) }
+}
+
+test "rotate does not move the corner at its origin in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(ops_block()?.rotate(z: 90.0, origin: (1.0, 2.0, 3.0))?.bounds()?, [1.0, 1.0, 0.0, 3.0, 2.0, 3.0]) }
+}
+
+test "rotate does not move the corner at its origin in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(ops_block()?.rotate(z: 90.0, origin: (1.0, 2.0, 3.0))?.bounds()?, [1.0, 1.0, 0.0, 3.0, 2.0, 3.0]) }
+}
+
+test "a move makes a new solid and does not change the first one in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = ops_block()?
+        let _ = a.translate(x: 10.0)?.rotate(z: 90.0)?
+        assert is_box(a.bounds()?, [0.0, 0.0, 0.0, 1.0, 2.0, 3.0])
+    }
+}
+
+test "a move makes a new solid and does not change the first one in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = ops_block()?
+        let _ = a.translate(x: 10.0)?.rotate(z: 90.0)?
+        assert is_box(a.bounds()?, [0.0, 0.0, 0.0, 1.0, 2.0, 3.0])
     }
 }

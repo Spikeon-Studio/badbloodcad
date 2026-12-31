@@ -19,16 +19,58 @@ pub fn Solid.prune(a: Solid, options: Prune = Prune {}) -> Solid needs { Kernel 
     Kernel.compose([b.1 for b in bodies if b.0 >= options.min_volume])?
 }
 
-priv fn check_prune() needs { Kernel } fails { Error } {
-    let a = cube(2.0, 2.0, 2.0)?
-    let s = compose([cube(0.01, 0.01, 0.01)?.translate(x: 9.0)?, a.translate(x: 4.0)?, cube(3.0, 3.0, 3.0)?.translate(x: 20.0)?])?
-    let clean = s.prune()?
-    assert !clean.is_exact()? && clean.decompose()?.len() == 2 && near(clean.volume()?, 35.0)
-    assert near(s.prune(min_volume: 10.0)?.volume()?, 27.0) && near(s.prune(largest_only: true)?.volume()?, 27.0)
-    assert s.prune(min_volume: 0.0)?.decompose()?.len() == 3 && s.prune(min_volume: 99.0)?.is_empty()?
+/// Cubes of 0.01, 2, and 3 mm that do not touch.
+priv fn prune_cubes() -> Solid needs { Kernel } fails { Error } {
+    compose([cube(0.01, 0.01, 0.01)?.translate(x: 9.0)?, cube(2.0, 2.0, 2.0)?.translate(x: 4.0)?, cube(3.0, 3.0, 3.0)?.translate(x: 20.0)?])?
 }
 
-test "prune keeps the bodies that are large" {
-    provide { Kernel.Exact } { check_prune()? }
-    provide { Kernel.Mesh } { check_prune()? }
+test "the result of prune is a mesh in the exact kernel" { provide { Kernel.Exact } { assert !prune_cubes()?.prune()?.is_exact()? } }
+test "the result of prune is a mesh in the mesh kernel" { provide { Kernel.Mesh } { assert !prune_cubes()?.prune()?.is_exact()? } }
+
+test "prune removes a body that is smaller than 0.001 mm3 in the exact kernel" {
+    provide { Kernel.Exact } { assert prune_cubes()?.prune()?.decompose()?.len() == 2 }
+}
+
+test "prune removes a body that is smaller than 0.001 mm3 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert prune_cubes()?.prune()?.decompose()?.len() == 2 }
+}
+
+test "prune does not change the other bodies in the exact kernel" {
+    provide { Kernel.Exact } { assert near(prune_cubes()?.prune()?.volume()?, 35.0) }
+}
+
+test "prune does not change the other bodies in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(prune_cubes()?.prune()?.volume()?, 35.0) }
+}
+
+test "prune removes the bodies that are smaller than min_volume in the exact kernel" {
+    provide { Kernel.Exact } { assert near(prune_cubes()?.prune(min_volume: 10.0)?.volume()?, 27.0) }
+}
+
+test "prune removes the bodies that are smaller than min_volume in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(prune_cubes()?.prune(min_volume: 10.0)?.volume()?, 27.0) }
+}
+
+test "prune with largest_only keeps only the largest body in the exact kernel" {
+    provide { Kernel.Exact } { assert near(prune_cubes()?.prune(largest_only: true)?.volume()?, 27.0) }
+}
+
+test "prune with largest_only keeps only the largest body in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(prune_cubes()?.prune(largest_only: true)?.volume()?, 27.0) }
+}
+
+test "prune with a min_volume of 0 keeps all the bodies in the exact kernel" {
+    provide { Kernel.Exact } { assert prune_cubes()?.prune(min_volume: 0.0)?.decompose()?.len() == 3 }
+}
+
+test "prune with a min_volume of 0 keeps all the bodies in the mesh kernel" {
+    provide { Kernel.Mesh } { assert prune_cubes()?.prune(min_volume: 0.0)?.decompose()?.len() == 3 }
+}
+
+test "prune with a min_volume above all the bodies gives an empty solid in the exact kernel" {
+    provide { Kernel.Exact } { assert prune_cubes()?.prune(min_volume: 99.0)?.is_empty()? }
+}
+
+test "prune with a min_volume above all the bodies gives an empty solid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert prune_cubes()?.prune(min_volume: 99.0)?.is_empty()? }
 }

@@ -92,7 +92,5 @@ priv fn fastener_parts() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys
     check_solid("heat_set_insert", heat_set_insert()?)?
 }
 
-test "the fasteners agree with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { fastener_parts()? }
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { fastener_parts()? }
-}
+test "the fasteners agree with Python in the exact kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { fastener_parts()? } }
+test "the fasteners agree with Python in the mesh kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { fastener_parts()? } }

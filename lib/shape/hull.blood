@@ -41,13 +41,16 @@ pub fn hull2d_points(points: Vec<(f64, f64)>) -> Shape needs { Kernel } fails { 
     Kernel.flat_polygons([l], .EvenOdd)?
 }
 
-test "the hull has only the corner points, counterclockwise" {
+test "the hull loop has only the corner points, counterclockwise" {
     let l = hull_loop([(1.0, 1.0), (0.0, 0.0), (4.0, 4.0), (2.0, 0.0), (4.0, 0.0), (0.0, 4.0), (0.0, 0.0), (4.0, 2.0)])
     assert l == [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
-    assert hull_loop([(0.0, 0.0), (1.0, 1.0), (3.0, 3.0)]).is_empty() && hull_loop([]).is_empty()
 }
 
-test "each point is in the hull" (seed: u64, mut t: std.Tape) {
+test "the hull loop of points on one line is empty" { assert hull_loop([(0.0, 0.0), (1.0, 1.0), (3.0, 3.0)]).is_empty() }
+
+test "the hull loop of no points is empty" { assert hull_loop([]).is_empty() }
+
+test "each point is at the left of each side of its hull loop" (seed: u64, mut t: std.Tape) {
     let points: Vec<(f64, f64)> = []
     for _ in 0..3 + t.pick(20) { points.push((t.pick(100).to_f64(), t.pick(100).to_f64())) }
     let l = hull_loop(points)
@@ -56,18 +59,75 @@ test "each point is in the hull" (seed: u64, mut t: std.Tape) {
     }
 }
 
-priv fn check_hull2d() needs { Kernel, Engine } fails { Error } {
+/// The hull of two squares of 2 x 2 mm with their left sides at x = 0 and x = 8.
+priv fn hull_two_squares() -> Shape needs { Kernel } fails { Error } {
     let a = square(2.0, 2.0)?
-    let s = hull2d([a, a.translate(x: 8.0)?])?
-    assert near(s.area()?, 20.0) && !s.is_exact()? && hull2d([])?.is_empty()?
-    let round = hull2d([circle(r: 3.0)?])?.area()?
-    assert round <= 9.0 * std.f64.PI && round > 0.997 * 9.0 * std.f64.PI
-    let p = hull2d_points([(0.0, 0.0), (4.0, 0.0), (1.0, 1.0), (0.0, 3.0)])?
-    assert near(p.area()?, 6.0) && p.is_exact()? == Engine.is_exact()
-    assert (try hull2d_points([(0.0, 0.0), (4.0, 0.0)])) is .Err(_)
+    hull2d([a, a.translate(x: 8.0)?])?
 }
 
-test "the hull of two squares, and of points" {
-    provide { Kernel.Exact } { check_hull2d()? }
-    provide { Kernel.Mesh } { check_hull2d()? }
+test "the flat hull of two squares fills the space between them in the exact kernel" {
+    provide { Kernel.Exact } { assert near(hull_two_squares()?.area()?, 20.0) }
+}
+
+test "the flat hull of two squares fills the space between them in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(hull_two_squares()?.area()?, 20.0) }
+}
+
+test "the flat hull of shapes is a mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert !hull_two_squares()?.is_exact()? }
+}
+
+test "the flat hull of shapes is a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !hull_two_squares()?.is_exact()? }
+}
+
+test "the flat hull of no shapes is empty in the exact kernel" {
+    provide { Kernel.Exact } { assert hull2d([])?.is_empty()? }
+}
+
+test "the flat hull of no shapes is empty in the mesh kernel" {
+    provide { Kernel.Mesh } { assert hull2d([])?.is_empty()? }
+}
+
+test "the flat hull of a circle has almost the area of the circle, and not more in the exact kernel" {
+    provide { Kernel.Exact } {
+        let round = hull2d([circle(r: 3.0)?])?.area()?
+        assert round <= 9.0 * std.f64.PI && round > 0.997 * 9.0 * std.f64.PI
+    }
+}
+
+test "the flat hull of a circle has almost the area of the circle, and not more in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let round = hull2d([circle(r: 3.0)?])?.area()?
+        assert round <= 9.0 * std.f64.PI && round > 0.997 * 9.0 * std.f64.PI
+    }
+}
+
+/// The hull of the corners of a triangle and of a point inside it.
+priv fn hull_triangle() -> Shape needs { Kernel } fails { Error } {
+    hull2d_points([(0.0, 0.0), (4.0, 0.0), (1.0, 1.0), (0.0, 3.0)])?
+}
+
+test "the flat hull of 4 points is a triangle if one point is inside the others in the exact kernel" {
+    provide { Kernel.Exact } { assert near(hull_triangle()?.area()?, 6.0) }
+}
+
+test "the flat hull of 4 points is a triangle if one point is inside the others in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(hull_triangle()?.area()?, 6.0) }
+}
+
+test "the flat hull of points is exact in the exact kernel" {
+    provide { Kernel.Exact } { assert hull_triangle()?.is_exact()? }
+}
+
+test "the flat hull of points is a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !hull_triangle()?.is_exact()? }
+}
+
+test "the flat hull of two points is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try hull2d_points([(0.0, 0.0), (4.0, 0.0)])) == "hull2d_points: the points are on one line" }
+}
+
+test "the flat hull of two points is an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try hull2d_points([(0.0, 0.0), (4.0, 0.0)])) == "hull2d_points: the points are on one line" }
 }

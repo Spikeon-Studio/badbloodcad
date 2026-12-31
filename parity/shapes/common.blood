@@ -2,7 +2,7 @@
 namespace parity
 
 /// The segments of a circle in the fasteners of part-grimoire.
-const FN: u32 = 48
+priv const FN: u32 = 48
 
 priv fn radians(degrees: f64) -> f64 { degrees * std.f64.PI / 180.0 }
 
@@ -29,21 +29,38 @@ priv fn rod(d: f64, z0: f64, h: f64, segments: u32) -> badbloodcad.Solid needs {
     badbloodcad.cylinder(h: h, d: d, segments: segments)?.translate(z: z0)?
 }
 
-test "the corners of a square" {
+test "a polygon with 4 corners has 4 points" { assert corners(4, 2.0, 0.0).len() == 4 }
+
+test "the first corner of a polygon is at the start angle" { assert corners(4, 2.0, 0.0)[0] == (2.0, 0.0) }
+
+test "the corners of a square go around with 90 degrees between them" {
     let c = corners(4, 2.0, 0.0)
-    assert c.len() == 4
-    assert c[0].0 == 2.0 && std.f64.abs(c[1].1 - 2.0) < 1e-12 && std.f64.abs(c[2].0 + 2.0) < 1e-12
+    assert std.f64.abs(c[1].1 - 2.0) < 1e-12 && std.f64.abs(c[2].0 + 2.0) < 1e-12
 }
 
-test "a prism, a hexagon, and a rod start at z0" {
-    provide { badbloodcad.Kernel.Exact } {
-        let p = prism([(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)], 2.0, 5.0)?
-        assert std.f64.abs(p.volume()? - 30.0) < 1e-6 && std.f64.abs(p.bounds()?.z0 - 2.0) < 1e-6
-        // the area of a hexagon is the square of the distance across its flats, times half the root of 3
-        let h = hexagon(6.0, 1.0, 2.0)?
-        assert std.f64.abs(h.volume()? - 36.0 * std.f64.sqrt(3.0)) < 1e-6 && std.f64.abs(h.bounds()?.z1 - 3.0) < 1e-6
-        assert std.f64.abs(h.bounds()?.x1 - 3.0) < 1e-6
-        let r = rod(4.0, -3.0, 2.0, FN)?
-        assert std.f64.abs(r.volume()? - 8.0 * std.f64.PI) < 1e-6 && std.f64.abs(r.bounds()?.z0 + 3.0) < 1e-6
-    }
+/// A prism from a triangle with the area 6 mm2.
+priv fn wedge() -> badbloodcad.Solid needs { badbloodcad.Kernel } fails { badbloodcad.Error } { prism([(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)], 2.0, 5.0)? }
+
+test "a prism has the area of its polygon at each height" {
+    provide { badbloodcad.Kernel.Exact } { assert std.f64.abs(wedge()?.volume()? - 30.0) < 1e-6 }
 }
+
+test "a prism starts at z0" { provide { badbloodcad.Kernel.Exact } { assert std.f64.abs(wedge()?.bounds()?.z0 - 2.0) < 1e-6 } }
+
+test "the area of a hexagon is the square of the distance across its flats, times half the root of 3" {
+    provide { badbloodcad.Kernel.Exact } { assert std.f64.abs(hexagon(6.0, 1.0, 2.0)?.volume()? - 36.0 * std.f64.sqrt(3.0)) < 1e-6 }
+}
+
+test "a hexagon ends at z0 plus its height" {
+    provide { badbloodcad.Kernel.Exact } { assert std.f64.abs(hexagon(6.0, 1.0, 2.0)?.bounds()?.z1 - 3.0) < 1e-6 }
+}
+
+test "the flats of a hexagon look in the x direction" {
+    provide { badbloodcad.Kernel.Exact } { assert std.f64.abs(hexagon(6.0, 1.0, 2.0)?.bounds()?.x1 - 3.0) < 1e-6 }
+}
+
+test "a rod is a cylinder with the diameter and the height of the caller" {
+    provide { badbloodcad.Kernel.Exact } { assert std.f64.abs(rod(4.0, -3.0, 2.0, FN)?.volume()? - 8.0 * std.f64.PI) < 1e-6 }
+}
+
+test "a rod starts at z0" { provide { badbloodcad.Kernel.Exact } { assert std.f64.abs(rod(4.0, -3.0, 2.0, FN)?.bounds()?.z0 + 3.0) < 1e-6 } }

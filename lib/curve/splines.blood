@@ -44,27 +44,145 @@ priv fn run_parts(q: Vec<(f64, f64)>) -> Vec<Vec<(f64, f64)>> {
     out
 }
 
-test "a run is divided at a long line, or in the middle" {
-    let even: Vec<(f64, f64)> = [(i.to_f64(), 0.0) for i in 0..5]
-    let halves = run_parts(even)
-    assert halves.len() == 2 && halves[0].len() == 3 && halves[1].len() == 3 && halves[1][0] == (2.0, 0.0)
-    let long = run_parts([(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (20.0, 0.0), (21.0, 0.0), (22.0, 0.0)])
-    assert [p.len() for p in long] == [3, 2, 3] && long[1] == [(2.0, 0.0), (20.0, 0.0)]
+/// The two parts of a run of 5 points with a distance of 1 mm.
+priv fn splines_halves() -> Vec<Vec<(f64, f64)>> { run_parts([(i.to_f64(), 0.0) for i in 0..5]) }
+
+test "a run with equal lines becomes two parts of 3 points" {
+    let halves = splines_halves()
+    assert halves.len() == 2 && halves[0].len() == 3 && halves[1].len() == 3
+}
+
+test "the second part of a run with equal lines starts in the middle of the run" {
+    let halves = splines_halves()
+    assert halves[1][0] == (2.0, 0.0)
+}
+
+/// The parts of a run with a line of 18 mm between short lines.
+priv fn splines_parts() -> Vec<Vec<(f64, f64)>> {
+    run_parts([(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (20.0, 0.0), (21.0, 0.0), (22.0, 0.0)])
+}
+
+test "a run with a long line becomes the part before it, the long line, and the part after it" {
+    let long = splines_parts()
+    assert [p.len() for p in long] == [3, 2, 3]
+}
+
+test "the middle part of a run with a long line has only the ends of the long line" {
+    let long = splines_parts()
+    assert long[1] == [(2.0, 0.0), (20.0, 0.0)]
+}
+
+test "a run that starts with a long line has no part before the line" {
     let first = run_parts([(0.0, 0.0), (20.0, 0.0), (21.0, 0.0), (22.0, 0.0)])
     assert [p.len() for p in first] == [2, 3]
 }
 
-test "splines through a circle, a slot, and a square" {
+test "a run that ends with a long line has no part after the line" {
+    let last = run_parts([(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (20.0, 0.0)])
+    assert [p.len() for p in last] == [3, 2]
+}
+
+/// The splines through 60 points of a circle with the radius 5.
+priv fn splines_of_circle() -> Vec<Curve> needs { Kernel } fails { Error } {
+    fit_splines(on_circle(5.0, 0.0, 360.0, 60), closed: true)?
+}
+
+test "fit_splines makes only smooth curves from the points of a circle" {
     provide { Kernel.Exact } {
-        let circle = fit_splines(on_circle(5.0, 0.0, 360.0, 60), closed: true)?
+        let circle = splines_of_circle()?
         assert !circle.is_empty() && circle.all({ c => c is .Smooth(_, _) })
-        assert std.f64.abs(curves_shape(circle)?.area()? - 25.0 * std.f64.PI) < 0.05
-        // the long sides of a slot stay lines
-        let slot = on_circle(3.0, 90.0, 270.0, 24)
-        for p in on_circle(3.0, -90.0, 90.0, 24) { slot.push((p.0 + 20.0, p.1)) }
-        let v = fit_splines(slot, closed: true)?
-        assert v.any({ c => c is .Line(_, _) }) && std.f64.abs(curves_shape(v)?.area()? - 120.0 - 9.0 * std.f64.PI) < 0.05
-        let square = fit_splines([(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)], closed: true)?
-        assert square.len() == 4 && square.all({ c => c is .Line(_, _) }) && fit_splines([])?.is_empty()
     }
+}
+
+test "the splines through the points of a circle have the area of the circle" {
+    provide { Kernel.Exact } {
+        let circle = splines_of_circle()?
+        assert std.f64.abs(curves_shape(circle)?.area()? - 25.0 * std.f64.PI) < 0.05
+    }
+}
+
+/// The splines through the points of a slot: two half circles with the radius 3 and a distance of 20 mm.
+priv fn splines_of_slot() -> Vec<Curve> needs { Kernel } fails { Error } {
+    let slot = on_circle(3.0, 90.0, 270.0, 24)
+    for p in on_circle(3.0, -90.0, 90.0, 24) { slot.push((p.0 + 20.0, p.1)) }
+    fit_splines(slot, closed: true)?
+}
+
+test "fit_splines keeps the long sides of a slot as lines" {
+    provide { Kernel.Exact } {
+        let v = splines_of_slot()?
+        assert v.any({ c => c is .Line(_, _) })
+    }
+}
+
+test "the splines and the lines of a slot have the area of the slot" {
+    provide { Kernel.Exact } {
+        let v = splines_of_slot()?
+        assert std.f64.abs(curves_shape(v)?.area()? - 120.0 - 9.0 * std.f64.PI) < 0.05
+    }
+}
+
+test "fit_splines makes four lines from the corners of a square" {
+    provide { Kernel.Exact } {
+        let square = fit_splines([(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)], closed: true)?
+        assert square.len() == 4 && square.all({ c => c is .Line(_, _) })
+    }
+}
+
+test "fit_splines makes three lines from the corners of a square that is not closed" {
+    provide { Kernel.Exact } {
+        assert fit_splines([(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)])?.len() == 3
+    }
+}
+
+test "fit_splines makes no curves from no points" { provide { Kernel.Exact } { assert fit_splines([])?.is_empty() } }
+
+test "fit_splines makes two lines from three points if the caller gives no min_points" {
+    provide { Kernel.Exact } {
+        let v = fit_splines(on_circle(5.0, 0.0, 20.0, 2))?
+        assert v.len() == 2 && v.all({ c => c is .Line(_, _) })
+    }
+}
+
+test "fit_splines makes one smooth curve from three points if min_points is 3" {
+    provide { Kernel.Exact } {
+        let v = fit_splines(on_circle(5.0, 0.0, 20.0, 2), min_points: 3)?
+        assert v.len() == 1 && v[0] is .Smooth(_, _)
+    }
+}
+
+test "fit_splines makes 10 lines from 11 points if min_points is 12" {
+    provide { Kernel.Exact } {
+        let v = fit_splines(on_circle(5.0, 0.0, 60.0, 10), min_points: 12)?
+        assert v.len() == 10 && v.all({ c => c is .Line(_, _) })
+    }
+}
+
+test "a smooth curve from fit_splines has half of the usual tolerance if the caller gives no tolerance" {
+    provide { Kernel.Exact } {
+        let assert .Smooth(_, tolerance) = fit_splines(on_circle(5.0, 0.0, 60.0, 10))?[0]
+        assert tolerance == 0.0025
+    }
+}
+
+test "a smooth curve from fit_splines has half of the tolerance that the caller gives" {
+    provide { Kernel.Exact } {
+        let assert .Smooth(_, tolerance) = fit_splines(on_circle(5.0, 0.0, 60.0, 10), tolerance: 0.1)?[0]
+        assert tolerance == 0.05
+    }
+}
+
+/// The points of two lines of 3 mm and 6 mm with a corner of 90 degrees.
+priv fn splines_corner() -> Vec<(f64, f64)> {
+    let points: Vec<(f64, f64)> = [(i.to_f64(), 0.0) for i in 0..4]
+    for i in 1..7 { points.push((3.0, i.to_f64())) }
+    points
+}
+
+test "fit_splines divides the points only at a corner of 90 degrees if the caller gives no corner" {
+    provide { Kernel.Exact } { assert fit_splines(splines_corner())?.len() == 2 }
+}
+
+test "fit_splines divides the points also at other points if the limit for a corner is 100 degrees" {
+    provide { Kernel.Exact } { assert fit_splines(splines_corner(), corner: 100.0)?.len() > 2 }
 }

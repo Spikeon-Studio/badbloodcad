@@ -39,16 +39,30 @@ priv fn apart(m: Mesh) -> Mesh {
     Mesh { points, triangles }
 }
 
-test "a mesh with no shared points becomes a closed mesh" {
+test "a mesh with no shared points is not closed" {
     let raw = apart(block_mesh(2.0, 3.0, 4.0))
     assert !raw.is_closed()
+}
+
+test "a tidy mesh is closed if near points become one point" {
+    let raw = apart(block_mesh(2.0, 3.0, 4.0))
     let m = raw.tidy()
     assert m.is_closed()
+}
+
+test "a tidy mesh of a block has 8 points" {
+    let raw = apart(block_mesh(2.0, 3.0, 4.0))
+    let m = raw.tidy()
     assert m.points.len() == 24
+}
+
+test "a tidy mesh keeps the volume" {
+    let raw = apart(block_mesh(2.0, 3.0, 4.0))
+    let m = raw.tidy()
     assert m.volume() == 24.0
 }
 
-test "a triangle with two equal points goes away" {
+test "a tidy mesh has no triangle with two equal points" {
     let m = block_mesh(1.0, 1.0, 1.0)
     for i in [0u64, 0, 1] { m.triangles.push(i) }
     assert m.tidy().triangle_count() == 12

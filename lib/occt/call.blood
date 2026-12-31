@@ -47,19 +47,58 @@ test "a failure of OCCT has the message of OCCT" {
     assert provide { Occt } { failed_cone()? } == "cylinder: Standard_DomainError: cone with negative or null height"
 }
 
-test "take_arrays and take_bytes give the result of the last call" {
+/// A block of 1 x 2 x 3 mm.
+priv fn call_block(c: Ctx) -> u32 needs { Occt } fails { Error } {
+    let id: u32 = 0
+    must(c, "cube", Occt.block(c, 1.0, 2.0, 3.0, mut id))?
+    id
+}
+
+test "a call of OCCT gives the triangles of a block" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
-        let id: u32 = 0
-        must(c, "cube", Occt.block(c, 1.0, 2.0, 3.0, mut id))?
-        let m = occ_mesh(c, id)?
-        assert m.triangle_count() == 12 && near(m.volume(), 6.0)
-        must(c, "step", Occt.step(c, id))?
+        let m = occ_mesh(c, call_block(c)?)?
+        assert m.triangle_count() == 12
+    }
+}
+
+test "a call of OCCT gives the points of a block" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let m = occ_mesh(c, call_block(c)?)?
+        assert near(m.volume(), 6.0)
+    }
+}
+
+test "a call of OCCT gives the bytes of a full STEP file" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        must(c, "step", Occt.step(c, call_block(c)?))?
         let text = std.text.from_utf8(take_bytes(c))?
         assert text.starts_with("ISO-10303-21;") && text.trim().ends_with("END-ISO-10303-21;")
-        // the call gave its result to the caller, so nothing is left
+    }
+}
+
+test "the points and the triangles of a call of OCCT are gone after the caller has them" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        must(c, "mesh", Occt.mesh(c, call_block(c)?))?
+        let (first, _) = take_arrays(c)
         let (points, index) = take_arrays(c)
-        assert points.is_empty() && index.is_empty() && take_bytes(c).is_empty()
+        assert !first.is_empty() && points.is_empty() && index.is_empty()
+    }
+}
+
+test "the bytes of a call of OCCT are gone after the caller has them" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        must(c, "step", Occt.step(c, call_block(c)?))?
+        let first = take_bytes(c)
+        assert !first.is_empty() && take_bytes(c).is_empty()
     }
 }

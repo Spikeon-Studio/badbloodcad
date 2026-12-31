@@ -41,25 +41,47 @@ priv fn ctx_of(t: Table) -> Ctx fails { Error } {
     c
 }
 
-test "a table opens with OCCT and no items, and it frees its items" {
-    provide { Occt, Manifold, Engine.Occt } {
-        let m = open_table()
-        defer close_table(move m)
-        std.sync.Mutex.with(m) { mut t =>
-            assert t.solids.is_empty() && t.shapes.is_empty() && (try ctx_of(t)) is .Ok(_)
-            let a = solid_block(mut t, 1.0, 2.0, 3.0)?
-            let _ = man_at(mut t, a)?
-            assert t.solids.len() == 1 && t.solids[0].man.is_some()
-        }
-    }
-    assert (try ctx_of(Table { ctx: .None, solids: [], shapes: [], balls: [] })) is .Err(_)
+/// The number of solids and shapes, and if OCCT is there, in a new table.
+priv fn table_at_start() -> (u64, u64, bool) needs { Occt, Manifold } {
+    let m = open_table()
+    defer close_table(move m)
+    std.sync.Mutex.with(m) { mut t => (t.solids.len(), t.shapes.len(), (try ctx_of(t)) is .Ok(_)) }
 }
 
-test "a number that the kernel did not give is an error" {
-    provide { Kernel.Mesh } {
-        assert (try Solid { id: 7 }.volume()) is .Err(_)
-        assert (try Shape { id: 7 }.area()) is .Err(_)
+test "a table opens with no solids and no shapes" {
+    provide { Occt, Manifold } {
+        let (solids, shapes, _) = table_at_start()
+        assert solids == 0 && shapes == 0
     }
+}
+
+test "a table opens with OCCT" { provide { Occt, Manifold } { assert table_at_start().2 } }
+
+/// The number of solids in a table after it made one block and its mesh, and if the item of the block has the mesh.
+priv fn table_with_block() -> (u64, bool) needs { Occt, Manifold, Engine } fails { Error } {
+    let m = open_table()
+    defer close_table(move m)
+    std.sync.Mutex.with(m) { mut t =>
+        let a = solid_block(mut t, 1.0, 2.0, 3.0)?
+        let _ = man_at(mut t, a)?
+        (t.solids.len(), t.solids[0].man.is_some())
+    }
+}
+
+test "a table keeps the mesh of a solid in the item of the solid" {
+    provide { Occt, Manifold, Engine.Occt } { assert table_with_block()? == (1, true) }
+}
+
+test "a table without OCCT is an error" {
+    provide { Occt } { assert refused_because(try ctx_of(Table { ctx: .None, solids: [], shapes: [], balls: [] })) == "open: OCCT did not start" }
+}
+
+test "a solid with a number that the kernel did not give is an error" {
+    provide { Kernel.Mesh } { assert refused_because(try Solid { id: 7 }.volume()) == "find: the kernel has no solid with this number" }
+}
+
+test "a shape with a number that the kernel did not give is an error" {
+    provide { Kernel.Mesh } { assert refused_because(try Shape { id: 7 }.area()) == "find: the kernel has no shape with this number" }
 }
 
 /// The volume of half a block with a side of x.
@@ -71,6 +93,6 @@ priv fn half_block(x: f64) -> f64 needs { Kernel } fails { Error } {
 test "tasks that run at the same time can use one kernel" {
     provide { Kernel.Exact, std.tasks.PoolTasks } {
         let (a, b, c, d) = all { half_block(1.0)?, half_block(2.0)?, half_block(3.0)?, half_block(4.0)? }
-        assert near(a, 0.5) && near(b, 4.0) && near(c, 13.5) && near(d, 32.0)
+        for (found, right) in [(a, 0.5f64), (b, 4.0), (c, 13.5), (d, 32.0)] { assert near(found, right) }
     }
 }

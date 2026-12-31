@@ -1,9 +1,10 @@
 /// A solid from a flat shape.
 namespace badbloodcad
 
-const SAME_SIZE: (f64, f64) = (1.0, 1.0)
+priv const SAME_SIZE: (f64, f64) = (1.0, 1.0)
 
-/// `twist`: the angle (degrees) that the top turns, in `slices` steps (0: about one step for each 6 degrees).
+/// `twist`: the angle (degrees) that the top turns.
+/// `slices`: the number of sections between the bottom and the top of a twist (0: about one step for each 6 degrees).
 /// `scale_top`: the size of the top, as a factor for x and y. (0, 0) makes a point.
 /// `center`: put the middle of the solid at z = 0.
 @derive(Copy)
@@ -22,27 +23,215 @@ pub fn Shape.extrude(a: Shape, h: f64, options: Extrude = Extrude {}) -> Solid n
     if options.center { Kernel.translate(s, 0.0, 0.0, -h / 2.0)? } else { s }
 }
 
-priv fn check_extrude() needs { Kernel, Engine } fails { Error } {
-    let a = square(4.0, 4.0, center: true)?
-    assert is_box(a.extrude(6.0, center: true)?.bounds()?, [-2.0, -2.0, -3.0, 2.0, 2.0, 3.0])
-    let pyramid = a.extrude(6.0, scale_top: (0.5, 0.5))?
-    assert pyramid.is_exact()? == Engine.is_exact() && near(pyramid.volume()?, 56.0)
-    assert near(pyramid.slice(6.0 - 1e-9)?.area()?, 4.0)
-    assert near(a.extrude(6.0, scale_top: (0.0, 0.0))?.volume()?, 32.0)
-    // different factors: the area at the part u of the height is 16 (1 - u / 2)
-    assert near(a.extrude(6.0, scale_top: (0.5, 1.0))?.volume()?, 72.0)
-    // a hole goes with the outline, and each part gets the scale from (0, 0)
-    let ring = a.cut(square(2.0, 2.0, center: true)?)?
-    assert near(ring.extrude(6.0, scale_top: (0.5, 0.5))?.volume()?, 42.0)
-    let two = a.add(a.translate(x: 10.0)?)?.extrude(6.0, scale_top: (0.5, 0.5))?
-    assert near(two.volume()?, 112.0) && near(two.bounds()?.x1, 12.0) && near(two.slice(5.999999)?.bounds()?.x1, 6.000001)
-    // a twist of 90 degrees puts a square on itself. The sides have flat triangles, so the volume is not the exact 96
-    let turned = a.extrude(6.0, twist: 90.0)?
-    assert !turned.is_exact()? && std.f64.abs(turned.volume()? - 96.0) < 4.0 && turned.mesh()?.triangle_count() == 2 * 2 + 15 * 8
-    assert near(turned.slice(6.0 - 1e-9)?.area()?, 16.0) && turned.mesh()?.is_closed()
+test "extrude makes a solid with the area and the height in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(1.0, 3.0)?.translate(x: 2.0)?.extrude(5.0)?.volume()?, 15.0) }
 }
 
-test "extrude with a scale, with a twist, and from the middle" {
-    provide { Kernel.Exact } { check_extrude()? }
-    provide { Kernel.Mesh } { check_extrude()? }
+test "extrude makes a solid with the area and the height in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(1.0, 3.0)?.translate(x: 2.0)?.extrude(5.0)?.volume()?, 15.0) }
+}
+
+test "extrude goes up from z = 0 in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = square(1.0, 3.0)?.translate(x: 2.0)?
+        assert is_box(a.extrude(5.0)?.bounds()?, [2.0, 0.0, 0.0, 3.0, 3.0, 5.0])
+    }
+}
+
+test "extrude goes up from z = 0 in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = square(1.0, 3.0)?.translate(x: 2.0)?
+        assert is_box(a.extrude(5.0)?.bounds()?, [2.0, 0.0, 0.0, 3.0, 3.0, 5.0])
+    }
+}
+
+/// The square of 4 x 4 mm for the tests of `extrude`, with its center at (0, 0).
+priv fn extrude_square() -> Shape needs { Kernel } fails { Error } { square(4.0, 4.0, center: true)? }
+
+/// The square with a top of 2 x 2 mm at the height 6.
+priv fn extrude_pyramid() -> Solid needs { Kernel } fails { Error } { extrude_square()?.extrude(6.0, scale_top: (0.5, 0.5))? }
+
+test "extrude can put the middle of the solid at z = 0 in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = extrude_square()?
+        assert is_box(a.extrude(6.0, center: true)?.bounds()?, [-2.0, -2.0, -3.0, 2.0, 2.0, 3.0])
+    }
+}
+
+test "extrude can put the middle of the solid at z = 0 in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = extrude_square()?
+        assert is_box(a.extrude(6.0, center: true)?.bounds()?, [-2.0, -2.0, -3.0, 2.0, 2.0, 3.0])
+    }
+}
+
+test "extrude with a smaller top gives an exact solid in the exact kernel" {
+    provide { Kernel.Exact } { assert extrude_pyramid()?.is_exact()? }
+}
+
+test "extrude with a smaller top gives a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !extrude_pyramid()?.is_exact()? }
+}
+
+test "extrude with a smaller top has the volume of a cut pyramid in the exact kernel" {
+    provide { Kernel.Exact } { assert near(extrude_pyramid()?.volume()?, 56.0) }
+}
+
+test "extrude with a smaller top has the volume of a cut pyramid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(extrude_pyramid()?.volume()?, 56.0) }
+}
+
+test "extrude gives the top the size of scale_top in the exact kernel" {
+    provide { Kernel.Exact } { assert near(extrude_pyramid()?.slice(6.0 - 1e-9)?.area()?, 4.0) }
+}
+
+test "extrude gives the top the size of scale_top in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(extrude_pyramid()?.slice(6.0 - 1e-9)?.area()?, 4.0) }
+}
+
+test "extrude makes a pyramid if the size of the top is 0 in the exact kernel" {
+    provide { Kernel.Exact } { assert near(extrude_square()?.extrude(6.0, scale_top: (0.0, 0.0))?.volume()?, 32.0) }
+}
+
+test "extrude makes a pyramid if the size of the top is 0 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(extrude_square()?.extrude(6.0, scale_top: (0.0, 0.0))?.volume()?, 32.0) }
+}
+
+// the area at the part u of the height is 16 (1 - u / 2)
+test "extrude with a smaller top only along x has the volume of a wedge with a flat top in the exact kernel" {
+    provide { Kernel.Exact } { assert near(extrude_square()?.extrude(6.0, scale_top: (0.5, 1.0))?.volume()?, 72.0) }
+}
+
+test "extrude with a smaller top only along x has the volume of a wedge with a flat top in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(extrude_square()?.extrude(6.0, scale_top: (0.5, 1.0))?.volume()?, 72.0) }
+}
+
+test "extrude makes the top smaller along x and larger along y in the exact kernel" {
+    provide { Kernel.Exact } {
+        let top = extrude_square()?.extrude(6.0, scale_top: (0.5, 1.5))?.slice(6.0 - 1e-9)?
+        assert is_box(top.bounds()?, [-1.0, -3.0, 0.0, 1.0, 3.0, 0.0])
+    }
+}
+
+test "extrude makes the top smaller along x and larger along y in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let top = extrude_square()?.extrude(6.0, scale_top: (0.5, 1.5))?.slice(6.0 - 1e-9)?
+        assert is_box(top.bounds()?, [-1.0, -3.0, 0.0, 1.0, 3.0, 0.0])
+    }
+}
+
+test "extrude makes a hole smaller together with the outline in the exact kernel" {
+    provide { Kernel.Exact } {
+        let ring = extrude_square()?.cut(square(2.0, 2.0, center: true)?)?
+        assert near(ring.extrude(6.0, scale_top: (0.5, 0.5))?.volume()?, 42.0)
+    }
+}
+
+test "extrude makes a hole smaller together with the outline in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let ring = extrude_square()?.cut(square(2.0, 2.0, center: true)?)?
+        assert near(ring.extrude(6.0, scale_top: (0.5, 0.5))?.volume()?, 42.0)
+    }
+}
+
+/// Two squares with their centers at x = 0 and x = 10, with a top of half the size.
+priv fn extrude_two_squares() -> Solid needs { Kernel } fails { Error } {
+    let a = extrude_square()?
+    a.add(a.translate(x: 10.0)?)?.extrude(6.0, scale_top: (0.5, 0.5))?
+}
+
+test "extrude with a smaller top makes each of two squares a cut pyramid in the exact kernel" {
+    provide { Kernel.Exact } { assert near(extrude_two_squares()?.volume()?, 112.0) }
+}
+
+test "extrude with a smaller top makes each of two squares a cut pyramid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(extrude_two_squares()?.volume()?, 112.0) }
+}
+
+test "extrude with a smaller top does not change the bottom of two squares in the exact kernel" {
+    provide { Kernel.Exact } { assert near(extrude_two_squares()?.bounds()?.x1, 12.0) }
+}
+
+test "extrude with a smaller top does not change the bottom of two squares in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(extrude_two_squares()?.bounds()?.x1, 12.0) }
+}
+
+test "extrude moves the top of two squares to the point (0, 0) when it makes the top smaller in the exact kernel" {
+    provide { Kernel.Exact } { assert near(extrude_two_squares()?.slice(5.999999)?.bounds()?.x1, 6.000001) }
+}
+
+test "extrude moves the top of two squares to the point (0, 0) when it makes the top smaller in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(extrude_two_squares()?.slice(5.999999)?.bounds()?.x1, 6.000001) }
+}
+
+/// The square after a turn by 90 degrees over 6 mm, so that its top is the same square again.
+priv fn extrude_twisted() -> Solid needs { Kernel } fails { Error } { extrude_square()?.extrude(6.0, twist: 90.0)? }
+
+test "extrude with a twist gives a mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert !extrude_twisted()?.is_exact()? }
+}
+
+test "extrude with a twist gives a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !extrude_twisted()?.is_exact()? }
+}
+
+// the sides have flat triangles, so the volume is not the exact 96
+test "extrude with a twist has almost the volume of the straight solid in the exact kernel" {
+    provide { Kernel.Exact } { assert std.f64.abs(extrude_twisted()?.volume()? - 96.0) < 4.0 }
+}
+
+test "extrude with a twist has almost the volume of the straight solid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert std.f64.abs(extrude_twisted()?.volume()? - 96.0) < 4.0 }
+}
+
+test "extrude with a twist of 90 degrees has 15 steps if the caller gives no slices in the exact kernel" {
+    provide { Kernel.Exact } { assert extrude_twisted()?.mesh()?.triangle_count() == 2 * 2 + 15 * 8 }
+}
+
+test "extrude with a twist of 90 degrees has 15 steps if the caller gives no slices in the mesh kernel" {
+    provide { Kernel.Mesh } { assert extrude_twisted()?.mesh()?.triangle_count() == 2 * 2 + 15 * 8 }
+}
+
+test "extrude with a twist and 3 slices has 3 sections between its bottom and its top in the exact kernel" {
+    provide { Kernel.Exact } {
+        let turned = extrude_square()?.extrude(6.0, twist: 90.0, slices: 3)?
+        assert turned.mesh()?.triangle_count() == 2 * 2 + 4 * 8
+    }
+}
+
+test "extrude with a twist and 3 slices has 3 sections between its bottom and its top in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let turned = extrude_square()?.extrude(6.0, twist: 90.0, slices: 3)?
+        assert turned.mesh()?.triangle_count() == 2 * 2 + 4 * 8
+    }
+}
+
+test "extrude with a twist of 90 degrees puts a square on itself in the exact kernel" {
+    provide { Kernel.Exact } { assert near(extrude_twisted()?.slice(6.0 - 1e-9)?.area()?, 16.0) }
+}
+
+test "extrude with a twist of 90 degrees puts a square on itself in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(extrude_twisted()?.slice(6.0 - 1e-9)?.area()?, 16.0) }
+}
+
+test "extrude with a twist gives a closed mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert extrude_twisted()?.mesh()?.is_closed() }
+}
+
+test "extrude with a twist gives a closed mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert extrude_twisted()?.mesh()?.is_closed() }
+}
+
+test "extrude turns the top counterclockwise if the twist is positive in the exact kernel" {
+    provide { Kernel.Exact } {
+        let top = square(4.0, 1.0)?.extrude(6.0, twist: 90.0)?.slice(6.0 - 1e-9)?
+        assert is_box(top.bounds()?, [-1.0, 0.0, 0.0, 0.0, 4.0, 0.0])
+    }
+}
+
+test "extrude turns the top counterclockwise if the twist is positive in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let top = square(4.0, 1.0)?.extrude(6.0, twist: 90.0)?.slice(6.0 - 1e-9)?
+        assert is_box(top.bounds()?, [-1.0, 0.0, 0.0, 0.0, 4.0, 0.0])
+    }
 }

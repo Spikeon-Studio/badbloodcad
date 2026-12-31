@@ -12,13 +12,18 @@ pub layer Engine.Manifold: Engine { fn is_exact() -> bool { false } }
 pub bundle Kernel.Exact = { Occt, Manifold, Engine.Occt, Live }
 pub bundle Kernel.Mesh = { Occt, Manifold, Engine.Manifold, Live }
 
-test "the two kernels differ only in the first shapes" {
-    provide { Kernel.Exact } {
-        assert cube(1.0, 1.0, 1.0)?.is_exact()?
-        assert circle(r: 1.0)?.is_exact()?
-    }
-    provide { Kernel.Mesh } {
-        assert !cube(1.0, 1.0, 1.0)?.is_exact()?
-        assert !circle(r: 1.0)?.is_exact()?
-    }
+test "Kernel.Exact makes an exact cube" {
+    provide { Kernel.Exact } { assert cube(1.0, 1.0, 1.0)?.is_exact()? }
+}
+
+test "Kernel.Exact makes an exact circle" {
+    provide { Kernel.Exact } { assert circle(r: 1.0)?.is_exact()? }
+}
+
+test "Kernel.Mesh makes a cube that is a mesh" {
+    provide { Kernel.Mesh } { assert !cube(1.0, 1.0, 1.0)?.is_exact()? }
+}
+
+test "Kernel.Mesh makes a circle that is a mesh" {
+    provide { Kernel.Mesh } { assert !circle(r: 1.0)?.is_exact()? }
 }

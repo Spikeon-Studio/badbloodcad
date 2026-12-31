@@ -43,61 +43,49 @@ priv fn occ_boolean(c: Ctx, job: Job) -> Option<Found> needs { Occt } fails { Er
     .None
 }
 
-priv struct Checked {
-    priv id: u32
-    priv mesh: Option<Mesh>
+/// A cube of 10 mm, and the half of it.
+priv fn boolean_blocks(c: Ctx) -> (u32, u32) needs { Occt } fails { Error } {
+    let a: u32 = 0
+    must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
+    let b: u32 = 0
+    must(c, "cube", Occt.block(c, 5.0, 10.0, 10.0, mut b))?
+    (a, b)
 }
 
-/// The result of a try if it passes all the checks. A solid that is not valid gets one repair.
-priv fn checked(c: Ctx, job: Job, made: u32, va: f64, vb: f64) -> Option<Checked> needs { Occt } fails { Error } {
-    let id = made
-    if is_wrong(job, occ_size(c, id, job.solid)?, va, vb) { return .None }
-    if !is_valid(c, id)? {
-        if !job.solid { return .None }
-        let .Some(fixed) = repaired(c, id)? else { return .None }
-        if is_wrong(job, occ_volume(c, fixed)?, va, vb) { return .None }
-        id = fixed
-    }
-    if !job.solid { return .Some(Checked { id, mesh: .None }) }
-    let m = occ_mesh(c, id)?
-    if m.is_closed() { .Some(Checked { id, mesh: .Some(m) }) } else { .None }
+/// The cut of the half from the cube, with the volume that the mesh boolean gives. The correct volume is 500.
+priv fn boolean_cut_job(a: u32, b: u32, result: f64) -> Job {
+    Job { a, b, op: .Cut, solid: true, want: .Some(Expected { result, base: 1000.0 }) }
 }
 
-priv fn is_wrong(job: Job, size: f64, va: f64, vb: f64) -> bool {
-    if job.want is .Some(want) && is_off(size, va, want, if job.solid { 1.0 } else { 0.1 }) { return true }
-    !is_possible(job.op, va, vb, size)
-}
-
-test "a result with the size of a different boolean does not pass" {
+test "an exact cut with the volume of the mesh boolean has a result" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
-        let a: u32 = 0
-        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut a))?
-        let b: u32 = 0
-        must(c, "cube", Occt.block(c, 5.0, 10.0, 10.0, mut b))?
-        let good = Job { a, b, op: .Cut, solid: true, want: .Some(Expected { result: 500.0, base: 1000.0 }) }
-        let small = Job { a, b, op: .Cut, solid: true, want: .Some(Expected { result: 700.0, base: 1000.0 }) }
-        // b has the volume 500, and so has the correct result
-        assert checked(c, good, b, 1000.0, 500.0)?.is_some()
-        assert checked(c, small, b, 1000.0, 500.0)?.is_none()
-        // a cut can not make the body larger
-        assert checked(c, good, a, 900.0, 500.0)?.is_none()
+        let (a, b) = boolean_blocks(c)?
+        let good = boolean_cut_job(a, b, 500.0)
         assert occ_boolean(c, good)? is .Some(_)
-        // if no result can pass, all the tries run, and there is no exact result
-        assert occ_boolean(c, small)?.is_none()
     }
 }
 
-test "the smallest error that stops a result" {
-    // the volume must not change, and the limit for a volume of 1000 is 0.01 and 1, or 0.1 for an area
-    let job = Job { a: 0, b: 0, op: .Add, solid: true, want: .Some(Expected { result: 1000.0, base: 1000.0 }) }
-    assert !is_wrong(job, 1001.0, 1000.0, 5.0) && is_wrong(job, 1001.1, 1000.0, 5.0)
-    job.solid = false
-    assert !is_wrong(job, 1000.1, 1000.0, 5.0) && is_wrong(job, 1000.2, 1000.0, 5.0)
-    // with no size to compare, the size must only be possible
-    job.want = .None
-    assert !is_wrong(job, 1004.0, 1000.0, 5.0) && is_wrong(job, 1006.0, 1000.0, 5.0)
+test "an exact union of two flat faces has the area of the two without the overlap" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let assert .Some(a) = occ_polygons(c, [box_loop(0.0, 0.0, 2.0)])?
+        let assert .Some(b) = occ_polygons(c, [box_loop(3.0, 0.0, 2.0)])?
+        let assert .Some(sum) = occ_boolean(c, Job { a, b, op: .Add, solid: false, want: .None })?
+        assert near(occ_area(c, sum.id)?, 28.0)
+    }
+}
+
+test "an exact cut has no result if no try passes the check" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let (a, b) = boolean_blocks(c)?
+        let small = boolean_cut_job(a, b, 700.0)
+        assert occ_boolean(c, small)?.is_none()
+    }
 }
 
 /// A solid with its center at (0, 0, 0) and the height 10, after a turn and a move.
@@ -111,26 +99,68 @@ priv fn placed(c: Ctx, first: u32, turn: (f64, f64, f64), by: (f64, f64, f64), c
     out
 }
 
-// Python found these pairs. OCCT gives a correct result only with a tolerance of 0.001 or 0.002 mm.
-test "a cut has 10 tries, and a union has 8, because it has no try with a smaller tool" {
+// Python found the next two booleans. OCCT gives a correct result only with a tolerance of 0.001 or 0.002 mm.
+
+/// A cylinder with the radius 5 and the height 10 without a block that almost touches its middle.
+priv fn boolean_hard_cut(c: Ctx) -> Found needs { Occt } fails { Error } {
+    let zero = (0.0f64, 0.0f64, 0.0f64)
+    let post: u32 = 0
+    let block: u32 = 0
+    must(c, "cylinder", Occt.cone(c, 10.0, 5.0, 5.0, mut post))?
+    must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut block))?
+    let a = placed(c, post, zero, zero, 0.0)?
+    let side = placed(c, block, (0.0, 0.001, 0.0), (-5.003, -0.001, -4.99999), 5.0)?
+    let want = Expected { result: 589.2, base: 250.0 * std.f64.PI }
+    let cut = occ_boolean(c, Job { a, b: side, op: .Cut, solid: true, want: .Some(want) })?
+    if cut is .Some(x) { x } else { fail Error { op: "boolean_hard_cut", message: "no try passed" } }
+}
+
+/// The same cylinder with a cone that touches its top.
+priv fn boolean_hard_union(c: Ctx) -> Found needs { Occt } fails { Error } {
+    let zero = (0.0f64, 0.0f64, 0.0f64)
+    let post: u32 = 0
+    let cone: u32 = 0
+    must(c, "cylinder", Occt.cone(c, 10.0, 5.0, 5.0, mut post))?
+    must(c, "cylinder", Occt.cone(c, 10.0, 5.0, 0.0005, mut cone))?
+    let a = placed(c, post, zero, zero, 0.0)?
+    let tip = placed(c, cone, (45.0, 0.0, 90.0001), (0.000001, 0.0015, 10.001), 0.0)?
+    let want = Expected { result: 1032.3, base: 250.0 * std.f64.PI }
+    let sum = occ_boolean(c, Job { a, b: tip, op: .Add, solid: true, want: .Some(want) })?
+    if sum is .Some(y) { y } else { fail Error { op: "boolean_hard_union", message: "no try passed" } }
+}
+
+test "a hard exact cut passes with the try 9 of 10" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
-        let zero = (0.0f64, 0.0f64, 0.0f64)
-        let base = 250.0 * std.f64.PI
-        let post: u32 = 0
-        let block: u32 = 0
-        let cone: u32 = 0
-        must(c, "cylinder", Occt.cone(c, 10.0, 5.0, 5.0, mut post))?
-        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut block))?
-        must(c, "cylinder", Occt.cone(c, 10.0, 5.0, 0.0005, mut cone))?
-        let a = placed(c, post, zero, zero, 0.0)?
-        let side = placed(c, block, (0.0, 0.001, 0.0), (-5.003, -0.001, -4.99999), 5.0)?
-        let cut = occ_boolean(c, Job { a, b: side, op: .Cut, solid: true, want: .Some(Expected { result: 589.2, base }) })?
-        let tip = placed(c, cone, (45.0, 0.0, 90.0001), (0.000001, 0.0015, 10.001), 0.0)?
-        let sum = occ_boolean(c, Job { a, b: tip, op: .Add, solid: true, want: .Some(Expected { result: 1032.3, base }) })?
-        let assert (.Some(x), .Some(y)) = (cut, sum)
-        assert x.tries == 9 && std.f64.abs(occ_volume(c, x.id)? - 589.1998503943234) < 0.01
-        assert y.tries == 8 && std.f64.abs(occ_volume(c, y.id)? - 1032.3221880112792) < 0.01
+        let x = boolean_hard_cut(c)?
+        assert x.tries == 9
+    }
+}
+
+test "a hard exact cut has the volume that Python found" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let x = boolean_hard_cut(c)?
+        assert std.f64.abs(occ_volume(c, x.id)? - 589.1998503943234) < 0.01
+    }
+}
+
+test "a hard exact union passes with the try 8, because a union has no try with a smaller tool" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let y = boolean_hard_union(c)?
+        assert y.tries == 8
+    }
+}
+
+test "a hard exact union has the volume that Python found" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let y = boolean_hard_union(c)?
+        assert std.f64.abs(occ_volume(c, y.id)? - 1032.3221880112792) < 0.01
     }
 }

@@ -1,0 +1,49 @@
+/// A picture of a solid as a PNG file.
+namespace badbloodcad
+
+/// The bytes of a PNG file with a picture of the solid on a white background.
+pub fn Solid.png(a: Solid, options: Render = Render {}) -> Vec<u8> needs { Kernel } fails { Error } {
+    let size = options.size.to_u64()
+    png_file(render(a, options)?, size, size)?
+}
+
+test "the PNG file of a block has the size that the caller gives in the exact kernel" {
+    provide { Kernel.Exact } {
+        let block = cube(20.0, 10.0, 5.0)?
+        assert block.png(size: 50)?[16..24] == [0, 0, 0, 50, 0, 0, 0, 50]
+    }
+}
+
+test "the PNG file of a block has the size that the caller gives in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let block = cube(20.0, 10.0, 5.0)?
+        assert block.png(size: 50)?[16..24] == [0, 0, 0, 50, 0, 0, 0, 50]
+    }
+}
+
+test "a picture with the size 0 is an error" {
+    provide { Kernel.Mesh } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert refused_because(try a.png(size: 0)) == "png: the size must be from 1 to 8000"
+    }
+}
+
+test "a picture with the size 8001 is an error" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try cube(1.0, 1.0, 1.0)?.png(size: 8001)) == "png: the size must be from 1 to 8000"
+    }
+}
+
+test "a picture with an incorrect color is an error" {
+    provide { Kernel.Mesh } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert refused_because(try a.png(color: "red")) == "color: 'red' is not #RRGGBB"
+    }
+}
+
+test "a picture of an empty solid is an error" {
+    provide { Kernel.Mesh } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert refused_because(try a.common(a.translate(x: 5.0)?)?.png()) == "png: the solid is empty"
+    }
+}

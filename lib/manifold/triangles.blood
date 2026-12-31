@@ -14,16 +14,34 @@ priv fn triangulate(loops: Vec<Vec<(f64, f64)>>) -> Vec<u64> needs { Manifold } 
     [i.to_u64() for i in data]
 }
 
-test "the triangles of a square with a hole have its area" {
-    let outline: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
-    let hole: Vec<(f64, f64)> = [(1.0, 1.0), (1.0, 2.0), (2.0, 2.0), (2.0, 1.0)]
+/// A counterclockwise square of 4 x 4 mm.
+priv fn triangles_outline() -> Vec<(f64, f64)> { [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)] }
+
+/// A clockwise hole of 1 x 1 mm in the square.
+priv fn triangles_hole() -> Vec<(f64, f64)> { [(1.0, 1.0), (1.0, 2.0), (2.0, 2.0), (2.0, 1.0)] }
+
+test "Manifold fills a square with two triangles" {
+    provide { Manifold } { assert triangulate([triangles_outline()]).len() == 6 }
+}
+
+test "Manifold gives no triangles for no loops" {
+    provide { Manifold } { assert triangulate([]).is_empty() }
+}
+
+test "Manifold uses 8 triangles for a square with a square hole" {
     provide { Manifold } {
-        assert triangulate([outline.clone()]).len() == 6 && triangulate([]).is_empty()
-        let all = outline.clone()
-        push_all(mut all, hole)
-        let t = triangulate([outline.clone(), hole.clone()])
+        let t = triangulate([triangles_outline(), triangles_hole()])
+        assert t.len() == 24
+    }
+}
+
+test "the triangles of Manifold for a square with a hole are counterclockwise and have its area" {
+    provide { Manifold } {
+        let all = triangles_outline()
+        push_all(mut all, triangles_hole())
+        let t = triangulate([triangles_outline(), triangles_hole()])
         let sum: f64 = 0.0
         for i in 0..t.len() / 3 { sum += signed_area([all[t[3 * i]], all[t[3 * i + 1]], all[t[3 * i + 2]]]) }
-        assert t.len() == 24 && near(sum, 15.0)
+        assert near(sum, 15.0)
     }
 }

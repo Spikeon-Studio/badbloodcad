@@ -1,0 +1,150 @@
+/// The closed outlines and the open paths from the entities of a DXF file.
+namespace badbloodcad
+
+/// The closed outlines, the open paths, and the entities of other types.
+priv fn dxf_paths(data: [u8], options: Dxf) -> (Vec<Vec<(f64, f64)>>, Vec<Vec<(f64, f64)>>, Vec<DxfEntity>) fails { Error } {
+    let loops: Vec<Vec<(f64, f64)>> = []
+    let paths: Vec<Vec<(f64, f64)>> = []
+    let rest: Vec<DxfEntity> = []
+    for e in dxf_entities(data)? {
+        let round = e.kind == "ARC" || e.kind == "CIRCLE" || e.kind == "LWPOLYLINE"
+        if round && e.get("230") is .Some(_) && e.number("230")? < 0.0 {
+            fail dxf_error("${e.kind} with extrusion direction -z is not supported")
+        }
+        match e.kind {
+            "LINE" => paths.push([e.point("10", "20")?, e.point("11", "21")?]),
+            "ARC" => {
+                let turn = std.f64.PI / 180.0
+                let (a0, a1) = (e.number("50")? * turn, e.number("51")? * turn)
+                paths.push(dxf_arc(e.point("10", "20")?, e.number("40")?, a0, a1, options.segments))
+            }
+            "CIRCLE" => {
+                let l = dxf_arc(e.point("10", "20")?, e.number("40")?, 0.0, 0.0, options.segments)
+                l.truncate(l.len() - 1)
+                loops.push(l)
+            }
+            "LWPOLYLINE" => {
+                let (l, closed) = (e.polyline(options.segments)?, e.is_closed())
+                if closed { loops.push(l) } else { paths.push(l) }
+            }
+            "SPLINE" => {
+                let l = e.spline()?.points_within(options.spline_tolerance)
+                if e.is_closed() && size_of(minus(l[0], l[l.len() - 1])) > 1e-9 { l.push(l[0]) }
+                paths.push(l)
+            }
+            _ => rest.push(e.clone()),
+        }
+    }
+    (loops, paths, rest)
+}
+
+/// The points of a polyline. A closed polyline does not have its first point again at its end.
+priv fn DxfEntity.polyline(e: DxfEntity, segments: u32) -> Vec<(f64, f64)> fails { Error } {
+    let points: Vec<(f64, f64)> = []
+    let bulges: Vec<f64> = []
+    for (code, value) in e.codes {
+        if code == "10" {
+            points.push((dxf_number(value)?, 0.0))
+            bulges.push(0.0)
+        }
+        if points.is_empty() { continue }
+        let last = points.len() - 1
+        if code == "20" { points[last].1 = dxf_number(value)? }
+        if code == "42" { bulges[last] = dxf_number(value)? }
+    }
+    if points.is_empty() { fail dxf_error("LWPOLYLINE without points") }
+    let n = points.len()
+    let out: Vec<(f64, f64)> = [points[0]]
+    let sides = if e.is_closed() { n } else { n - 1 }
+    for i in 0..sides { for p in bulge_arc(points[i], points[(i + 1) % n], bulges[i], segments)[1..] { out.push(p) } }
+    if e.is_closed() {
+        // the last side ends at the first point. A file can also give this point two times
+        while out.len() > 1 && out[out.len() - 1] == out[0] { out.truncate(out.len() - 1) }
+    }
+    out
+}
+
+/// A plate with 40 x 20 mm, a corner with the radius 5, a round hole, and a slot.
+priv fn test_plate() -> Vec<str> {
+    [
+        "LINE 10 0 20 0 11 40 21 0", "LINE 10 40 20 15 11 40 21 0", "ARC 10 35 20 15 40 5 50 0 51 90", "LINE 10 35 20 20 11 0 21 20",
+        "LINE 10 0 20 20 11 0 21 0", "CIRCLE 10 30 20 10 40 3", "LWPOLYLINE 90 4 70 1 10 8 20 8 10 16 20 8 42 1 10 16 20 12 10 8 20 12 42 1",
+    ]
+}
+
+/// The circle, the slot, and the outline of the plate, with 16 segments for a full circle.
+priv fn dxf_plate_outlines() -> Vec<Vec<(f64, f64)>> fails { Error } { dxf_polygons(dxf_text(test_plate())[..], segments: 16)? }
+
+test "a DXF plate with a round hole and a slot has three outlines" {
+    let v = dxf_plate_outlines()?
+    assert v.len() == 3
+}
+
+test "a DXF circle with 16 segments has 16 points" {
+    let v = dxf_plate_outlines()?
+    assert v[0].len() == 16
+}
+
+test "a DXF slot with 16 segments has 9 points at each end" {
+    let v = dxf_plate_outlines()?
+    assert v[1].len() == 18
+}
+
+test "a DXF plate with 16 segments has 5 points at its round corner and 3 other corners" {
+    let v = dxf_plate_outlines()?
+    assert v[2].len() == 8
+}
+
+test "a DXF circle starts at the right of its center" {
+    assert dxf_polygons(dxf_text(["CIRCLE 10 3 20 -2 40 5"])[..], segments: 4)?[0][0] == (8.0, -2.0)
+}
+
+test "an open DXF polyline keeps its points" {
+    let e = dxf_entities(dxf_text(["LWPOLYLINE 10 0 20 0 10 4 20 0 10 4 20 3"])[..])?
+    assert e[0].polyline(16)? == [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0)]
+}
+
+test "a closed DXF polyline that has its first point two times gives it one time" {
+    let twice = dxf_polygons(dxf_text(["LWPOLYLINE 70 1 10 0 20 0 10 4 20 0 10 4 20 3 10 0 20 0"])[..])?
+    assert twice == [[(0.0, 0.0), (4.0, 0.0), (4.0, 3.0)]]
+}
+
+test "a closed DXF spline gets a line from its end to its start" {
+    let spline = dxf_polygons(dxf_text(["SPLINE 70 1 71 1 40 0 40 0 40 1 40 2 40 2 10 0 20 0 10 4 20 0 10 4 20 4"])[..])?
+    assert spline == [[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)]]
+}
+
+/// A closed quarter of a disc with the radius 5: the arc is a spline from (5, 0) to (0, 5), and two lines go to (0, 0).
+priv fn dxf_quarter_disc() -> Vec<u8> {
+    dxf_text([
+        "SPLINE 71 2 40 0 40 0 40 0 40 1 40 1 40 1 41 1 41 0.7071067811865476 41 1 10 5 20 0 10 5 20 5 10 0 20 5",
+        "LINE 10 0 20 5 11 0 21 0", "LINE 10 0 20 0 11 5 21 0",
+    ])
+}
+
+test "a DXF spline with a tolerance of 2 mm is one line" {
+    assert dxf_polygons(dxf_quarter_disc()[..], spline_tolerance: 2.0)? == [[(5.0, 0.0), (0.0, 5.0), (0.0, 0.0)]]
+}
+
+test "the lines of a DXF spline are not more than 0.005 mm from the arc if the caller gives no tolerance" {
+    let v = dxf_polygons(dxf_quarter_disc()[..])?[0].clone()
+    // the last point is the center
+    for i in 1..v.len() - 1 { assert size_of(times(plus(v[i - 1], v[i]), 0.5)) > 5.0 - 0.005 - 1e-6 }
+}
+
+/// The error for a file with this entity.
+priv fn dxf_refused(text: str) -> str { refused_because(try dxf_polygons(dxf_text([text.clone()])[..])) }
+
+test "a DXF arc with the extrusion direction -z is an error" {
+    assert dxf_refused("ARC 10 0 20 0 40 1 50 0 51 90 230 -1") == "dxf: ARC with extrusion direction -z is not supported"
+}
+
+test "the DXF reader accepts a circle with the extrusion direction +z" {
+    assert dxf_polygons(dxf_text(["CIRCLE 10 0 20 0 40 1 230 1"])[..], segments: 4)?.len() == 1
+}
+
+test "a DXF line without the y of its end is an error" {
+    assert dxf_refused("LINE 10 0 20 0 11 1") == "dxf: LINE has no group code 21"
+}
+
+test "a DXF polyline without points is an error" { assert dxf_refused("LWPOLYLINE 70 1").contains("without points") }

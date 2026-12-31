@@ -1,8 +1,8 @@
 /// The flat shapes of Manifold.
 namespace badbloodcad
 
-const EVEN_ODD: i32 = 0
-const POSITIVE: i32 = 2
+priv const EVEN_ODD: i32 = 0
+priv const POSITIVE: i32 = 2
 
 priv fn loops_from(loops: Vec<Vec<(f64, f64)>>) -> Loops needs { Manifold } {
     let raws: Vec<u64> = []
@@ -49,12 +49,47 @@ priv fn flat_bounds_of(s: FlatMan) -> Bounds needs { Manifold } {
     Bounds { x0: lo.x, y0: lo.y, z0: 0.0, x1: hi.x, y1: hi.y, z1: 0.0 }
 }
 
-test "loops go to Manifold and come back" {
+/// A square of 9 x 9 mm with a square of 1 x 1 mm inside it. The two loops are counterclockwise.
+priv fn flat_man_frame(fill: i32) -> FlatMan needs { Manifold } {
+    flat_from([[(0.0, 0.0), (9.0, 0.0), (9.0, 9.0), (0.0, 9.0)], [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]], fill)
+}
+
+test "a loop inside another loop is a hole in Manifold with the even-odd rule" {
     provide { Manifold } {
-        let s = flat_from([[(0.0, 0.0), (9.0, 0.0), (9.0, 9.0), (0.0, 9.0)], [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]], EVEN_ODD)
+        let s = flat_man_frame(EVEN_ODD)
         defer Manifold.flat_free(s)
         assert Manifold.flat_area(s) == 80.0
+    }
+}
+
+test "a counterclockwise loop inside another loop is not a hole in Manifold with the positive rule" {
+    provide { Manifold } {
+        let s = flat_man_frame(POSITIVE)
+        defer Manifold.flat_free(s)
+        assert Manifold.flat_area(s) == 81.0
+    }
+}
+
+test "the outline and the hole come back from Manifold" {
+    provide { Manifold } {
+        let s = flat_man_frame(EVEN_ODD)
+        defer Manifold.flat_free(s)
         assert loops_of(s).len() == 2
+    }
+}
+
+test "a flat shape keeps its size in Manifold" {
+    provide { Manifold } {
+        let s = flat_man_frame(EVEN_ODD)
+        defer Manifold.flat_free(s)
         assert flat_bounds_of(s).x1 == 9.0
+    }
+}
+
+test "the box of a flat shape of Manifold has each side at its place" {
+    provide { Manifold } {
+        let s = flat_from([[(1.0, 2.0), (4.0, 2.0), (4.0, 6.0), (1.0, 6.0)]], EVEN_ODD)
+        defer Manifold.flat_free(s)
+        assert is_box(flat_bounds_of(s), [1.0, 2.0, 0.0, 4.0, 6.0, 0.0])
     }
 }

@@ -1,0 +1,186 @@
+/// Exact solids through flat shapes. These functions need the exact kernel.
+namespace badbloodcad
+
+/// `ruled`: straight sides between two outlines. If not, the sides are smooth through all the outlines.
+/// `same_edges`: the outlines have the same edges in the same order, so OCCT must not divide them.
+/// `by_corners`: use this for more than two outlines if some of them lose an edge at a corner, as the insets of an outline
+/// do. Two outlines always use it. `limit`: the longest time (s) for OCCT, in a second process (0: no limit).
+@derive(Copy)
+pub struct LoftFaces {
+    pub ruled: bool = false
+    pub same_edges: bool = false
+    pub by_corners: bool = false
+    pub limit: f64 = 0.0
+}
+
+/// An exact solid through polygons that all have the same number of points: the point i of a ring goes to the point i of
+/// the next ring. Only for the exact kernel.
+pub fn ruled_loft(rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>) -> Solid needs { Kernel } fails { Error } {
+    if rings.len() != heights.len() || rings.len() < 2 { fail Error { op: "ruled_loft", message: COUNT } }
+    if !rings.all({ r => r.len() == rings[0].len() }) {
+        fail Error { op: "ruled_loft", message: "each ring must have the same number of points" }
+    }
+    Kernel.ruled_loft(rings, heights)?
+}
+
+/// An exact solid through the true curves of the shapes. Each shape must be one outline with no holes. Only for the exact
+/// kernel.
+pub fn loft_faces(shapes: Vec<Shape>, heights: Vec<f64>, options: LoftFaces = LoftFaces {}) -> Solid needs { Kernel } fails { Error } {
+    if shapes.len() != heights.len() || shapes.len() < 2 { fail Error { op: "loft_faces", message: COUNT } }
+    Kernel.loft_faces(shapes, heights, options)?
+}
+
+/// The corners of a square of 4 mm.
+priv const LOFT_RING: [(f64, f64); 4] = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+
+/// A ruled loft from this square to a square of 2 mm.
+priv fn ruled_pyramid() -> Solid needs { Kernel } fails { Error } {
+    ruled_loft([LOFT_RING.to_vec(), [(p.0 / 2.0 + 1.0, p.1 / 2.0 + 1.0) for p in LOFT_RING]], [0.0, 3.0])?
+}
+
+test "a ruled loft is exact" { provide { Kernel.Exact } { assert ruled_pyramid()?.is_exact()? } }
+
+test "a ruled loft of two squares has the volume of a pyramid with a flat top" {
+    provide { Kernel.Exact } { assert near(ruled_pyramid()?.volume()?, 28.0) }
+}
+
+test "a ruled loft joins the points with the same number" { provide { Kernel.Exact } { assert ruled_pyramid()?.edges()?.len() == 12 } }
+
+test "the heights of a ruled loft can decrease" {
+    provide { Kernel.Exact } { assert near(ruled_loft([LOFT_RING.to_vec(), LOFT_RING.to_vec()], [2.0, -1.0])?.volume()?, 48.0) }
+}
+
+test "a ruled loft needs one height for each ring" {
+    provide { Kernel.Exact } { assert refused_because(try ruled_loft([LOFT_RING.to_vec(), LOFT_RING.to_vec()], [0.0])) == "ruled_loft: $COUNT" }
+}
+
+test "a ruled loft needs the same number of points in each ring" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try ruled_loft([[(0.0, 0.0)], []], [0.0, 1.0])) == "ruled_loft: each ring must have the same number of points"
+    }
+}
+
+test "a ruled loft needs the exact kernel" {
+    provide { Kernel.Mesh } {
+        let ring: Vec<(f64, f64)> = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]
+        assert refused_because(try ruled_loft([ring.clone(), ring], [0.0, 1.0])) == "ruled_loft: this function needs the exact kernel"
+    }
+}
+
+test "a loft through true curves needs the exact kernel" {
+    provide { Kernel.Mesh } {
+        let a = square(1.0, 1.0)?
+        assert refused_because(try loft_faces([a, a], [0.0, 1.0])) == "loft_faces: this function needs the exact kernel"
+    }
+}
+
+/// A cone with a flat top, from two circles.
+priv fn loft_cone() -> Solid needs { Kernel } fails { Error } { loft_faces([circle(r: 2.0)?, circle(r: 1.0)?], [0.0, 3.0], ruled: true)? }
+
+test "a ruled loft through two circles has the volume of a cone with a flat top" {
+    provide { Kernel.Exact } { assert near(loft_cone()?.volume()?, 7.0 * std.f64.PI) }
+}
+
+test "a cone from two circles has two circles and one side" { provide { Kernel.Exact } { assert loft_cone()?.edges()?.len() == 2 } }
+
+/// A square of 20 mm with round corners of 2 mm, and its inset of 3 mm, where the corners are sharp.
+priv fn loft_outlines() -> (Shape, Shape) needs { Kernel } fails { Error } {
+    let outline = square(20.0, 20.0, center: true)?.offset(2.0, join: .Round)?
+    (outline, outline.offset(-3.0, join: .Round)?)
+}
+
+/// The loft from the first of these outlines to the second.
+priv fn loft_to_inset() -> Solid needs { Kernel } fails { Error } {
+    let (outline, inner) = loft_outlines()?
+    loft_faces([outline, inner], [0.0, 3.0], ruled: true)?
+}
+
+test "an inset that is larger than the radius loses the round corners" {
+    provide { Kernel.Exact } {
+        let (outline, inner) = loft_outlines()?
+        assert outline.extrude(1.0)?.edges()?.len() == 16 && inner.extrude(1.0)?.edges()?.len() == 12
+    }
+}
+
+test "a loft from round corners to sharp corners is exact" { provide { Kernel.Exact } { assert loft_to_inset()?.is_exact()? } }
+
+test "a loft from round corners to sharp corners has a closed mesh" {
+    provide { Kernel.Exact } { assert loft_to_inset()?.mesh()?.is_closed() }
+}
+
+test "a loft from round corners to sharp corners has nearly the mean area of its outlines" {
+    provide { Kernel.Exact } {
+        let (outline, inner) = loft_outlines()?
+        let mean = (outline.area()? + inner.area()?) / 2.0
+        assert std.f64.abs(loft_to_inset()?.volume()? - 3.0 * mean) < 0.02 * 3.0 * mean
+    }
+}
+
+test "a loft through true curves needs two outlines" {
+    provide { Kernel.Exact } { assert refused_because(try loft_faces([loft_outlines()?.0], [0.0])) == "loft_faces: $COUNT" }
+}
+
+test "a loft through true curves refuses a shape with a hole" {
+    provide { Kernel.Exact } {
+        let (outline, inner) = loft_outlines()?
+        assert refused_because(try loft_faces([outline.cut(inner)?, inner], [0.0, 1.0])) == "loft_faces: each shape of a loft must be one outline with no holes"
+    }
+}
+
+/// Circles with a radius of 2, 1, and 2 mm, and a height of 3 mm between them.
+priv fn loft_waist(options: LoftFaces) -> Solid needs { Kernel } fails { Error } {
+    loft_faces([circle(r: 2.0)?, circle(r: 1.0)?, circle(r: 2.0)?], [0.0, 3.0, 6.0], options)?
+}
+
+test "a ruled loft through three circles is two cones" {
+    provide { Kernel.Exact } { assert near(loft_waist(LoftFaces { ruled: true })?.volume()?, 14.0 * std.f64.PI) }
+}
+
+test "a loft that is not ruled is smooth through its circles" {
+    provide { Kernel.Exact } {
+        // the radius is the parabola 1 + u^2 / 9, with u from -3 to 3
+        assert near(loft_waist(LoftFaces {})?.volume()?, 11.2 * std.f64.PI)
+    }
+}
+
+test "a loft through true curves stops at the time limit" {
+    provide { Kernel.Exact } { assert refused_because(try loft_waist(LoftFaces { limit: 0.000001 })) == "loft_faces: OCCT gave no result in 1 s" }
+}
+
+test "a loft through true curves with time that is sufficient has the same result" {
+    provide { Kernel.Exact } { assert near(loft_waist(LoftFaces { ruled: true, limit: 60.0 })?.volume()?, 14.0 * std.f64.PI) }
+}
+
+/// A loft between a square and the same square after a turn of 90 degrees: the first edge has a different place.
+priv fn loft_turned(same_edges: bool) -> Solid needs { Kernel } fails { Error } {
+    let a = square(4.0, 4.0, center: true)?
+    loft_faces([a, a.rotate(90.0)?], [0.0, 3.0], ruled: true, same_edges: same_edges)?
+}
+
+test "a loft joins the edges that are near if the caller does not set same_edges" {
+    provide { Kernel.Exact } { assert near(loft_turned(false)?.volume()?, 48.0) }
+}
+
+test "a loft with same_edges joins the edges with the same number" {
+    provide { Kernel.Exact } {
+        // the solid turns by 90 degrees, and its area in the middle is half of the area of the square
+        assert near(loft_turned(true)?.volume()?, 3.0 / 6.0 * (16.0 + 4.0 * 8.0 + 16.0))
+    }
+}
+
+test "a loft with by_corners makes a cone at each corner that an outline loses" {
+    provide { Kernel.Exact } {
+        let (outline, inner) = loft_outlines()?
+        let s = loft_faces([outline, inner, outline], [0.0, 3.0, 6.0], ruled: true, by_corners: true)?
+        // the area at the part t of the way is 4 (12 - 3 t)^2 - (4 - pi) (2 - 2 t)^2
+        let want = 6.0 * (4.0 * 111.0 - (4.0 - std.f64.PI) * 4.0 / 3.0)
+        assert std.f64.abs(s.volume()? - want) < 0.01
+    }
+}
+
+test "a loft without by_corners can not lose a corner and get it back" {
+    provide { Kernel.Exact } {
+        let (outline, inner) = loft_outlines()?
+        assert refused_because(try loft_faces([outline, inner, outline], [0.0, 3.0, 6.0], ruled: true)) == "loft_faces: OCCT can not make the loft"
+    }
+}

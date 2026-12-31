@@ -1,0 +1,55 @@
+/// A solid from a flat shape that turns about an axis.
+namespace badbloodcad
+
+/// An angle in degrees.
+@derive(Copy)
+pub struct Turn {
+    pub z: f64 = 360.0
+    pub segments: u32 = 0
+}
+
+/// Revolve the shape about the y axis (x is the radius). The axis of the result is z.
+pub fn Shape.revolve(a: Shape, by: Turn = Turn {}) -> Solid needs { Kernel } fails { Error } {
+    Kernel.revolve(a, by.z, by.segments)?
+}
+
+/// A rectangle of 1 x 3 mm with its left side at x = 2.
+priv fn revolve_section() -> Shape needs { Kernel } fails { Error } { square(1.0, 3.0)?.translate(x: 2.0)? }
+
+test "revolve makes a full ring if the caller gives no angle in the exact kernel" {
+    provide { Kernel.Exact } { assert near(revolve_section()?.revolve()?.volume()?, 3.0 * (disc_area(3.0) - disc_area(2.0))) }
+}
+
+test "revolve makes a full ring if the caller gives no angle in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(revolve_section()?.revolve()?.volume()?, 3.0 * (disc_area(3.0) - disc_area(2.0))) }
+}
+
+test "revolve turns the shape about y, and puts that axis on z in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(revolve_section()?.revolve()?.bounds()?, [-3.0, -3.0, 0.0, 3.0, 3.0, 3.0]) }
+}
+
+test "revolve turns the shape about y, and puts that axis on z in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(revolve_section()?.revolve()?.bounds()?, [-3.0, -3.0, 0.0, 3.0, 3.0, 3.0]) }
+}
+
+test "revolve with 16 segments makes a true ring in the exact kernel" {
+    provide { Kernel.Exact } {
+        let ring = revolve_section()?.revolve(segments: 16)?
+        assert near(ring.volume()?, 3.0 * (disc_area(3.0, 16.0) - disc_area(2.0, 16.0)))
+    }
+}
+
+test "revolve with 16 segments makes a ring with 16 sides in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let ring = revolve_section()?.revolve(segments: 16)?
+        assert near(ring.volume()?, 3.0 * (disc_area(3.0, 16.0) - disc_area(2.0, 16.0)))
+    }
+}
+
+test "revolve by 90 degrees makes the quarter with positive x and y in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(revolve_section()?.revolve(z: 90.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 3.0, 3.0]) }
+}
+
+test "revolve by 90 degrees makes the quarter with positive x and y in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(revolve_section()?.revolve(z: 90.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 3.0, 3.0]) }
+}

@@ -39,17 +39,43 @@ priv fn next_path(paths: Vec<Vec<(f64, f64)>>, used: Vec<bool>, end: (f64, f64),
 /// A number with 3 digits after the point.
 priv fn short(value: f64) -> str { std.text.fmt_f64_fixed_ties_even(value, 3) }
 
-test "lines in any order and direction become one outline" {
+test "DXF lines in any order and direction become one outline" {
     let v = dxf_chain([[(0.0, 0.0), (4.0, 0.0)], [(0.0, 3.0), (0.0, 0.0)], [(0.0, 3.0), (4.0, 0.0002)], [(9.0, 9.0)]], 0.001)?
     assert v == [[(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)]]
-    // a closed path stays, and two lines that go there and back are also closed
-    assert dxf_chain([[(0.0, 0.0), (4.0, 0.0), (0.0, 3.0), (0.0, 0.0)]], 0.001)?[0].len() == 3 && dxf_chain([], 0.001)?.is_empty()
 }
 
-test "an open outline is an error" {
+test "a closed DXF path is an outline without its last point" {
+    assert dxf_chain([[(0.0, 0.0), (4.0, 0.0), (0.0, 3.0), (0.0, 0.0)]], 0.001)?[0].len() == 3
+}
+
+test "two DXF lines that go there and back are a closed outline" {
+    assert dxf_chain([[(0.0, 0.0), (4.0, 0.0)], [(4.0, 0.0), (0.0, 0.0)]], 0.001)? == [[(0.0, 0.0), (4.0, 0.0)]]
+}
+
+test "a DXF path with one point makes no outline" { assert dxf_chain([[(9.0, 9.0)]], 0.001)?.is_empty() }
+
+test "no DXF paths make no outline" { assert dxf_chain([], 0.001)?.is_empty() }
+
+test "an open DXF outline is an error that gives its end" {
     let text = refused_because(try dxf_chain([[(0.0, 0.0), (4.0, 0.0)], [(4.0, 0.0), (4.0, 2.5)]], 0.001))
     assert text == "dxf: open outline, no segment continues at (4.000, 2.500)"
-    let line: Vec<Vec<(f64, f64)>> = [[(0.0, 0.0), (1.0, 0.0)]]
-    assert next_path(line, [false], (1.0, 0.0), 0.001) == .Some((0, true)) && next_path(line, [true], (1.0, 0.0), 0.001) == .None
-    assert short(1.0) == "1.000"
 }
+
+/// One line from (0, 0) to (1, 0).
+priv fn dxf_one_line() -> Vec<Vec<(f64, f64)>> { [[(0.0, 0.0), (1.0, 0.0)]] }
+
+test "a DXF line that starts at the end of the outline keeps its direction" {
+    assert next_path(dxf_one_line(), [false], (0.0, 0.0), 0.001) == .Some((0, false))
+}
+
+test "a DXF line that ends at the end of the outline changes its direction" {
+    let line = dxf_one_line()
+    assert next_path(line, [false], (1.0, 0.0), 0.001) == .Some((0, true))
+}
+
+test "a DXF line that the outline has does not continue the outline" {
+    let line = dxf_one_line()
+    assert next_path(line, [true], (1.0, 0.0), 0.001) == .None
+}
+
+test "a number in a DXF message has 3 digits after the point" { assert short(1.0) == "1.000" }

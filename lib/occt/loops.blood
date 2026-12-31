@@ -52,33 +52,69 @@ priv fn has_loops(s: Shape, want: Vec<f64>) -> bool needs { Kernel } fails { Err
     true
 }
 
-test "an island in a hole" {
+/// The ring with an island in its hole.
+priv fn loops_one_island() -> Shape needs { Kernel } fails { Error } { ring()?.add(disc(3.0, 0.0, 0.0)?)? }
+
+test "a ring with an island in its hole has the area of the two" {
     provide { Kernel.Exact } {
-        let s = ring()?.add(disc(3.0, 0.0, 0.0)?)?
+        let s = loops_one_island()?
         assert has_area(s, 700.0 + 9.0 * std.f64.PI)?
-        // the outline and the island are counterclockwise, the hole is clockwise
+    }
+}
+
+test "the outline and the island of a ring are counterclockwise, and the hole is clockwise" {
+    provide { Kernel.Exact } {
+        let s = loops_one_island()?
         assert has_loops(s, [-900.0, 9.0 * std.f64.PI, 1600.0])?
     }
 }
 
-test "two islands in one hole" {
+/// The ring with two islands in its hole.
+priv fn loops_two_islands() -> Shape needs { Kernel } fails { Error } {
+    ring()?.add(disc(3.0, -7.0, 0.0)?.add(disc(2.0, 7.0, 0.0)?)?)?
+}
+
+test "a ring with two islands in its hole has the area of the three" {
     provide { Kernel.Exact } {
-        let s = ring()?.add(disc(3.0, -7.0, 0.0)?.add(disc(2.0, 7.0, 0.0)?)?)?
+        let s = loops_two_islands()?
         assert has_area(s, 700.0 + 13.0 * std.f64.PI)?
+    }
+}
+
+test "each of two islands in one hole has its own loop" {
+    provide { Kernel.Exact } {
+        let s = loops_two_islands()?
         assert has_loops(s, [-900.0, 4.0 * std.f64.PI, 9.0 * std.f64.PI, 1600.0])?
     }
 }
 
-test "a hole in an island, and an island in that hole" {
+/// The ring with an island in its hole, and a hole in the island.
+priv fn loops_island_with_hole() -> Shape needs { Kernel } fails { Error } {
+    ring()?.add(disc(6.0, 0.0, 0.0)?.cut(disc(4.0, 0.0, 0.0)?)?)?
+}
+
+test "an island with a hole has the area without its hole" {
     provide { Kernel.Exact } {
-        let s = ring()?.add(disc(6.0, 0.0, 0.0)?.cut(disc(4.0, 0.0, 0.0)?)?)?
+        let s = loops_island_with_hole()?
         assert has_area(s, 700.0 + 20.0 * std.f64.PI)?
+    }
+}
+
+test "the hole of an island is a clockwise loop" {
+    provide { Kernel.Exact } {
+        let s = loops_island_with_hole()?
         assert has_loops(s, [-900.0, -16.0 * std.f64.PI, 36.0 * std.f64.PI, 1600.0])?
+    }
+}
+
+test "an island in the hole of an island adds its area" {
+    provide { Kernel.Exact } {
+        let s = loops_island_with_hole()?
         assert has_area(s.add(disc(2.0, 0.0, 0.0)?)?, 700.0 + 24.0 * std.f64.PI)?
     }
 }
 
-test "a union with a third island stays exact" {
+test "a ring stays exact after a union with each of three islands" {
     provide { Kernel.Exact } {
         let s = ring()?
         let area = 700.0

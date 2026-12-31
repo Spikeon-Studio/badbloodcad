@@ -1,0 +1,179 @@
+/// Flat shapes from the points of their outlines.
+namespace badbloodcad
+
+@derive(Copy)
+pub struct Filled {
+    pub fill: Fill = .EvenOdd
+    /// Points that stand for a curve become arcs, not more than 0.005 mm from the points. A sharp corner stays. This is only
+    /// for the fill rule `EvenOdd`, and the mesh kernel does not use it.
+    pub smooth: bool = false
+}
+
+pub fn polygon(points: Vec<(f64, f64)>, options: Filled = Filled {}) -> Shape needs { Kernel } fails { Error } {
+    polygons([points.clone()], options)?
+}
+
+/// A shape from many outlines. With the default fill rule, a loop inside another loop is a hole.
+pub fn polygons(loops: Vec<Vec<(f64, f64)>>, options: Filled = Filled {}) -> Shape needs { Kernel } fails { Error } {
+    if options.smooth && options.fill != .EvenOdd { fail Error { op: "polygons", message: "smooth is only for the fill rule EvenOdd" } }
+    if options.smooth { Kernel.flat_smooth(loops)? } else { Kernel.flat_polygons(loops, options.fill)? }
+}
+
+test "a counterclockwise polygon has its area in the exact kernel" {
+    provide { Kernel.Exact } { assert near(polygon([(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)])?.area()?, 6.0) }
+}
+
+test "a counterclockwise polygon has its area in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(polygon([(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)])?.area()?, 6.0) }
+}
+
+test "a clockwise polygon has a positive area in the exact kernel" {
+    provide { Kernel.Exact } { assert near(polygon([(0.0, 0.0), (0.0, 3.0), (4.0, 0.0)])?.area()?, 6.0) }
+}
+
+test "a clockwise polygon has a positive area in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(polygon([(0.0, 0.0), (0.0, 3.0), (4.0, 0.0)])?.area()?, 6.0) }
+}
+
+/// A square of 9 x 9 mm with a hole of 7 x 7 mm. The two loops are counterclockwise.
+priv fn polygons_frame() -> Shape needs { Kernel } fails { Error } {
+    polygons([[(0.0, 0.0), (9.0, 0.0), (9.0, 9.0), (0.0, 9.0)], [(1.0, 1.0), (8.0, 1.0), (8.0, 8.0), (1.0, 8.0)]])?
+}
+
+test "a frame from two loops has a hole in the exact kernel" {
+    provide { Kernel.Exact } { assert near(polygons_frame()?.area()?, 32.0) }
+}
+
+test "a frame from two loops has a hole in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(polygons_frame()?.area()?, 32.0) }
+}
+
+test "a frame from two loops has two outlines in the exact kernel" {
+    provide { Kernel.Exact } { assert polygons_frame()?.to_polygons()?.len() == 2 }
+}
+
+test "a frame from two loops has two outlines in the mesh kernel" {
+    provide { Kernel.Mesh } { assert polygons_frame()?.to_polygons()?.len() == 2 }
+}
+
+test "polygons with no loops give an empty shape in the exact kernel" {
+    provide { Kernel.Exact } { assert polygons([])?.is_empty()? }
+}
+
+test "polygons with no loops give an empty shape in the mesh kernel" {
+    provide { Kernel.Mesh } { assert polygons([])?.is_empty()? }
+}
+
+/// Two counterclockwise squares of 4 x 4 mm with an overlap of 4 mm2.
+priv fn fill_same() -> Vec<Vec<(f64, f64)>> { [box_loop(0.0, 0.0, 2.0), box_loop(2.0, 2.0, 2.0)] }
+
+/// The second of the two squares, clockwise.
+priv fn fill_back() -> Vec<(f64, f64)> { [(4.0, 0.0), (0.0, 0.0), (0.0, 4.0), (4.0, 4.0)] }
+
+/// The two squares. The second square is clockwise.
+priv fn fill_mixed() -> Vec<Vec<(f64, f64)>> { [box_loop(0.0, 0.0, 2.0), fill_back()] }
+
+test "polygons remove the overlap of two squares if the caller gives no fill rule in the exact kernel" {
+    provide { Kernel.Exact } { assert near(polygons(fill_same())?.area()?, 24.0) }
+}
+
+test "polygons remove the overlap of two squares if the caller gives no fill rule in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(polygons(fill_same())?.area()?, 24.0) }
+}
+
+test "the fill rule NonZero keeps the overlap of two squares in the exact kernel" {
+    provide { Kernel.Exact } { assert near(polygons(fill_same(), fill: .NonZero)?.area()?, 28.0) }
+}
+
+test "the fill rule NonZero keeps the overlap of two squares in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(polygons(fill_same(), fill: .NonZero)?.area()?, 28.0) }
+}
+
+test "the fill rule Positive keeps the overlap of two counterclockwise squares in the exact kernel" {
+    provide { Kernel.Exact } { assert near(polygons(fill_same(), fill: .Positive)?.area()?, 28.0) }
+}
+
+test "the fill rule Positive keeps the overlap of two counterclockwise squares in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(polygons(fill_same(), fill: .Positive)?.area()?, 28.0) }
+}
+
+test "the fill rule Negative keeps no part of two counterclockwise squares in the exact kernel" {
+    provide { Kernel.Exact } { assert polygons(fill_same(), fill: .Negative)?.is_empty()? }
+}
+
+test "the fill rule Negative keeps no part of two counterclockwise squares in the mesh kernel" {
+    provide { Kernel.Mesh } { assert polygons(fill_same(), fill: .Negative)?.is_empty()? }
+}
+
+test "the fill rule Positive keeps a counterclockwise square without the overlap of a clockwise square in the exact kernel" {
+    provide { Kernel.Exact } { assert near(polygons(fill_mixed(), fill: .Positive)?.area()?, 12.0) }
+}
+
+test "the fill rule Positive keeps a counterclockwise square without the overlap of a clockwise square in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(polygons(fill_mixed(), fill: .Positive)?.area()?, 12.0) }
+}
+
+test "the fill rule Negative keeps a clockwise square without the overlap of a counterclockwise square in the exact kernel" {
+    provide { Kernel.Exact } { assert near(polygons(fill_mixed(), fill: .Negative)?.area()?, 12.0) }
+}
+
+test "the fill rule Negative keeps a clockwise square without the overlap of a counterclockwise square in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(polygons(fill_mixed(), fill: .Negative)?.area()?, 12.0) }
+}
+
+test "the fill rule Negative keeps a clockwise square in the exact kernel" {
+    provide { Kernel.Exact } { assert near(polygon(fill_back(), fill: .Negative)?.area()?, 16.0) }
+}
+
+test "the fill rule Negative keeps a clockwise square in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(polygon(fill_back(), fill: .Negative)?.area()?, 16.0) }
+}
+
+test "the fill rule Positive keeps no part of a clockwise square in the exact kernel" {
+    provide { Kernel.Exact } { assert polygon(fill_back(), fill: .Positive)?.is_empty()? }
+}
+
+test "the fill rule Positive keeps no part of a clockwise square in the mesh kernel" {
+    provide { Kernel.Mesh } { assert polygon(fill_back(), fill: .Positive)?.is_empty()? }
+}
+
+test "the fill rule NonZero gives an exact shape in the exact kernel" {
+    provide { Kernel.Exact } { assert polygons(fill_same(), fill: .NonZero)?.is_exact()? }
+}
+
+test "the fill rule NonZero gives a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !polygons(fill_same(), fill: .NonZero)?.is_exact()? }
+}
+
+/// The area of a polygon with 72 points on a circle with the radius 4.
+priv fn polygons_disc_area() -> f64 { 576.0 * std.f64.sin(std.f64.PI / 36.0) }
+
+test "polygons keep the lines between 72 points of a circle if the caller does not ask for a smooth shape" {
+    provide { Kernel.Exact } { assert near(polygons([on_circle(4.0, 0.0, 355.0, 71)])?.area()?, polygons_disc_area()) }
+}
+
+test "smooth polygons make a circle from 72 points of a circle" {
+    provide { Kernel.Exact } {
+        assert std.f64.abs(polygons([on_circle(4.0, 0.0, 355.0, 71)], smooth: true)?.area()? - 16.0 * std.f64.PI) < 1e-3
+    }
+}
+
+test "smooth polygons keep the lines between 72 points of a circle in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert near(polygons([on_circle(4.0, 0.0, 355.0, 71)], smooth: true)?.area()?, polygons_disc_area())
+    }
+}
+
+test "smooth polygons with the fill rule NonZero are an error in the exact kernel" {
+    provide { Kernel.Exact } {
+        let made = try polygons(fill_same(), fill: .NonZero, smooth: true)
+        assert refused_because(made) == "polygons: smooth is only for the fill rule EvenOdd"
+    }
+}
+
+test "smooth polygons with the fill rule NonZero are an error in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let made = try polygons(fill_same(), fill: .NonZero, smooth: true)
+        assert refused_because(made) == "polygons: smooth is only for the fill rule EvenOdd"
+    }
+}

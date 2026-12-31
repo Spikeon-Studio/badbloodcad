@@ -34,3 +34,56 @@ priv fn rounded(c: Ctx, prism: u32, r: f64, edges: Vec<u32>) -> u32 needs { Occt
     if !(volume > 0.0 && volume < occ_volume(c, prism)?) { fail Error { op: "round_top", message: "OCCT gave a wrong solid" } }
     id
 }
+
+/// A disc with a radius of 5 mm and a hole with a radius of 2 mm, that goes up by h. Its top edges have a radius of 1 mm.
+priv fn round_top_ring(h: f64, only_hole: bool) -> Solid needs { Kernel } fails { Error } {
+    let hole = circle(r: 2.0)?
+    Kernel.round_top(circle(r: 5.0)?.cut(hole)?, 1.0, h, if only_hole { .Some(hole) } else { .None })?
+}
+
+/// The part of the ring that the radius at the edge of the hole removes, and the part at the outer edge.
+priv const ROUND_TOP_HOLE: f64 = std.f64.PI * (17.0 / 3.0 - 1.5 * std.f64.PI)
+
+priv const ROUND_TOP_SIDE: f64 = std.f64.PI * (25.0 / 3.0 - 2.0 * std.f64.PI)
+
+test "the kernel makes all the top edges round if there are no walls" {
+    provide { Kernel.Exact } { assert std.f64.abs(round_top_ring(4.0, false)?.volume()? - 84.0 * std.f64.PI + ROUND_TOP_HOLE + ROUND_TOP_SIDE) < 1e-5 }
+}
+
+test "the kernel makes only the top edges on the walls round" {
+    provide { Kernel.Exact } { assert std.f64.abs(round_top_ring(4.0, true)?.volume()? - 84.0 * std.f64.PI + ROUND_TOP_HOLE) < 1e-5 }
+}
+
+test "a solid with round top edges has the height of the caller" {
+    provide { Kernel.Exact } { assert near(round_top_ring(4.0, false)?.bounds()?.z1, 4.0) && near(round_top_ring(6.0, false)?.bounds()?.z1, 6.0) }
+}
+
+test "the radius of a round top edge is the radius of the caller" {
+    provide { Kernel.Exact } {
+        // the top 2 mm have the radius 3 + sqrt(4 - z^2)
+        assert std.f64.abs(Kernel.round_top(circle(r: 5.0)?, 2.0, 6.0, .None)?.volume()? - std.f64.PI * (100.0 + 18.0 + 6.0 * std.f64.PI + 16.0 / 3.0)) < 1e-5
+    }
+}
+
+test "each part of a shape has its own round top" {
+    provide { Kernel.Exact } {
+        let disc = circle(r: 5.0)?
+        let one = Kernel.round_top(disc, 1.0, 4.0, .None)?.volume()?
+        assert std.f64.abs(Kernel.round_top(disc.add(disc.translate(x: 20.0)?)?, 1.0, 4.0, .None)?.volume()? - 2.0 * one) < 1e-5
+    }
+}
+
+test "a radius of the top edges that is too large is an error" {
+    provide { Kernel.Exact } { assert refused_because(try Kernel.round_top(circle(r: 5.0)?, 6.0, 20.0, .None)).starts_with("round_top: ") }
+}
+
+test "the round top edges need an exact shape" {
+    provide { Kernel.Mesh } { assert refused_because(try Kernel.round_top(circle(r: 5.0)?, 1.0, 4.0, .None)) == "round_top: the shape is not exact" }
+}
+
+test "the round top edges need exact walls" {
+    provide { Kernel.Exact } {
+        let a = circle(r: 5.0)?
+        assert refused_because(try Kernel.round_top(a, 1.0, 4.0, .Some(a.offset(1.0, join: .Square)?))) == "round_top: the shape is not exact"
+    }
+}

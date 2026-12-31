@@ -48,30 +48,139 @@ pub fn Shape.extrude_to(a: Shape, top: Shape, h: f64, options: BlockOptions = Bl
     Kernel.of_mesh(out)?
 }
 
-test "the pairs of two equal squares go around them" {
-    let pairs = nearest_pairs(box_loop(0.0, 0.0, 1.0), box_loop(0.1, 0.1, 1.0))
-    assert pairs.len() == 8 && pairs[7] == (0, 0)
+/// The pairs of a square and the same square 0.1 mm away along x and y.
+priv fn extrude_to_pairs() -> Vec<(u64, u64)> { nearest_pairs(box_loop(0.0, 0.0, 1.0), box_loop(0.1, 0.1, 1.0)) }
+
+test "the nearest pairs of two squares have one step for each point" {
+    let pairs = extrude_to_pairs()
+    assert pairs.len() == 8
+}
+
+test "the nearest pairs of two squares end at the first points" {
+    let pairs = extrude_to_pairs()
+    assert pairs[7] == (0, 0)
+}
+
+test "each of the nearest pairs of two squares has equal corners or corners side by side" {
+    let pairs = extrude_to_pairs()
     for k in 0..8 {
         let (i, j) = pairs[k]
         assert i == j || (i + 1) % 4 == j || (j + 1) % 4 == i
     }
+}
+
+test "the nearest point of a square is the corner on the same side" {
     assert nearest_point(box_loop(0.0, 0.0, 1.0), (5.0, 4.0)) == 2
 }
 
-priv fn check_extrude_to() needs { Kernel } fails { Error } {
-    let a = square(4.0, 4.0, center: true)?
-    let s = a.extrude_to(square(2.0, 2.0, center: true)?, 6.0)?
-    // a pyramid with its top removed: h / 3 (A + B + the root of A B)
-    assert !s.is_exact()? && near(s.volume()?, 2.0 * (16.0 + 4.0 + 8.0)) && is_box(s.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 6.0])
-    let same = a.extrude_to(a, 6.0, center: true)?
-    assert near(same.volume()?, 96.0) && is_box(same.bounds()?, [-2.0, -2.0, -3.0, 2.0, 2.0, 3.0])
-    let round = a.extrude_to(circle(r: 2.0, segments: 32)?, 6.0)?
-    assert round.genus()? == 0 && round.volume()? > 6.0 * 12.0 && round.volume()? < 96.0
-    let frame = a.cut(square(1.0, 1.0, center: true)?)?
-    assert (try frame.extrude_to(a, 6.0)) is .Err(_) && (try a.extrude_to(empty_shape()?, 6.0)) is .Err(_)
+/// The square of 4 x 4 mm at the bottom of the solids of `extrude_to`.
+priv fn extrude_to_bottom() -> Shape needs { Kernel } fails { Error } { square(4.0, 4.0, center: true)? }
+
+/// The solid from the square to a square of 2 x 2 mm at the height 6.
+priv fn extrude_to_small() -> Solid needs { Kernel } fails { Error } {
+    extrude_to_bottom()?.extrude_to(square(2.0, 2.0, center: true)?, 6.0)?
 }
 
-test "a solid from a square to a smaller square, and to a circle" {
-    provide { Kernel.Exact } { check_extrude_to()? }
-    provide { Kernel.Mesh } { check_extrude_to()? }
+test "extrude_to gives a mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert !extrude_to_small()?.is_exact()? }
+}
+
+test "extrude_to gives a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !extrude_to_small()?.is_exact()? }
+}
+
+// a pyramid with its top removed: h / 3 (A + B + the root of A B)
+test "extrude_to a smaller square has the volume of a cut pyramid in the exact kernel" {
+    provide { Kernel.Exact } { assert near(extrude_to_small()?.volume()?, 2.0 * (16.0 + 4.0 + 8.0)) }
+}
+
+test "extrude_to a smaller square has the volume of a cut pyramid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(extrude_to_small()?.volume()?, 2.0 * (16.0 + 4.0 + 8.0)) }
+}
+
+test "extrude_to goes up from z = 0 to the height in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(extrude_to_small()?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 6.0]) }
+}
+
+test "extrude_to goes up from z = 0 to the height in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(extrude_to_small()?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 6.0]) }
+}
+
+test "extrude_to the same square has the volume of a block in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = extrude_to_bottom()?
+        assert near(a.extrude_to(a, 6.0, center: true)?.volume()?, 96.0)
+    }
+}
+
+test "extrude_to the same square has the volume of a block in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = extrude_to_bottom()?
+        assert near(a.extrude_to(a, 6.0, center: true)?.volume()?, 96.0)
+    }
+}
+
+test "extrude_to can put the middle of the solid at z = 0 in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = extrude_to_bottom()?
+        assert is_box(a.extrude_to(a, 6.0, center: true)?.bounds()?, [-2.0, -2.0, -3.0, 2.0, 2.0, 3.0])
+    }
+}
+
+test "extrude_to can put the middle of the solid at z = 0 in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = extrude_to_bottom()?
+        assert is_box(a.extrude_to(a, 6.0, center: true)?.bounds()?, [-2.0, -2.0, -3.0, 2.0, 2.0, 3.0])
+    }
+}
+
+/// The solid from the square to a circle with the diameter 4 at the height 6.
+priv fn extrude_to_circle() -> Solid needs { Kernel } fails { Error } {
+    extrude_to_bottom()?.extrude_to(circle(r: 2.0, segments: 32)?, 6.0)?
+}
+
+test "extrude_to a circle gives a solid with no hole in the exact kernel" {
+    provide { Kernel.Exact } { assert extrude_to_circle()?.genus()? == 0 }
+}
+
+test "extrude_to a circle gives a solid with no hole in the mesh kernel" {
+    provide { Kernel.Mesh } { assert extrude_to_circle()?.genus()? == 0 }
+}
+
+test "extrude_to a circle has a volume between a cylinder and a block in the exact kernel" {
+    provide { Kernel.Exact } {
+        let round = extrude_to_circle()?
+        assert round.volume()? > 6.0 * 12.0 && round.volume()? < 96.0
+    }
+}
+
+test "extrude_to a circle has a volume between a cylinder and a block in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let round = extrude_to_circle()?
+        assert round.volume()? > 6.0 * 12.0 && round.volume()? < 96.0
+    }
+}
+
+test "extrude_to refuses a bottom with a hole in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = extrude_to_bottom()?
+        let frame = a.cut(square(1.0, 1.0, center: true)?)?
+        assert refused_because(try frame.extrude_to(a, 6.0)) == "extrude_to: each shape must be one outline with no hole"
+    }
+}
+
+test "extrude_to refuses a bottom with a hole in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = extrude_to_bottom()?
+        let frame = a.cut(square(1.0, 1.0, center: true)?)?
+        assert refused_because(try frame.extrude_to(a, 6.0)) == "extrude_to: each shape must be one outline with no hole"
+    }
+}
+
+test "extrude_to refuses an empty top in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try extrude_to_bottom()?.extrude_to(empty_shape()?, 6.0)) == "extrude_to: each shape must be one outline with no hole" }
+}
+
+test "extrude_to refuses an empty top in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try extrude_to_bottom()?.extrude_to(empty_shape()?, 6.0)) == "extrude_to: each shape must be one outline with no hole" }
 }

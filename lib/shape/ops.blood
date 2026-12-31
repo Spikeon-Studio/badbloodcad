@@ -1,26 +1,10 @@
-/// The methods of a flat shape.
+/// Booleans and moves of flat shapes.
 namespace badbloodcad
 
 @derive(Copy)
 pub struct Flat {
     pub x: f64 = 0.0
     pub y: f64 = 0.0
-}
-
-/// An angle in degrees.
-@derive(Copy)
-pub struct Turn {
-    pub z: f64 = 360.0
-    pub segments: u32 = 0
-}
-
-@derive(Copy)
-pub struct OffsetOptions {
-    pub join: Join = .Miter
-    /// Only for the mesh kernel: a sharp corner that is longer than this multiple of the distance becomes flat.
-    pub miter_limit: f64 = 2.0
-    /// Only for the mesh kernel: the segments of a full circle for round corners. 0: 64 segments.
-    pub segments: u32 = 0
 }
 
 pub fn Shape.add(a: Shape, b: Shape) -> Shape needs { Kernel } fails { Error } { Kernel.flat_boolean(a, b, .Add)? }
@@ -31,7 +15,7 @@ pub fn Shape.translate(a: Shape, by: Flat) -> Shape needs { Kernel } fails { Err
     Kernel.flat_translate(a, by.x, by.y)?
 }
 
-const FLAT_ORIGIN: (f64, f64) = (0.0, 0.0)
+priv const FLAT_ORIGIN: (f64, f64) = (0.0, 0.0)
 
 @derive(Copy)
 pub struct About {
@@ -45,108 +29,140 @@ pub fn Shape.rotate(a: Shape, degrees: f64, about: About = About {}) -> Shape ne
     Kernel.flat_translate(Kernel.flat_rotate(Kernel.flat_translate(a, -x, -y)?, degrees)?, x, y)?
 }
 
-/// Make the shape larger (delta > 0) or smaller (delta < 0).
-pub fn Shape.offset(a: Shape, delta: f64, options: OffsetOptions = OffsetOptions {}) -> Shape needs { Kernel } fails { Error } {
-    Kernel.flat_offset(a, delta, options)?
-}
-
-/// Revolve the shape about the y axis (x is the radius). The axis of the result is z.
-pub fn Shape.revolve(a: Shape, by: Turn = Turn {}) -> Solid needs { Kernel } fails { Error } {
-    Kernel.revolve(a, by.z, by.segments)?
-}
-
-pub fn Shape.area(a: Shape) -> f64 needs { Kernel } fails { Error } { Kernel.flat_area(a)? }
-pub fn Shape.bounds(a: Shape) -> Bounds needs { Kernel } fails { Error } { Kernel.flat_bounds(a)? }
-pub fn Shape.is_empty(a: Shape) -> bool needs { Kernel } fails { Error } { Kernel.flat_is_empty(a)? }
-pub fn Shape.is_exact(a: Shape) -> bool needs { Kernel } fails { Error } { Kernel.flat_is_exact(a)? }
-pub fn Shape.decompose(a: Shape) -> Vec<Shape> needs { Kernel } fails { Error } { Kernel.flat_decompose(a)? }
-
-/// The outlines (counterclockwise) and the holes (clockwise) as polygons.
-pub fn Shape.to_polygons(a: Shape) -> Vec<Vec<(f64, f64)>> needs { Kernel } fails { Error } { Kernel.flat_loops(a)? }
-
-priv fn check_flat_booleans() needs { Kernel } fails { Error } {
+/// Two squares of 4 x 4 mm. The second square is 3 mm to the right, so their common part is 1 x 4 mm.
+priv fn flat_two_squares() -> (Shape, Shape) needs { Kernel } fails { Error } {
     let a = square(4.0, 4.0)?
-    let b = a.translate(x: 3.0)?
-    assert near(a.add(b)?.area()?, 28.0) && is_box(a.add(b)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 0.0])
-    assert near(a.cut(b)?.area()?, 12.0) && is_box(a.cut(b)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 4.0, 0.0])
-    assert near(a.common(b)?.area()?, 4.0) && is_box(a.common(b)?.bounds()?, [3.0, 0.0, 0.0, 4.0, 4.0, 0.0])
+    (a, a.translate(x: 3.0)?)
 }
 
-test "add, cut, and common of flat shapes" {
-    provide { Kernel.Exact } { check_flat_booleans()? }
-    provide { Kernel.Mesh } { check_flat_booleans()? }
+test "add of two flat shapes has the area of the two without the overlap in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = flat_two_squares()?
+        assert near(a.add(b)?.area()?, 28.0)
+    }
 }
 
-priv fn check_flat_moves() needs { Kernel } fails { Error } {
-    let a = square(1.0, 2.0)?
-    assert is_box(a.translate(x: 10.0, y: 20.0)?.bounds()?, [10.0, 20.0, 0.0, 11.0, 22.0, 0.0])
-    assert is_box(a.translate(x: 5.0)?.bounds()?, [5.0, 0.0, 0.0, 6.0, 2.0, 0.0])
-    assert is_box(a.translate(y: 5.0)?.bounds()?, [0.0, 5.0, 0.0, 1.0, 7.0, 0.0])
-    assert is_box(a.rotate(90.0)?.bounds()?, [-2.0, 0.0, 0.0, 0.0, 1.0, 0.0])
-    assert is_box(a.rotate(90.0, origin: (1.0, 2.0))?.bounds()?, [1.0, 1.0, 0.0, 3.0, 2.0, 0.0])
+test "add of two flat shapes has the area of the two without the overlap in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = flat_two_squares()?
+        assert near(a.add(b)?.area()?, 28.0)
+    }
 }
 
-test "translate and rotate of flat shapes" {
-    provide { Kernel.Exact } { check_flat_moves()? }
-    provide { Kernel.Mesh } { check_flat_moves()? }
+test "add of two flat shapes holds the two shapes in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = flat_two_squares()?
+        assert is_box(a.add(b)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 0.0])
+    }
 }
 
-priv fn check_offset() needs { Kernel, Engine } fails { Error } {
-    let a = square(10.0, 10.0)?
-    assert near(a.offset(1.0)?.area()?, 144.0) && near(a.offset(-1.0)?.area()?, 64.0) && a.offset(-6.0)?.is_empty()?
-    // 4 round corners make one disc
-    assert near(a.offset(1.0, join: .Round)?.area()?, 140.0 + disc_area(1.0))
-    assert is_box(a.offset(1.0, join: .Round)?.bounds()?, [-1.0, -1.0, 0.0, 11.0, 11.0, 0.0])
-    // two faces: each one becomes larger, and with 2 mm they become one
-    let two = square(4.0, 4.0)?.add(square(4.0, 4.0)?.translate(x: 7.0)?)?
-    assert near(two.offset(1.0)?.area()?, 72.0) && two.offset(1.0)?.decompose()?.len() == 2
-    assert near(two.offset(2.0)?.area()?, 120.0) && two.offset(2.0)?.decompose()?.len() == 1
-    // a square corner is a flat face at the distance from the corner
-    let flat = a.offset(1.0, join: .Square)?
-    assert !flat.is_exact()? && near(flat.area()?, 140.0 + 4.0 * (1.0 - (std.f64.sqrt(2.0) - 1.0) * (std.f64.sqrt(2.0) - 1.0)))
+test "add of two flat shapes holds the two shapes in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = flat_two_squares()?
+        assert is_box(a.add(b)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 0.0])
+    }
 }
 
-// A corner of 45 degrees. A sharp corner goes to 1 + the root of 2 (2.41 mm) outside. In the mesh kernel, a corner
-// longer than 2 times the distance becomes flat, as in badcad.
-test "a corner that is longer than the limit becomes flat only in the mesh kernel" {
-    let long = provide { Kernel.Exact } { polygon([(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)])?.offset(1.0)?.bounds()?.x1 }
-    let flat = provide { Kernel.Mesh } { polygon([(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)])?.offset(1.0)?.bounds()?.x1 }
-    assert near(long, 11.0 + std.f64.sqrt(2.0)) && flat > 10.9 && flat < 11.5
-    let sharp = provide { Kernel.Mesh } { polygon([(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)])?.offset(1.0, miter_limit: 5.0)?.bounds()?.x1 }
-    assert near(sharp, long)
+test "cut of two flat shapes removes the area of the overlap in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = flat_two_squares()?
+        assert near(a.cut(b)?.area()?, 12.0)
+    }
 }
 
-test "offset with sharp corners and with round corners" {
-    provide { Kernel.Exact } { check_offset()? }
-    provide { Kernel.Mesh } { check_offset()? }
+test "cut of two flat shapes removes the area of the overlap in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = flat_two_squares()?
+        assert near(a.cut(b)?.area()?, 12.0)
+    }
 }
 
-priv fn check_solids() needs { Kernel, Engine } fails { Error } {
-    let a = square(1.0, 3.0)?.translate(x: 2.0)?
-    assert near(a.extrude(5.0)?.volume()?, 15.0) && is_box(a.extrude(5.0)?.bounds()?, [2.0, 0.0, 0.0, 3.0, 3.0, 5.0])
-    let ring = a.revolve()?
-    assert near(ring.volume()?, 3.0 * (disc_area(3.0) - disc_area(2.0)))
-    assert is_box(ring.bounds()?, [-3.0, -3.0, 0.0, 3.0, 3.0, 3.0])
-    assert near(a.revolve(segments: 16)?.volume()?, 3.0 * (disc_area(3.0, 16.0) - disc_area(2.0, 16.0)))
-    assert is_box(a.revolve(z: 90.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 3.0, 3.0])
+test "cut of two flat shapes keeps the part of the first shape in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = flat_two_squares()?
+        assert is_box(a.cut(b)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 4.0, 0.0])
+    }
 }
 
-test "extrude and revolve make solids" {
-    provide { Kernel.Exact } { check_solids()? }
-    provide { Kernel.Mesh } { check_solids()? }
+test "cut of two flat shapes keeps the part of the first shape in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = flat_two_squares()?
+        assert is_box(a.cut(b)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 4.0, 0.0])
+    }
 }
 
-priv fn check_flat_measures() needs { Kernel, Engine } fails { Error } {
-    let a = square(4.0, 3.0)?.add(square(1.0, 1.0)?.translate(x: 9.0)?)?
-    assert !a.is_empty()? && a.is_exact()? == Engine.is_exact()
-    let faces = a.decompose()?
-    assert faces.len() == 2 && near(faces[0].area()? + faces[1].area()?, 13.0)
-    let sum: f64 = 0.0
-    for l in a.to_polygons()? { sum += signed_area(l) }
-    assert near(sum, 13.0)
+test "common of two flat shapes has the area of the overlap in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = flat_two_squares()?
+        assert near(a.common(b)?.area()?, 4.0)
+    }
 }
 
-test "measure a flat shape" {
-    provide { Kernel.Exact } { check_flat_measures()? }
-    provide { Kernel.Mesh } { check_flat_measures()? }
+test "common of two flat shapes has the area of the overlap in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = flat_two_squares()?
+        assert near(a.common(b)?.area()?, 4.0)
+    }
+}
+
+test "common of two flat shapes is at the place of the overlap in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = flat_two_squares()?
+        assert is_box(a.common(b)?.bounds()?, [3.0, 0.0, 0.0, 4.0, 4.0, 0.0])
+    }
+}
+
+test "common of two flat shapes is at the place of the overlap in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = flat_two_squares()?
+        assert is_box(a.common(b)?.bounds()?, [3.0, 0.0, 0.0, 4.0, 4.0, 0.0])
+    }
+}
+
+test "translate moves a flat shape along x and y in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(square(1.0, 2.0)?.translate(x: 10.0, y: 20.0)?.bounds()?, [10.0, 20.0, 0.0, 11.0, 22.0, 0.0])
+    }
+}
+
+test "translate moves a flat shape along x and y in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(square(1.0, 2.0)?.translate(x: 10.0, y: 20.0)?.bounds()?, [10.0, 20.0, 0.0, 11.0, 22.0, 0.0])
+    }
+}
+
+test "translate moves a flat shape only along x if the caller gives only x in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(square(1.0, 2.0)?.translate(x: 5.0)?.bounds()?, [5.0, 0.0, 0.0, 6.0, 2.0, 0.0]) }
+}
+
+test "translate moves a flat shape only along x if the caller gives only x in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(square(1.0, 2.0)?.translate(x: 5.0)?.bounds()?, [5.0, 0.0, 0.0, 6.0, 2.0, 0.0]) }
+}
+
+test "translate moves a flat shape only along y if the caller gives only y in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(square(1.0, 2.0)?.translate(y: 5.0)?.bounds()?, [0.0, 5.0, 0.0, 1.0, 7.0, 0.0]) }
+}
+
+test "translate moves a flat shape only along y if the caller gives only y in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(square(1.0, 2.0)?.translate(y: 5.0)?.bounds()?, [0.0, 5.0, 0.0, 1.0, 7.0, 0.0]) }
+}
+
+test "rotate turns a flat shape counterclockwise about (0, 0) if the caller gives no origin in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(square(1.0, 2.0)?.rotate(90.0)?.bounds()?, [-2.0, 0.0, 0.0, 0.0, 1.0, 0.0]) }
+}
+
+test "rotate turns a flat shape counterclockwise about (0, 0) if the caller gives no origin in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(square(1.0, 2.0)?.rotate(90.0)?.bounds()?, [-2.0, 0.0, 0.0, 0.0, 1.0, 0.0]) }
+}
+
+test "rotate turns a flat shape about the origin of the caller in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(square(1.0, 2.0)?.rotate(90.0, origin: (1.0, 2.0))?.bounds()?, [1.0, 1.0, 0.0, 3.0, 2.0, 0.0])
+    }
+}
+
+test "rotate turns a flat shape about the origin of the caller in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(square(1.0, 2.0)?.rotate(90.0, origin: (1.0, 2.0))?.bounds()?, [1.0, 1.0, 0.0, 3.0, 2.0, 0.0])
+    }
 }

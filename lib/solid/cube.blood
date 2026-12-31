@@ -11,16 +11,34 @@ pub fn cube(x: f64, y: f64, z: f64, options: BlockOptions = BlockOptions {}) -> 
     if options.center { Kernel.translate(a, -x / 2.0, -y / 2.0, -z / 2.0)? } else { a }
 }
 
-priv fn check_cube() needs { Kernel } fails { Error } {
-    let a = cube(2.0, 3.0, 4.0)?
-    assert near(a.volume()?, 24.0)
-    assert is_box(a.bounds()?, [0.0, 0.0, 0.0, 2.0, 3.0, 4.0])
-    let c = cube(2.0, 3.0, 4.0, center: true)?
-    assert near(c.volume()?, 24.0)
-    assert is_box(c.bounds()?, [-1.0, -1.5, -2.0, 1.0, 1.5, 2.0])
+test "the volume of a cube is the product of its sides in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cube(2.0, 3.0, 4.0)?.volume()?, 24.0) }
 }
 
-test "a cube starts at (0, 0, 0), or has its center there" {
-    provide { Kernel.Exact } { check_cube()? }
-    provide { Kernel.Mesh } { check_cube()? }
+test "the volume of a cube is the product of its sides in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(cube(2.0, 3.0, 4.0)?.volume()?, 24.0) }
+}
+
+test "a cube starts at (0, 0, 0) in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(cube(2.0, 3.0, 4.0)?.bounds()?, [0.0, 0.0, 0.0, 2.0, 3.0, 4.0]) }
+}
+
+test "a cube starts at (0, 0, 0) in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(cube(2.0, 3.0, 4.0)?.bounds()?, [0.0, 0.0, 0.0, 2.0, 3.0, 4.0]) }
+}
+
+test "a cube with its center at (0, 0, 0) has the same volume in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cube(2.0, 3.0, 4.0, center: true)?.volume()?, 24.0) }
+}
+
+test "a cube with its center at (0, 0, 0) has the same volume in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(cube(2.0, 3.0, 4.0, center: true)?.volume()?, 24.0) }
+}
+
+test "a cube can have its center at (0, 0, 0) in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(cube(2.0, 3.0, 4.0, center: true)?.bounds()?, [-1.0, -1.5, -2.0, 1.0, 1.5, 2.0]) }
+}
+
+test "a cube can have its center at (0, 0, 0) in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(cube(2.0, 3.0, 4.0, center: true)?.bounds()?, [-1.0, -1.5, -2.0, 1.0, 1.5, 2.0]) }
 }

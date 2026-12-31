@@ -40,8 +40,12 @@ priv fn block_mesh(x: f64, y: f64, z: f64) -> Mesh {
     }
 }
 
-test "the volume of a block" {
+test "the mesh of a block has two triangles for each side" {
     let m = block_mesh(2.0, 3.0, 4.0)
     assert m.triangle_count() == 12
+}
+
+test "the triangles of a mesh close the volume of the block" {
+    let m = block_mesh(2.0, 3.0, 4.0)
     assert m.volume() == 24.0
 }

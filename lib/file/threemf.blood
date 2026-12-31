@@ -1,10 +1,10 @@
 /// The 3MF file (3MF core specification). It has no settings for a slicer.
 namespace badbloodcad
 
-const TYPES: str = r#"<?xml version="1.0" encoding="UTF-8"?>
+priv const TYPES: str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>"#
 
-const RELATIONS: str = r#"<?xml version="1.0" encoding="UTF-8"?>
+priv const RELATIONS: str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>"#
 
 /// A 3MF file with one object for each part, as bytes. The file has no object for an empty solid.
@@ -29,30 +29,148 @@ priv fn zipped(model: str) -> Vec<u8> fails { zip.Error } {
     z.to_bytes()
 }
 
-priv fn check_3mf() needs { Kernel } fails { Error, zip.Error, std.Malformed } {
+/// A 3MF file with a block of 1 x 2 x 3 at x = 0, an empty solid, and the same block at x = 5.
+priv fn threemf_file() -> zip.Archive needs { Kernel } fails { Error, zip.Error } {
     let block = cube(1.0, 2.0, 3.0)?
     let bytes = save_3mf([
         Part { name: "one", solid: block, color: "#112233" }
         Part { name: "nothing", solid: empty()? }
         Part { name: "two", solid: block.translate(x: 5.0)? }
     ])?
-    let z = zip.Archive.from_bytes(bytes)?
-    assert [e.path.clone() for e in z.entries()] == ["[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"]
-    let model = std.text.from_utf8(z.bytes("3D/3dmodel.model", zip.Options {})?)?
-    // the empty solid is not in the file
-    assert model.contains("name=\"one\"") && model.contains("name=\"two\"") && !model.contains("nothing")
-    assert model.contains("<vertex x=\"6\" y=\"2\" z=\"3\"/>")
-    assert model.ends_with("</model>")
-    for e in z.entries() {
-        let text = std.text.from_utf8(z.bytes(e.path, zip.Options {})?)?
-        assert text.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
-    }
-    // each block has 12 triangles
-    assert model.split("<triangle ").len() == 25
-    assert (try save_3mf([Part { name: "one", solid: block, color: "red" }])) is .Err(_)
+    zip.Archive.from_bytes(bytes)?
 }
 
-test "a 3MF file has one object for each part" {
-    provide { Kernel.Exact } { check_3mf()? }
-    provide { Kernel.Mesh } { check_3mf()? }
+/// The text of the model in the file of `threemf_file`.
+priv fn threemf_text() -> str needs { Kernel } fails { Error, zip.Error, std.Malformed } {
+    std.text.from_utf8(threemf_file()?.bytes("3D/3dmodel.model", zip.Options {})?)?
+}
+
+test "a 3MF file has the list of the types, the relations, and the model in the exact kernel" {
+    provide { Kernel.Exact } {
+        let z = threemf_file()?
+        assert [e.path.clone() for e in z.entries()] == ["[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"]
+    }
+}
+
+test "a 3MF file has the list of the types, the relations, and the model in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let z = threemf_file()?
+        assert [e.path.clone() for e in z.entries()] == ["[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"]
+    }
+}
+
+test "a 3MF file has the name of each part in the exact kernel" {
+    provide { Kernel.Exact } {
+        let model = threemf_text()?
+        assert model.contains("name=\"one\"") && model.contains("name=\"two\"")
+    }
+}
+
+test "a 3MF file has the name of each part in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let model = threemf_text()?
+        assert model.contains("name=\"one\"") && model.contains("name=\"two\"")
+    }
+}
+
+test "a 3MF file has no object for an empty solid in the exact kernel" {
+    provide { Kernel.Exact } {
+        let model = threemf_text()?
+        assert !model.contains("nothing")
+    }
+}
+
+test "a 3MF file has no object for an empty solid in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let model = threemf_text()?
+        assert !model.contains("nothing")
+    }
+}
+
+test "a 3MF file has the points of a solid at their position in the exact kernel" {
+    provide { Kernel.Exact } {
+        let model = threemf_text()?
+        assert model.contains("<vertex x=\"6\" y=\"2\" z=\"3\"/>")
+    }
+}
+
+test "a 3MF file has the points of a solid at their position in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let model = threemf_text()?
+        assert model.contains("<vertex x=\"6\" y=\"2\" z=\"3\"/>")
+    }
+}
+
+test "the model in a 3MF file is complete in the exact kernel" {
+    provide { Kernel.Exact } {
+        let model = threemf_text()?
+        assert model.ends_with("</model>")
+    }
+}
+
+test "the model in a 3MF file is complete in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let model = threemf_text()?
+        assert model.ends_with("</model>")
+    }
+}
+
+test "each file in a 3MF file starts with the XML header in the exact kernel" {
+    provide { Kernel.Exact } {
+        let z = threemf_file()?
+        for e in z.entries() {
+            let text = std.text.from_utf8(z.bytes(e.path, zip.Options {})?)?
+            assert text.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+        }
+    }
+}
+
+test "each file in a 3MF file starts with the XML header in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let z = threemf_file()?
+        for e in z.entries() {
+            let text = std.text.from_utf8(z.bytes(e.path, zip.Options {})?)?
+            assert text.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+        }
+    }
+}
+
+test "a 3MF file with two blocks has 24 triangles in the exact kernel" {
+    provide { Kernel.Exact } {
+        let model = threemf_text()?
+        assert model.split("<triangle ").len() == 25
+    }
+}
+
+test "a 3MF file with two blocks has 24 triangles in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let model = threemf_text()?
+        assert model.split("<triangle ").len() == 25
+    }
+}
+
+test "save_3mf refuses a part with an incorrect color in the exact kernel" {
+    provide { Kernel.Exact } {
+        let block = cube(1.0, 2.0, 3.0)?
+        assert refused_because(try save_3mf([Part { name: "one", solid: block, color: "red" }])) == "color: 'red' is not #RRGGBB"
+    }
+}
+
+test "save_3mf refuses a part with an incorrect color in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let block = cube(1.0, 2.0, 3.0)?
+        assert refused_because(try save_3mf([Part { name: "one", solid: block, color: "red" }])) == "color: 'red' is not #RRGGBB"
+    }
+}
+
+test "a 3MF file has the color of a part in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert threemf_text()?.contains("displaycolor=\"#112233\"")
+    }
+}
+
+test "a 3MF file has the color of a part in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert threemf_text()?.contains("displaycolor=\"#112233\"")
+    }
 }

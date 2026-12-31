@@ -44,7 +44,5 @@ priv fn hole_tools() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs,
     check_solid("panel_hole", panel_hole()?)?
 }
 
-test "the holes agree with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { hole_tools()? }
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { hole_tools()? }
-}
+test "the holes agree with Python in the exact kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { hole_tools()? } }
+test "the holes agree with Python in the mesh kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { hole_tools()? } }

@@ -1,8 +1,8 @@
 /// Measure an exact shape, and take it apart.
 namespace badbloodcad
 
-const SOLIDS: i32 = 0
-const FACES: i32 = 1
+priv const SOLIDS: i32 = 0
+priv const FACES: i32 = 1
 
 priv fn occ_volume(c: Ctx, a: u32) -> f64 needs { Occt } fails { Error } {
     let v: f64 = 0.0
@@ -39,34 +39,99 @@ priv fn occ_parts(c: Ctx, a: u32, kind: i32) -> Vec<u32> needs { Occt } fails { 
     out
 }
 
-
 priv fn occ_size(c: Ctx, a: u32, solid: bool) -> f64 needs { Occt } fails { Error } {
     if solid { occ_volume(c, a)? } else { occ_area(c, a)? }
 }
 
-test "the volume, the area, and the box do not depend on a mesh" {
+test "the volume of an exact ball does not depend on a mesh" {
     provide { Kernel.Exact } {
         let ball = sphere(r: 3.0)?.translate(x: 10.0)?
         assert std.f64.abs(ball.volume()? - 36.0 * std.f64.PI) < 1e-9
-        let b = ball.bounds()?
-        assert std.f64.abs(b.x0 - 7.0) < 1e-6 && std.f64.abs(b.x1 - 13.0) < 1e-6 && std.f64.abs(b.z1 - 3.0) < 1e-6
-        assert std.f64.abs(circle(r: 2.0)?.area()? - 4.0 * std.f64.PI) < 1e-9
     }
 }
 
-test "the parts and the faces of a shape with two bodies" {
+test "the box of an exact ball does not depend on a mesh" {
+    provide { Kernel.Exact } {
+        let ball = sphere(r: 3.0)?.translate(x: 10.0)?
+        let b = ball.bounds()?
+        assert std.f64.abs(b.x0 - 7.0) < 1e-6 && std.f64.abs(b.x1 - 13.0) < 1e-6 && std.f64.abs(b.z1 - 3.0) < 1e-6
+    }
+}
+
+test "the area of an exact circle does not depend on a mesh" {
+    provide { Kernel.Exact } { assert std.f64.abs(circle(r: 2.0)?.area()? - 4.0 * std.f64.PI) < 1e-9 }
+}
+
+/// Two blocks of 1 x 2 x 3 mm in one shape. The second block starts at x = 9.
+priv fn measure_two_blocks(c: Ctx) -> u32 needs { Occt } fails { Error } {
+    let a: u32 = 0
+    let b: u32 = 0
+    must(c, "cube", Occt.block(c, 1.0, 2.0, 3.0, mut a))?
+    must(c, "translate", Occt.translate(c, a, 9.0, 0.0, 0.0, mut b))?
+    occ_compound(c, [a, b])?
+}
+
+test "an exact shape with two blocks has two solids" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
-        let a: u32 = 0
-        let b: u32 = 0
-        must(c, "cube", Occt.block(c, 1.0, 2.0, 3.0, mut a))?
-        must(c, "translate", Occt.translate(c, a, 9.0, 0.0, 0.0, mut b))?
-        let two = occ_compound(c, [a, b])?
-        assert occ_count(c, two, SOLIDS)? == 2 && occ_count(c, two, FACES)? == 12
+        let two = measure_two_blocks(c)?
+        assert occ_count(c, two, SOLIDS)? == 2
+    }
+}
+
+test "an exact shape with two blocks has 12 faces" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let two = measure_two_blocks(c)?
+        assert occ_count(c, two, FACES)? == 12
+    }
+}
+
+test "the parts of an exact shape with two blocks are the two solids" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let two = measure_two_blocks(c)?
         let bodies = occ_parts(c, two, SOLIDS)?
-        assert bodies.len() == 2 && is_box(occ_bounds(c, bodies[1])?, [9.0, 0.0, 0.0, 10.0, 2.0, 3.0])
-        // the size of a solid is its volume, and the size of a flat shape is its area
-        assert near(occ_size(c, two, true)?, 12.0) && near(occ_size(c, two, false)?, 44.0)
+        assert bodies.len() == 2
+    }
+}
+
+test "the parts of an exact shape with two blocks can also be the 12 faces" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let two = measure_two_blocks(c)?
+        assert occ_parts(c, two, FACES)?.len() == 12
+    }
+}
+
+test "each part of an exact shape is at its place" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let two = measure_two_blocks(c)?
+        let bodies = occ_parts(c, two, SOLIDS)?
+        assert is_box(occ_bounds(c, bodies[1])?, [9.0, 0.0, 0.0, 10.0, 2.0, 3.0])
+    }
+}
+
+test "the size of an exact solid is its volume" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let two = measure_two_blocks(c)?
+        assert near(occ_size(c, two, true)?, 12.0)
+    }
+}
+
+test "the size of an exact flat shape is its area" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let two = measure_two_blocks(c)?
+        assert near(occ_size(c, two, false)?, 44.0)
     }
 }

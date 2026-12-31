@@ -10,28 +10,59 @@ pub fn union(items: Vec<Solid>) -> Solid needs { Kernel } fails { Error } { Kern
 /// One solid that holds the solids as different bodies, with no boolean. The bodies must not overlap.
 pub fn compose(items: Vec<Solid>) -> Solid needs { Kernel } fails { Error } { Kernel.compose(items)? }
 
-priv fn check_empty() needs { Kernel } fails { Error } {
-    let a = empty()?
-    assert a.is_empty()? && a.volume()? == 0.0
-}
+test "the solid of `empty` is empty in the exact kernel" { provide { Kernel.Exact } { assert empty()?.is_empty()? } }
+test "the solid of `empty` is empty in the mesh kernel" { provide { Kernel.Mesh } { assert empty()?.is_empty()? } }
+test "the solid of `empty` has the volume 0 in the exact kernel" { provide { Kernel.Exact } { assert empty()?.volume()? == 0.0 } }
+test "the solid of `empty` has the volume 0 in the mesh kernel" { provide { Kernel.Mesh } { assert empty()?.volume()? == 0.0 } }
 
-test "an empty solid" {
-    provide { Kernel.Exact } { check_empty()? }
-    provide { Kernel.Mesh } { check_empty()? }
-}
-
-priv fn check_groups() needs { Kernel } fails { Error } {
+/// Three cubes of 2 mm. The first two overlap, and the third is alone.
+priv fn group_of_cubes() -> Vec<Solid> needs { Kernel } fails { Error } {
     let a = cube(2.0, 2.0, 2.0)?
-    let items: Vec<Solid> = [a, a.translate(x: 1.0)?, a.translate(x: 10.0)?]
-    assert near(union(items)?.volume()?, 20.0)
-    assert union(items)?.decompose()?.len() == 2
-    assert near(union([a])?.volume()?, 8.0) && union([])?.is_empty()?
-    let apart = compose([a, a.translate(x: 10.0)?])?
-    assert near(apart.volume()?, 16.0) && apart.decompose()?.len() == 2
-    assert compose([])?.is_empty()?
+    [a, a.translate(x: 1.0)?, a.translate(x: 10.0)?]
 }
 
-test "union joins solids, and compose keeps the bodies" {
-    provide { Kernel.Exact } { check_groups()? }
-    provide { Kernel.Mesh } { check_groups()? }
+test "a union counts the common part of two cubes one time in the exact kernel" {
+    provide { Kernel.Exact } { assert near(union(group_of_cubes()?)?.volume()?, 20.0) }
 }
+
+test "a union counts the common part of two cubes one time in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(union(group_of_cubes()?)?.volume()?, 20.0) }
+}
+
+test "a union makes one body from two cubes that overlap in the exact kernel" {
+    provide { Kernel.Exact } { assert union(group_of_cubes()?)?.decompose()?.len() == 2 }
+}
+
+test "a union makes one body from two cubes that overlap in the mesh kernel" {
+    provide { Kernel.Mesh } { assert union(group_of_cubes()?)?.decompose()?.len() == 2 }
+}
+
+test "a union of one solid has the same volume in the exact kernel" {
+    provide { Kernel.Exact } { assert near(union([cube(2.0, 2.0, 2.0)?])?.volume()?, 8.0) }
+}
+
+test "a union of one solid has the same volume in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(union([cube(2.0, 2.0, 2.0)?])?.volume()?, 8.0) }
+}
+
+test "a union of an empty list is empty in the exact kernel" { provide { Kernel.Exact } { assert union([])?.is_empty()? } }
+test "a union of an empty list is empty in the mesh kernel" { provide { Kernel.Mesh } { assert union([])?.is_empty()? } }
+
+/// Two cubes of 2 mm that do not touch, as one solid.
+priv fn group_apart() -> Solid needs { Kernel } fails { Error } {
+    let a = cube(2.0, 2.0, 2.0)?
+    compose([a, a.translate(x: 10.0)?])?
+}
+
+test "compose adds the volumes of two cubes in the exact kernel" {
+    provide { Kernel.Exact } { assert near(group_apart()?.volume()?, 16.0) }
+}
+
+test "compose adds the volumes of two cubes in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(group_apart()?.volume()?, 16.0) }
+}
+
+test "compose keeps two bodies in the exact kernel" { provide { Kernel.Exact } { assert group_apart()?.decompose()?.len() == 2 } }
+test "compose keeps two bodies in the mesh kernel" { provide { Kernel.Mesh } { assert group_apart()?.decompose()?.len() == 2 } }
+test "compose with an empty list is empty in the exact kernel" { provide { Kernel.Exact } { assert compose([])?.is_empty()? } }
+test "compose with an empty list is empty in the mesh kernel" { provide { Kernel.Mesh } { assert compose([])?.is_empty()? } }

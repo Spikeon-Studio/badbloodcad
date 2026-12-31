@@ -32,69 +32,6 @@ pub fn dxf_polygons(data: [u8], options: Dxf = Dxf {}) -> Vec<Vec<(f64, f64)>> f
     loops
 }
 
-/// The closed outlines, the open paths, and the entities of other types.
-priv fn dxf_paths(data: [u8], options: Dxf) -> (Vec<Vec<(f64, f64)>>, Vec<Vec<(f64, f64)>>, Vec<DxfEntity>) fails { Error } {
-    let loops: Vec<Vec<(f64, f64)>> = []
-    let paths: Vec<Vec<(f64, f64)>> = []
-    let rest: Vec<DxfEntity> = []
-    for e in dxf_entities(data)? {
-        let round = e.kind == "ARC" || e.kind == "CIRCLE" || e.kind == "LWPOLYLINE"
-        if round && e.get("230") is .Some(_) && e.number("230")? < 0.0 {
-            fail dxf_error("${e.kind} with extrusion direction -z is not supported")
-        }
-        match e.kind {
-            "LINE" => paths.push([e.point("10", "20")?, e.point("11", "21")?]),
-            "ARC" => {
-                let turn = std.f64.PI / 180.0
-                let (a0, a1) = (e.number("50")? * turn, e.number("51")? * turn)
-                paths.push(dxf_arc(e.point("10", "20")?, e.number("40")?, a0, a1, options.segments))
-            }
-            "CIRCLE" => {
-                let l = dxf_arc(e.point("10", "20")?, e.number("40")?, 0.0, 0.0, options.segments)
-                l.truncate(l.len() - 1)
-                loops.push(l)
-            }
-            "LWPOLYLINE" => {
-                let (l, closed) = (e.polyline(options.segments)?, e.is_closed())
-                if closed { loops.push(l) } else { paths.push(l) }
-            }
-            "SPLINE" => {
-                let l = e.spline()?.points_within(options.spline_tolerance)
-                if e.is_closed() && size_of(minus(l[0], l[l.len() - 1])) > 1e-9 { l.push(l[0]) }
-                paths.push(l)
-            }
-            _ => rest.push(e.clone()),
-        }
-    }
-    (loops, paths, rest)
-}
-
-/// The points of a polyline. A closed polyline does not have its first point again at its end.
-priv fn DxfEntity.polyline(e: DxfEntity, segments: u32) -> Vec<(f64, f64)> fails { Error } {
-    let points: Vec<(f64, f64)> = []
-    let bulges: Vec<f64> = []
-    for (code, value) in e.codes {
-        if code == "10" {
-            points.push((dxf_number(value)?, 0.0))
-            bulges.push(0.0)
-        }
-        if points.is_empty() { continue }
-        let last = points.len() - 1
-        if code == "20" { points[last].1 = dxf_number(value)? }
-        if code == "42" { bulges[last] = dxf_number(value)? }
-    }
-    if points.is_empty() { fail dxf_error("LWPOLYLINE without points") }
-    let n = points.len()
-    let out: Vec<(f64, f64)> = [points[0]]
-    let sides = if e.is_closed() { n } else { n - 1 }
-    for i in 0..sides { for p in bulge_arc(points[i], points[(i + 1) % n], bulges[i], segments)[1..] { out.push(p) } }
-    if e.is_closed() {
-        // the last side ends at the first point. A file can also give this point two times
-        while out.len() > 1 && out[out.len() - 1] == out[0] { out.truncate(out.len() - 1) }
-    }
-    out
-}
-
 /// The types and the number of the entities of each type, for example `INSERT (2), TEXT (1)`.
 priv fn kinds(entities: Vec<DxfEntity>) -> str {
     let names: Vec<str> = []
@@ -109,53 +46,121 @@ priv fn kinds(entities: Vec<DxfEntity>) -> str {
     std.text.join(parts, ", ")
 }
 
-/// A plate with 40 x 20 mm, a corner with the radius 5, a round hole, and a slot.
-priv fn test_plate() -> Vec<str> {
-    [
-        "LINE 10 0 20 0 11 40 21 0", "LINE 10 40 20 15 11 40 21 0", "ARC 10 35 20 15 40 5 50 0 51 90", "LINE 10 35 20 20 11 0 21 20",
-        "LINE 10 0 20 20 11 0 21 0", "CIRCLE 10 30 20 10 40 3", "LWPOLYLINE 90 4 70 1 10 8 20 8 10 16 20 8 42 1 10 16 20 12 10 8 20 12 42 1",
-    ]
+/// The shape of the plate with 720 segments for a full circle.
+priv fn dxf_plate() -> Shape needs { Kernel } fails { Error } { dxf(dxf_text(test_plate())[..], segments: 720)? }
+
+/// The area of the plate with true arcs.
+priv fn dxf_plate_area() -> f64 { 800.0 - 25.0 * (1.0 - std.f64.PI / 4.0) - 9.0 * std.f64.PI - (32.0 + 4.0 * std.f64.PI) }
+
+test "a DXF plate has the correct area in the exact kernel" {
+    let exact = dxf_plate_area()
+    provide { Kernel.Exact } {
+        let a = dxf_plate()?
+        assert std.f64.abs(a.area()? - exact) < 0.01
+    }
 }
 
-priv fn check_dxf() needs { Kernel } fails { Error } {
-    let a = dxf(dxf_text(test_plate())[..], segments: 720)?
-    let exact = 800.0 - 25.0 * (1.0 - std.f64.PI / 4.0) - 9.0 * std.f64.PI - (32.0 + 4.0 * std.f64.PI)
-    assert std.f64.abs(a.area()? - exact) < 0.01 && is_box(a.bounds()?, [0.0, 0.0, 0.0, 40.0, 20.0, 0.0])
-    // a triangle entity of another type
+test "a DXF plate has the correct area in the mesh kernel" {
+    let exact = dxf_plate_area()
+    provide { Kernel.Mesh } {
+        let a = dxf_plate()?
+        assert std.f64.abs(a.area()? - exact) < 0.01
+    }
+}
+
+test "a DXF plate has the correct bounds in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = dxf_plate()?
+        assert is_box(a.bounds()?, [0.0, 0.0, 0.0, 40.0, 20.0, 0.0])
+    }
+}
+
+test "a DXF plate has the correct bounds in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = dxf_plate()?
+        assert is_box(a.bounds()?, [0.0, 0.0, 0.0, 40.0, 20.0, 0.0])
+    }
+}
+
+test "a DXF circle becomes a shape with 64 sides if the caller gives no segments" {
+    provide { Kernel.Exact } {
+        assert near(dxf(dxf_text(["CIRCLE 10 0 20 0 40 3"])[..])?.area()?, 288.0 * std.f64.sin(std.f64.PI / 32.0))
+    }
+}
+
+/// A triangle from an entity of another type, and a point that gives no paths.
+priv fn dxf_solid() -> Shape needs { Kernel } fails { Error } {
     let text = dxf_text(["SOLID 10 0 20 0 11 4 21 0 12 0 22 3", "POINT 10 9 20 9"])
-    let b = dxf_with(text[..], { e =>
+    dxf_with(text[..], { e =>
         if e.kind == "POINT" { [] } else { [[(0.0, 0.0), (4.0, 0.0), (0.0, 3.0), (0.0, 0.0)]] }
     })?
-    assert near(b.area()?, 6.0)
 }
 
-test "a DXF file becomes a shape" {
-    provide { Kernel.Exact } { check_dxf()? }
-    provide { Kernel.Mesh } { check_dxf()? }
+test "dxf_with makes a DXF shape from the paths for another entity type in the exact kernel" {
+    provide { Kernel.Exact } {
+        let b = dxf_solid()?
+        assert near(b.area()?, 6.0)
+    }
 }
 
-test "the outlines of a DXF file" {
-    let v = dxf_polygons(dxf_text(test_plate())[..], segments: 16)?
-    // the circle, the slot, and the outline of the plate
-    assert v.len() == 3 && v[0].len() == 16 && v[1].len() == 18 && v[2].len() == 8
-    let e = dxf_entities(dxf_text(["LWPOLYLINE 10 0 20 0 10 4 20 0 10 4 20 3"])[..])?
-    assert e[0].polyline(16)? == [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0)]
-    // a closed outline that has its first point two times
-    let twice = dxf_polygons(dxf_text(["LWPOLYLINE 70 1 10 0 20 0 10 4 20 0 10 4 20 3 10 0 20 0"])[..])?
-    assert twice == [[(0.0, 0.0), (4.0, 0.0), (4.0, 3.0)]]
-    // a closed spline
-    let spline = dxf_polygons(dxf_text(["SPLINE 70 1 71 1 40 0 40 0 40 1 40 2 40 2 10 0 20 0 10 4 20 0 10 4 20 4"])[..])?
-    assert spline == [[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)]]
+test "dxf_with makes a DXF shape from the paths for another entity type in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let b = dxf_solid()?
+        assert near(b.area()?, 6.0)
+    }
 }
 
-/// The error for a file with this entity.
-priv fn dxf_refused(text: str) -> str { refused_because(try dxf_polygons(dxf_text([text.clone()])[..])) }
+test "dxf_with makes a square from a DXF circle with 4 segments" {
+    provide { Kernel.Exact } {
+        assert near(dxf_with(dxf_text(["CIRCLE 10 0 20 0 40 3"])[..], { _ => [] }, segments: 4)?.area()?, 18.0)
+    }
+}
 
-test "an incorrect DXF file is an error" {
+/// Two sides of a triangle with a distance of 0.01 mm between their ends at (4, 0). The third side is an entity SOLID.
+priv fn dxf_two_sides() -> Vec<u8> { dxf_text(["LINE 10 0 20 0 11 4 21 0", "LINE 10 4.01 20 0 11 0 21 3", "SOLID"]) }
+
+test "dxf_with refuses DXF lines with a distance of 0.01 mm if the caller gives no gap" {
+    provide { Kernel.Exact } {
+        let text = refused_because(try dxf_with(dxf_two_sides()[..], { _ => [[(0.0, 3.0), (0.0, 0.0)]] }))
+        assert text == "dxf: open outline, no segment continues at (4.000, 0.000)"
+    }
+}
+
+test "dxf_with joins DXF lines with a distance of 0.01 mm if the gap is 0.1 mm" {
+    provide { Kernel.Exact } {
+        assert near(dxf_with(dxf_two_sides()[..], { _ => [[(0.0, 3.0), (0.0, 0.0)]] }, gap: 0.1)?.area()?, 6.0)
+    }
+}
+
+/// Three sides of a triangle. The second side starts at this x, and the first side ends at (4, 0).
+priv fn dxf_three_sides(x: str) -> Vec<u8> {
+    dxf_text(["LINE 10 0 20 0 11 4 21 0", "LINE 10 $x 20 0 11 0 21 3", "LINE 10 0 20 3 11 0 21 0"])
+}
+
+test "the DXF reader joins lines with a distance of 0.0005 mm if the caller gives no gap" {
+    assert dxf_polygons(dxf_three_sides("4.0005")[..])? == [[(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)]]
+}
+
+test "the DXF reader refuses lines with a distance of 0.01 mm if the caller gives no gap" {
+    let text = refused_because(try dxf_polygons(dxf_three_sides("4.01")[..]))
+    assert text == "dxf: open outline, no segment continues at (4.000, 0.000)"
+}
+
+test "the DXF reader joins lines with a distance of 0.01 mm if the gap is 0.1 mm" {
+    assert dxf_polygons(dxf_three_sides("4.01")[..], gap: 0.1)? == [[(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)]]
+}
+
+test "a DXF circle has 64 points if the caller gives no segments" {
+    assert dxf_polygons(dxf_text(["CIRCLE 10 0 20 0 40 3"])[..])?[0].len() == 64
+}
+
+test "the DXF reader refuses a line that is not in a closed outline" { assert dxf_refused("LINE 10 0 20 0 11 1 21 0").contains("open outline") }
+
+test "the DXF reader refuses a TEXT entity" {
     assert dxf_refused("TEXT 10 0").starts_with("dxf: unsupported entity types: TEXT (1). ")
-    assert dxf_refused("ARC 10 0 20 0 40 1 50 0 51 90 230 -1") == "dxf: ARC with extrusion direction -z is not supported"
-    assert dxf_refused("LINE 10 0 20 0 11 1") == "dxf: LINE has no group code 21"
-    assert dxf_refused("LWPOLYLINE 70 1").contains("without points") && dxf_refused("LINE 10 0 20 0 11 1 21 0").contains("open outline")
+}
+
+test "the list of DXF entity types counts each type" {
     let v = dxf_entities(dxf_text(["TEXT", "INSERT", "TEXT"])[..])?
     assert kinds(v) == "INSERT (1), TEXT (2)"
 }

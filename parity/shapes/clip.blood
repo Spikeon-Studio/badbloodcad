@@ -31,7 +31,5 @@ priv fn clip_parts() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs,
     check_solid("clip_latch", clip_latch(6.0)?)?
 }
 
-test "the cable clip agrees with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { clip_parts()? }
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { clip_parts()? }
-}
+test "the parts of the cable clip agree with Python in the exact kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { clip_parts()? } }
+test "the parts of the cable clip agree with Python in the mesh kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { clip_parts()? } }

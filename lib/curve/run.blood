@@ -1,0 +1,143 @@
+/// Points that stand for a smooth curve, and the direction of the curve at each point.
+namespace badbloodcad
+
+priv struct Run {
+    priv points: Vec<(f64, f64)>
+    /// The middle of each line between two points, and how far it can be from an arc.
+    priv middles: Vec<(f64, f64)>
+    priv allowed: Vec<f64>
+    priv tolerance: f64
+    /// The first point is also the last point, and the curve is smooth there.
+    priv seam: bool
+}
+
+priv fn median(v: Vec<f64>) -> f64 {
+    let s = v.clone()
+    s.sort_by({ a, b => std.Ord.cmp(a, b) })
+    let n = s.len()
+    if n % 2 == 1 { s[n / 2] } else { (s[n / 2 - 1] + s[n / 2]) / 2.0 }
+}
+
+/// The curve between two points is not on the line between them. The angles at the two ends give the distance.
+/// A line that is 3 times as long as the usual line is a true line.
+priv fn run_of(points: Vec<(f64, f64)>, tolerance: f64, seam: bool) -> Run {
+    let n = points.len()
+    let steps = [minus(points[i + 1], points[i]) for i in 0..n - 1]
+    let lengths = [size_of(s) for s in steps]
+    let turns: Vec<f64> = Vec.filled(n, 0.0)
+    for i in 1..n - 1 { turns[i] = angle_between(steps[i - 1], steps[i]) }
+    if seam {
+        turns[0] = angle_between(steps[n - 2], steps[0])
+        turns[n - 1] = turns[0]
+    }
+    let usual = median(lengths)
+    let allowed = [if lengths[i] > 3.0 * usual { tolerance } else {
+        tolerance + 1.5 * lengths[i] * (turns[i] + turns[i + 1]) / 16.0
+    } for i in 0..n - 1]
+    let middles = [times(plus(points[i], points[i + 1]), 0.5) for i in 0..n - 1]
+    Run { points: points.clone(), middles, allowed, tolerance, seam }
+}
+
+/// The direction of the curve at the point k: that of the circle through this point and points near it.
+priv fn direction(r: Run, k: u64) -> (f64, f64) {
+    let q = r.points
+    let last = q.len() - 1
+    let w: u64 = if q.len() > 6 { 2 } else { 1 }
+    let at_seam = r.seam && (k == 0 || k == last)
+    if !r.seam && k < w {
+        return if q.len() > 2 { direction_at(q[k], q[std.num.min(k + w, last)], q[std.num.min(k + 2 * w, last)]) } else {
+            direction_at(q[0], q[0], q[1])
+        }
+    }
+    if !r.seam && k + w > last {
+        return times(direction_at(q[k], q[k - w], if k > 2 * w { q[k - 2 * w] } else { q[0] }), -1.0)
+    }
+    let i = if at_seam { q[last - w] } else if k > w { q[k - w] } else { q[0] }
+    let j = if at_seam { q[w] } else { q[std.num.min(k + w, last)] }
+    let d = direction_at(q[k], j, i)
+    if dot(d, minus(j, i)) < 0.0 { times(d, -1.0) } else { d }
+}
+
+test "the median of an odd number of values is the middle value" { assert median([3.0, 1.0, 2.0]) == 2.0 }
+
+test "the median of an even number of values is the mean of the two middle values" { assert median([4.0, 1.0, 2.0, 3.0]) == 2.5 }
+
+/// Three lines of about 1 mm and a line of 6 mm, with a tolerance of 0.01 mm.
+priv fn run_with_long_line() -> Run { run_of([(0.0, 0.0), (1.0, 0.0), (2.0, 0.1), (3.0, 0.3), (9.0, 0.3)], 0.01, false) }
+
+test "a run gives a line that is much longer than the others only the tolerance" {
+    let r = run_with_long_line()
+    assert r.allowed[3] == 0.01
+}
+
+test "a run gives a line with a turn at its ends more than the tolerance" {
+    let r = run_with_long_line()
+    assert r.allowed[1] > 0.01
+}
+
+test "a run has the middle of each line" {
+    let r = run_with_long_line()
+    assert r.middles[0] == (0.5, 0.0)
+}
+
+/// The points of a square with sides of 1 mm. The first point is there again at the end.
+priv fn run_square(seam: bool) -> Run { run_of([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)], 0.01, seam) }
+
+test "the first line of a run with a seam has a turn at its two ends" {
+    // the two turns are 90 degrees
+    assert near(run_square(true).allowed[0], 0.01 + 1.5 * std.f64.PI / 16.0)
+}
+
+test "the first line of a run without a seam has a turn only at its second end" {
+    assert near(run_square(false).allowed[0], 0.01 + 1.5 * std.f64.PI / 32.0)
+}
+
+/// The direction at the point k of 41 points on a circle, from 0 to 120 degrees.
+priv fn run_arc_direction(k: u64) -> (f64, f64) { direction(run_of(on_circle(10.0, 0.0, 120.0, 40), 0.01, false), k) }
+
+test "a run gives a line the tolerance, and 3 / 32 of its length for each radian of turn at its two ends" {
+    let r = run_of([(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (4.0, 2.0)], 0.01, false)
+    assert near(r.allowed[1], 0.01 + 1.5 * 2.0 * std.f64.PI / 16.0)
+}
+
+test "the direction at the start of an open run on a circle is square to the radius" {
+    let d = run_arc_direction(0)
+    assert near(d.0, 0.0) && near(d.1, 1.0)
+}
+
+test "the direction in the middle of a run on a circle is square to the radius" {
+    let d = run_arc_direction(20)
+    assert near(d.0, -std.f64.sqrt(3.0) / 2.0) && near(d.1, 0.5)
+}
+
+test "the direction at the end of an open run on a circle is square to the radius" {
+    let d = run_arc_direction(40)
+    assert near(d.0, -std.f64.sqrt(3.0) / 2.0) && near(d.1, -0.5)
+}
+
+/// The direction at the first point (20, 0) of an ellipse with the radii 20 and 10.
+priv fn run_ellipse_direction(seam: bool) -> (f64, f64) {
+    direction(run_of([(2.0 * p.0, p.1) for p in on_circle(10.0, 0.0, 360.0, 60)], 0.01, seam), 0)
+}
+
+test "the direction at the seam of an ellipse uses the points on its two sides, so it is exact" {
+    assert near(run_ellipse_direction(true).0, 0.0)
+}
+
+test "the direction at the start of an ellipse without a seam uses only the points after it, so it has a small error" {
+    let error = std.f64.abs(run_ellipse_direction(false).0)
+    assert error > 1e-4 && error < 0.05
+}
+
+test "the direction of a run with two points is the direction of the line" {
+    let d = direction(run_of([(0.0, 0.0), (3.0, 4.0)], 0.01, false), 0)
+    assert near(d.0, 0.6) && near(d.1, 0.8)
+}
+
+test "a run of 41 points has 40 middles" { assert run_of(on_circle(10.0, 0.0, 120.0, 40), 0.01, false).middles.len() == 40 }
+
+test "the direction of a closed ellipse at its top comes from the points near the top" {
+    let ellipse = run_of([(2.0 * p.0, p.1) for p in on_circle(10.0, 0.0, 360.0, 60)], 0.01, true)
+    let d = direction(ellipse, 15)
+    assert near(d.0, -1.0) && near(d.1, 0.0)
+}

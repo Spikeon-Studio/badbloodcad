@@ -1,0 +1,83 @@
+/// The form and the triangles of a thread.
+namespace badbloodcad
+
+/// The factor of the radius at the angle (0 to 1, a full turn) and the height of a point.
+priv fn thread_scale(size: Threads, turn: f64, z: f64) -> f64 {
+    let c = (turn + z / size.pitch / size.starts.to_f64()) * size.starts.to_f64()
+    let wave = std.f64.abs(c - std.f64.floor(c) - 0.5) * 2.0
+    let flat = if size.trap_scale > 1.0 { std.num.clamp(0.5 + (wave - 0.5) * size.trap_scale, 0.0, 1.0) } else { wave }
+    1.0 - 2.0 * size.depth_ratio * size.pitch / size.d * flat
+}
+
+/// The triangles of a post: `layers` rings with `n` points each, from the bottom to the top.
+priv fn post_triangles(n: u64, layers: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for k in 0..layers - 1 {
+        for i in 0..n {
+            let (a, b) = (k * n + i, k * n + (i + 1) % n)
+            push_all(mut out, [a, b, a + n, b, b + n, a + n])
+        }
+    }
+    let top = (layers - 1) * n
+    for i in 1..n - 1 { push_all(mut out, [0, i + 1, i, top, top + i, top + i + 1]) }
+    out
+}
+
+test "the root of a thread is at the angle 0" {
+    let t = Threads { d: 10.0, pitch: 2.0, depth_ratio: 0.5 }
+    assert near(thread_scale(t, 0.0, 0.0), 0.8)
+}
+
+test "the crest of a thread is half a turn from the root" {
+    let t = Threads { d: 10.0, pitch: 2.0, depth_ratio: 0.5 }
+    assert near(thread_scale(t, 0.5, 0.0), 1.0)
+}
+
+test "a thread is the same one pitch higher" {
+    let t = Threads { d: 10.0, pitch: 2.0, depth_ratio: 0.5 }
+    assert near(thread_scale(t, 0.3, 0.7), thread_scale(t, 0.3, 2.7))
+}
+
+test "the crest of a thread is half a pitch above the root" {
+    let t = Threads { d: 10.0, pitch: 2.0, depth_ratio: 0.5 }
+    assert near(thread_scale(t, 0.0, 1.0), 1.0)
+}
+
+test "a thread with two starts is the same after half a turn" {
+    let two = Threads { d: 10.0, pitch: 2.0, starts: 2 }
+    assert near(thread_scale(two, 0.1, 0.4), thread_scale(two, 0.6, 0.4))
+}
+
+test "a thread with a trap_scale has a flat crest" {
+    let flat = Threads { d: 10.0, pitch: 2.0, trap_scale: 2.0 }
+    assert thread_scale(flat, 0.45, 0.0) == 1.0
+}
+
+test "a thread with a trap_scale has a flat root" {
+    let flat = Threads { d: 10.0, pitch: 2.0, trap_scale: 2.0 }
+    assert thread_scale(flat, 0.05, 0.0) == thread_scale(flat, 0.0, 0.0)
+}
+
+test "trap_scale is the factor of the slope of a thread" {
+    // the wave is 0.6 at a fifth of a turn, and the depth of the thread is 0.24 of the radius
+    assert near(thread_scale(Threads { d: 10.0, pitch: 2.0 }, 0.2, 0.0), 1.0 - 0.24 * 0.6)
+    assert near(thread_scale(Threads { d: 10.0, pitch: 2.0, trap_scale: 2.0 }, 0.2, 0.0), 1.0 - 0.24 * 0.7)
+}
+
+/// A post of 2 x 2 x 2 mm with 3 layers of 4 points.
+priv fn thread_post() -> Mesh {
+    let m = Mesh { points: [], triangles: post_triangles(4, 3) }
+    for k in 0..3 { push_all(mut m.points, [0.0, 0.0, k.to_f64(), 2.0, 0.0, k.to_f64(), 2.0, 2.0, k.to_f64(), 0.0, 2.0, k.to_f64()]) }
+    m
+}
+
+test "a post has two triangles for each side of a layer, and the triangles of its two ends" {
+    assert thread_post().triangle_count() == 20
+}
+
+test "a post has two triangles more for each side if it has one layer more" {
+    assert post_triangles(4, 6).len() - post_triangles(4, 5).len() == 3 * 8
+}
+
+test "the triangles of a post close it" { assert thread_post().is_closed() }
+test "the triangles of a post look to the outside" { assert near(thread_post().volume(), 8.0) }

@@ -1,0 +1,110 @@
+/// The smallest distance between two solids.
+namespace badbloodcad
+
+priv fn both_bounds(a: Bounds, b: Bounds) -> Bounds {
+    Bounds {
+        x0: std.num.min(a.x0, b.x0), y0: std.num.min(a.y0, b.y0), z0: std.num.min(a.z0, b.z0)
+        x1: std.num.max(a.x1, b.x1), y1: std.num.max(a.y1, b.y1), z1: std.num.max(a.z1, b.z1)
+    }
+}
+
+@derive(Copy)
+pub struct Search {
+    /// The largest distance (mm) that the function looks for. 0: larger than the box of the two solids.
+    pub search_length: f64 = 0.0
+}
+
+/// The smallest distance (mm) between two solids. It is 0 if they touch.
+pub fn Solid.min_gap(a: Solid, b: Solid, options: Search = Search {}) -> f64 needs { Kernel } fails { Error } {
+    let limit = options.search_length
+    if limit > 0.0 { return Kernel.min_gap(a, b, limit)? }
+    Kernel.min_gap(a, b, diagonal(both_bounds(Kernel.bounds(a)?, Kernel.bounds(b)?)) + 1.0)?
+}
+
+test "the gap between two cubes along an axis is the distance between their faces in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = cube(2.0, 2.0, 2.0)?
+        assert near(a.min_gap(a.translate(x: 5.0)?)?, 3.0)
+    }
+}
+
+test "the gap between two cubes along an axis is the distance between their faces in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = cube(2.0, 2.0, 2.0)?
+        assert near(a.min_gap(a.translate(x: 5.0)?)?, 3.0)
+    }
+}
+
+test "the gap between two cubes along a diagonal is the distance between their edges in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = cube(2.0, 2.0, 2.0)?
+        assert near(a.min_gap(a.translate(x: 5.0, y: 6.0)?)?, 5.0)
+    }
+}
+
+test "the gap between two cubes along a diagonal is the distance between their edges in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = cube(2.0, 2.0, 2.0)?
+        assert near(a.min_gap(a.translate(x: 5.0, y: 6.0)?)?, 5.0)
+    }
+}
+
+test "two solids that overlap have no gap in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = cube(2.0, 2.0, 2.0)?
+        assert near(a.min_gap(a.translate(x: 1.0)?)?, 0.0)
+    }
+}
+
+test "two solids that overlap have no gap in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = cube(2.0, 2.0, 2.0)?
+        assert near(a.min_gap(a.translate(x: 1.0)?)?, 0.0)
+    }
+}
+
+test "two solids that touch have no gap in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = cube(2.0, 2.0, 2.0)?
+        assert near(a.min_gap(a.translate(x: 2.0)?)?, 0.0)
+    }
+}
+
+test "two solids that touch have no gap in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = cube(2.0, 2.0, 2.0)?
+        assert near(a.min_gap(a.translate(x: 2.0)?)?, 0.0)
+    }
+}
+
+test "the search for a gap stops at the length of the caller in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = cube(2.0, 2.0, 2.0)?
+        assert near(a.min_gap(a.translate(x: 5.0)?, search_length: 1.5)?, 1.5)
+    }
+}
+
+test "the search for a gap stops at the length of the caller in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = cube(2.0, 2.0, 2.0)?
+        assert near(a.min_gap(a.translate(x: 5.0)?, search_length: 1.5)?, 1.5)
+    }
+}
+
+/// A box that holds the other box of the tests.
+priv const GAP_LARGE: Bounds = Bounds { x0: -2.0, y0: -2.0, z0: -2.0, x1: 12.0, y1: 12.0, z1: 12.0 }
+
+priv const GAP_SMALL: Bounds = Bounds { x0: 0.0, y0: 0.0, z0: 0.0, x1: 1.0, y1: 1.0, z1: 1.0 }
+
+test "the box around a large box and a small box in it is the large box" {
+    assert is_box(both_bounds(GAP_LARGE, GAP_SMALL), [-2.0, -2.0, -2.0, 12.0, 12.0, 12.0])
+}
+
+test "the box around a small box and a large box that holds it is the large box" {
+    assert is_box(both_bounds(GAP_SMALL, GAP_LARGE), [-2.0, -2.0, -2.0, 12.0, 12.0, 12.0])
+}
+
+test "the box around two boxes has the outer side of each axis" {
+    let b = both_bounds(Bounds { x0: 0.0, y0: 5.0, z0: 0.0, x1: 1.0, y1: 6.0, z1: 1.0 }, Bounds { x0: -2.0, y0: 7.0, z0: 0.5, x1: 0.0, y1: 8.0, z1: 6.0 })
+    assert is_box(b, [-2.0, 5.0, 0.0, 1.0, 8.0, 6.0])
+}

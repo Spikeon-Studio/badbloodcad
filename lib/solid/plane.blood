@@ -37,65 +37,144 @@ pub fn Solid.split(a: Solid, cutter: Solid) -> (Solid, Solid) needs { Kernel } f
     (a.common(cutter)?, a.cut(cutter)?)
 }
 
-const UP: (f64, f64, f64) = (0.0, 0.0, 1.0)
+/// A block of 10 x 4 x 2 mm.
+priv fn plane_block() -> Solid needs { Kernel } fails { Error } { cube(10.0, 4.0, 2.0)? }
 
-pub struct Section {
-    pub normal: (f64, f64, f64) = UP
-    pub origin: (f64, f64, f64) = ORIGIN
-    pub x_axis: Option<(f64, f64, f64)> = .None
+test "trim_by_plane keeps the side that the direction points to in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(plane_block()?.trim_by_plane(x: 1.0, offset: 7.0)?.bounds()?, [7.0, 0.0, 0.0, 10.0, 4.0, 2.0]) }
 }
 
-/// The cut of the solid with the plane through `origin` that is square to `normal`. The point `origin` goes to (0, 0).
-/// The x axis of the shape points along `x_axis`. The default is the world x axis, or y if `normal` is near x.
-pub fn Solid.section(a: Solid, plane: Section = Section {}) -> Shape needs { Kernel } fails { Error } {
-    let n = unit(plane.normal)?
-    let x_axis = plane.x_axis ?? if std.f64.abs(n.0) < 0.9 { (1.0, 0.0, 0.0) } else { (0.0, 1.0, 0.0) }
-    let m = frame(n, Orient { x_axis: .Some(x_axis) })?
-    let o = plane.origin
-    // the opposite of the frame: its rows are the axes
-    let back: Vec<f64> = [-(m[k] * o.0 + m[4 + k] * o.1 + m[8 + k] * o.2) for k in 0..3]
-    Kernel.slice(Kernel.transform(a, [m[0], m[4], m[8], back[0], m[1], m[5], m[9], back[1], m[2], m[6], m[10], back[2]])?, 0.0)?
+test "trim_by_plane keeps the side that the direction points to in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(plane_block()?.trim_by_plane(x: 1.0, offset: 7.0)?.bounds()?, [7.0, 0.0, 0.0, 10.0, 4.0, 2.0]) }
 }
 
-priv fn check_planes() needs { Kernel, Engine } fails { Error } {
-    let a = cube(10.0, 4.0, 2.0)?
-    let right = a.trim_by_plane(x: 1.0, offset: 7.0)?
-    assert is_box(right.bounds()?, [7.0, 0.0, 0.0, 10.0, 4.0, 2.0]) && right.is_exact()? == Engine.is_exact()
-    assert is_box(a.trim_by_plane(x: -3.0, offset: -7.0)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 2.0])
-    let (top, bottom) = a.split_by_plane(z: 1.0, offset: 1.5)?
-    assert near(top.volume()?, 20.0) && near(bottom.volume()?, 60.0)
-    // a sloped plane through the center gives two equal parts
-    let (one, two) = a.split_by_plane(x: 1.0, y: 1.0, z: 1.0, offset: 8.0 / std.f64.sqrt(3.0))?
-    assert near(one.volume()?, 40.0) && near(two.volume()?, 40.0)
-    // a plane that does not touch the solid
-    assert a.trim_by_plane(z: 1.0, offset: 50.0)?.is_empty()? && near(a.trim_by_plane(z: 1.0, offset: -50.0)?.volume()?, 80.0)
-    assert empty()?.trim_by_plane(z: 1.0)?.is_empty()? && (try a.trim_by_plane(offset: 1.0)) is .Err(_)
-    let (inside, outside) = a.split(cube(3.0, 9.0, 9.0)?)?
-    assert near(inside.volume()?, 24.0) && near(outside.volume()?, 56.0)
-    assert empty()?.split_by_plane(z: 1.0)?.0.is_empty()?
+test "a block after trim_by_plane is exact in the exact kernel" {
+    provide { Kernel.Exact } { assert plane_block()?.trim_by_plane(x: 1.0, offset: 7.0)?.is_exact()? }
 }
 
-test "a plane divides a solid" {
-    provide { Kernel.Exact } { check_planes()? }
-    provide { Kernel.Mesh } { check_planes()? }
+test "a block after trim_by_plane is a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !plane_block()?.trim_by_plane(x: 1.0, offset: 7.0)?.is_exact()? }
 }
 
-priv fn check_sections() needs { Kernel, Engine } fails { Error } {
-    let a = cube(10.0, 4.0, 2.0)?
-    assert is_box(a.section(origin: (1.0, 1.0, 1.0))?.bounds()?, [-1.0, -1.0, 0.0, 9.0, 3.0, 0.0])
-    // along y: x stays x, and the y axis of the shape is normal x x_axis = -z
-    assert is_box(a.section(normal: (0.0, 2.0, 0.0), origin: (0.0, 1.0, 0.0))?.bounds()?, [0.0, -2.0, 0.0, 10.0, 0.0, 0.0])
-    // near x, the x axis of the shape is the world y axis
-    assert is_box(a.section(normal: (1.0, 0.0, 0.0), origin: (5.0, 0.0, 0.0))?.bounds()?, [0.0, 0.0, 0.0, 4.0, 2.0, 0.0])
-    let turned = a.section(normal: (1.0, 0.0, 0.0), origin: (5.0, 0.0, 0.0), x_axis: .Some((0.0, 0.0, 1.0)))?
-    assert is_box(turned.bounds()?, [0.0, -4.0, 0.0, 2.0, 0.0, 0.0]) && turned.is_exact()? == Engine.is_exact()
-    assert a.section(origin: (0.0, 0.0, 9.0))?.is_empty()?
-    // a sloped cut of a post is an ellipse
-    let post = cylinder(h: 40.0, r: 3.0, center: true)?
-    assert near(post.section(normal: (0.0, 1.0, 1.0))?.area()?, std.f64.sqrt(2.0) * disc_area(3.0))
+test "the offset of a plane goes along its direction in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(plane_block()?.trim_by_plane(x: -3.0, offset: -7.0)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 2.0]) }
 }
 
-test "a section has its own axes" {
-    provide { Kernel.Exact } { check_sections()? }
-    provide { Kernel.Mesh } { check_sections()? }
+test "the offset of a plane goes along its direction in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(plane_block()?.trim_by_plane(x: -3.0, offset: -7.0)?.bounds()?, [0.0, 0.0, 0.0, 7.0, 4.0, 2.0]) }
+}
+
+test "a plane goes through (0, 0, 0) if the caller gives no offset in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(cube(4.0, 4.0, 4.0, center: true)?.trim_by_plane(y: 1.0)?.bounds()?, [-2.0, 0.0, -2.0, 2.0, 2.0, 2.0]) }
+}
+
+test "a plane goes through (0, 0, 0) if the caller gives no offset in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(cube(4.0, 4.0, 4.0, center: true)?.trim_by_plane(y: 1.0)?.bounds()?, [-2.0, 0.0, -2.0, 2.0, 2.0, 2.0]) }
+}
+
+test "split_by_plane gives first the side that the direction points to in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (top, bottom) = plane_block()?.split_by_plane(z: 1.0, offset: 1.5)?
+        assert near(top.volume()?, 20.0) && near(bottom.volume()?, 60.0)
+    }
+}
+
+test "split_by_plane gives first the side that the direction points to in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (top, bottom) = plane_block()?.split_by_plane(z: 1.0, offset: 1.5)?
+        assert near(top.volume()?, 20.0) && near(bottom.volume()?, 60.0)
+    }
+}
+
+test "a sloped plane through the center of a block gives two equal parts in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (one, two) = plane_block()?.split_by_plane(x: 1.0, y: 1.0, z: 1.0, offset: 8.0 / std.f64.sqrt(3.0))?
+        assert near(one.volume()?, 40.0) && near(two.volume()?, 40.0)
+    }
+}
+
+test "a sloped plane through the center of a block gives two equal parts in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (one, two) = plane_block()?.split_by_plane(x: 1.0, y: 1.0, z: 1.0, offset: 8.0 / std.f64.sqrt(3.0))?
+        assert near(one.volume()?, 40.0) && near(two.volume()?, 40.0)
+    }
+}
+
+test "nothing stays if all of a solid is behind the plane in the exact kernel" {
+    provide { Kernel.Exact } { assert plane_block()?.trim_by_plane(z: 1.0, offset: 50.0)?.is_empty()? }
+}
+
+test "nothing stays if all of a solid is behind the plane in the mesh kernel" {
+    provide { Kernel.Mesh } { assert plane_block()?.trim_by_plane(z: 1.0, offset: 50.0)?.is_empty()? }
+}
+
+test "all of a solid stays if it is in front of the plane in the exact kernel" {
+    provide { Kernel.Exact } { assert near(plane_block()?.trim_by_plane(z: 1.0, offset: -50.0)?.volume()?, 80.0) }
+}
+
+test "all of a solid stays if it is in front of the plane in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(plane_block()?.trim_by_plane(z: 1.0, offset: -50.0)?.volume()?, 80.0) }
+}
+
+test "an empty solid stays empty after trim_by_plane in the exact kernel" {
+    provide { Kernel.Exact } { assert empty()?.trim_by_plane(z: 1.0)?.is_empty()? }
+}
+
+test "an empty solid stays empty after trim_by_plane in the mesh kernel" {
+    provide { Kernel.Mesh } { assert empty()?.trim_by_plane(z: 1.0)?.is_empty()? }
+}
+
+/// The size of what stays of a block of 1000 x 1 x 1 mm that starts at x0, or of the same block along y or z.
+priv fn plane_long(axis: u64, x0: f64) -> f64 needs { Kernel } fails { Error } {
+    let block = cube(1000.0, 1.0, 1.0)?.translate(x: x0)?
+    let turned = if axis == 0 { block } else if axis == 1 { block.rotate(z: 90.0)? } else { block.rotate(y: -90.0)? }
+    // all of the block is in front of the plane
+    turned.trim_by_plane(if axis == 2 { Plane { x: 1.0, offset: -2.0 } } else { Plane { z: 1.0, offset: -2.0 } })?.volume()?
+}
+
+test "a plane keeps all of a block that goes far to the right" {
+    provide { Kernel.Mesh } { assert near(plane_long(0, 0.0)?, 1000.0) }
+}
+
+test "a plane keeps all of a block that goes far to the left" {
+    provide { Kernel.Mesh } { assert near(plane_long(0, -1000.0)?, 1000.0) }
+}
+
+test "a plane keeps all of a block that goes far to the back" { provide { Kernel.Mesh } { assert near(plane_long(1, 0.0)?, 1000.0) } }
+
+test "a plane keeps all of a block that goes far to the front" {
+    provide { Kernel.Mesh } { assert near(plane_long(1, -1000.0)?, 1000.0) }
+}
+
+test "a plane keeps all of a block that goes far up" { provide { Kernel.Mesh } { assert near(plane_long(2, 0.0)?, 1000.0) } }
+test "a plane keeps all of a block that goes far down" { provide { Kernel.Mesh } { assert near(plane_long(2, -1000.0)?, 1000.0) } }
+
+test "a plane with no direction is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try plane_block()?.trim_by_plane(offset: 1.0)) == "orient: the direction has no length, or it is parallel to x_axis" }
+}
+
+test "a plane with no direction is an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try plane_block()?.trim_by_plane(offset: 1.0)) == "orient: the direction has no length, or it is parallel to x_axis" }
+}
+
+test "split gives first the part inside the cutter in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (inside, outside) = plane_block()?.split(cube(3.0, 9.0, 9.0)?)?
+        assert near(inside.volume()?, 24.0) && near(outside.volume()?, 56.0)
+    }
+}
+
+test "split gives first the part inside the cutter in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (inside, outside) = plane_block()?.split(cube(3.0, 9.0, 9.0)?)?
+        assert near(inside.volume()?, 24.0) && near(outside.volume()?, 56.0)
+    }
+}
+
+test "split_by_plane of an empty solid gives an empty solid in the exact kernel" {
+    provide { Kernel.Exact } { assert empty()?.split_by_plane(z: 1.0)?.0.is_empty()? }
+}
+
+test "split_by_plane of an empty solid gives an empty solid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert empty()?.split_by_plane(z: 1.0)?.0.is_empty()? }
 }

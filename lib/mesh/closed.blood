@@ -23,16 +23,20 @@ pub fn Mesh.is_closed(m: Mesh) -> bool {
     n > 0
 }
 
-test "a block is closed, and a block with a lost triangle is not" {
+test "the mesh of a block is closed" {
     let m = block_mesh(1.0, 2.0, 3.0)
     assert m.is_closed()
+}
+
+test "a mesh with a lost triangle is not closed" {
+    let m = block_mesh(1.0, 2.0, 3.0)
     m.triangles.truncate(33)
     assert !m.is_closed()
 }
 
 test "a mesh with no triangles is not closed" { assert !(Mesh { points: [], triangles: [] }).is_closed() }
 
-test "two parts that touch along a line are closed" {
+test "a mesh of two parts that touch along a line is closed" {
     // two tetrahedra that share the edge 0-1
     let m = Mesh {
         points: []

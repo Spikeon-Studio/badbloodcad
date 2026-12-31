@@ -1,0 +1,160 @@
+/// Make a flat shape larger or smaller.
+namespace badbloodcad
+
+@derive(Copy)
+pub struct OffsetOptions {
+    pub join: Join = .Miter
+    /// Only for the mesh kernel: a sharp corner that is longer than this multiple of the distance becomes flat.
+    pub miter_limit: f64 = 2.0
+    /// Only for the mesh kernel: the segments of a full circle for round corners. 0: 64 segments.
+    pub segments: u32 = 0
+}
+
+/// Make the shape larger (delta > 0) or smaller (delta < 0).
+pub fn Shape.offset(a: Shape, delta: f64, options: OffsetOptions = OffsetOptions {}) -> Shape needs { Kernel } fails { Error } {
+    Kernel.flat_offset(a, delta, options)?
+}
+
+test "a flat offset of 1 mm makes a square larger by 1 mm on each side in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(10.0, 10.0)?.offset(1.0)?.area()?, 144.0) }
+}
+
+test "a flat offset of 1 mm makes a square larger by 1 mm on each side in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(10.0, 10.0)?.offset(1.0)?.area()?, 144.0) }
+}
+
+test "a flat offset of -1 mm makes a square smaller by 1 mm on each side in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(10.0, 10.0)?.offset(-1.0)?.area()?, 64.0) }
+}
+
+test "a flat offset of -1 mm makes a square smaller by 1 mm on each side in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(10.0, 10.0)?.offset(-1.0)?.area()?, 64.0) }
+}
+
+test "a flat offset of -6 mm removes a square of 10 mm in the exact kernel" {
+    provide { Kernel.Exact } { assert square(10.0, 10.0)?.offset(-6.0)?.is_empty()? }
+}
+
+test "a flat offset of -6 mm removes a square of 10 mm in the mesh kernel" {
+    provide { Kernel.Mesh } { assert square(10.0, 10.0)?.offset(-6.0)?.is_empty()? }
+}
+
+test "a flat offset with round corners adds one disc in total for the 4 corners in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(10.0, 10.0)?.offset(1.0, join: .Round)?.area()?, 140.0 + disc_area(1.0)) }
+}
+
+test "a flat offset with round corners adds one disc in total for the 4 corners in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(10.0, 10.0)?.offset(1.0, join: .Round)?.area()?, 140.0 + disc_area(1.0)) }
+}
+
+test "a flat offset with round corners is larger by the distance on each side in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(square(10.0, 10.0)?.offset(1.0, join: .Round)?.bounds()?, [-1.0, -1.0, 0.0, 11.0, 11.0, 0.0])
+    }
+}
+
+test "a flat offset with round corners is larger by the distance on each side in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(square(10.0, 10.0)?.offset(1.0, join: .Round)?.bounds()?, [-1.0, -1.0, 0.0, 11.0, 11.0, 0.0])
+    }
+}
+
+test "a flat offset with 16 segments has true round corners in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert near(square(10.0, 10.0)?.offset(1.0, join: .Round, segments: 16)?.area()?, 140.0 + disc_area(1.0, 16.0))
+    }
+}
+
+test "a flat offset with 16 segments has corners with the sides of a polygon with 16 sides in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert near(square(10.0, 10.0)?.offset(1.0, join: .Round, segments: 16)?.area()?, 140.0 + disc_area(1.0, 16.0))
+    }
+}
+
+/// Two squares of 4 x 4 mm with 3 mm between them, after an offset.
+priv fn offset_two_squares(delta: f64) -> Shape needs { Kernel } fails { Error } {
+    square(4.0, 4.0)?.add(square(4.0, 4.0)?.translate(x: 7.0)?)?.offset(delta)?
+}
+
+test "a flat offset of 1 mm makes each of two squares larger in the exact kernel" {
+    provide { Kernel.Exact } { assert near(offset_two_squares(1.0)?.area()?, 72.0) }
+}
+
+test "a flat offset of 1 mm makes each of two squares larger in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(offset_two_squares(1.0)?.area()?, 72.0) }
+}
+
+test "a flat offset of 1 mm keeps two squares apart if they have 3 mm between them in the exact kernel" {
+    provide { Kernel.Exact } { assert offset_two_squares(1.0)?.decompose()?.len() == 2 }
+}
+
+test "a flat offset of 1 mm keeps two squares apart if they have 3 mm between them in the mesh kernel" {
+    provide { Kernel.Mesh } { assert offset_two_squares(1.0)?.decompose()?.len() == 2 }
+}
+
+test "a flat offset of 2 mm fills the 3 mm between two squares in the exact kernel" {
+    provide { Kernel.Exact } { assert near(offset_two_squares(2.0)?.area()?, 120.0) }
+}
+
+test "a flat offset of 2 mm fills the 3 mm between two squares in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(offset_two_squares(2.0)?.area()?, 120.0) }
+}
+
+test "a flat offset of 2 mm makes one face of two squares with 3 mm between them in the exact kernel" {
+    provide { Kernel.Exact } { assert offset_two_squares(2.0)?.decompose()?.len() == 1 }
+}
+
+test "a flat offset of 2 mm makes one face of two squares with 3 mm between them in the mesh kernel" {
+    provide { Kernel.Mesh } { assert offset_two_squares(2.0)?.decompose()?.len() == 1 }
+}
+
+test "a flat offset with square corners gives a mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert !square(10.0, 10.0)?.offset(1.0, join: .Square)?.is_exact()? }
+}
+
+test "a flat offset with square corners gives a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !square(10.0, 10.0)?.offset(1.0, join: .Square)?.is_exact()? }
+}
+
+// a square corner is a flat face at the distance from the corner
+test "a flat offset with square corners has a flat face at the distance from each corner in the exact kernel" {
+    provide { Kernel.Exact } {
+        let flat = square(10.0, 10.0)?.offset(1.0, join: .Square)?
+        assert near(flat.area()?, 140.0 + 4.0 * (1.0 - (std.f64.sqrt(2.0) - 1.0) * (std.f64.sqrt(2.0) - 1.0)))
+    }
+}
+
+test "a flat offset with square corners has a flat face at the distance from each corner in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let flat = square(10.0, 10.0)?.offset(1.0, join: .Square)?
+        assert near(flat.area()?, 140.0 + 4.0 * (1.0 - (std.f64.sqrt(2.0) - 1.0) * (std.f64.sqrt(2.0) - 1.0)))
+    }
+}
+
+/// The right end of a triangle with two corners of 45 degrees after an offset of 1 mm.
+priv fn offset_sharp_end(options: OffsetOptions) -> f64 needs { Kernel } fails { Error } {
+    polygon([(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)])?.offset(1.0, options)?.bounds()?.x1
+}
+
+// A sharp corner of 45 degrees goes to 1 + the root of 2 (2.41 mm) outside.
+test "a flat offset keeps a corner of 45 degrees sharp in the exact kernel" {
+    provide { Kernel.Exact } {
+        let long = offset_sharp_end(OffsetOptions {})?
+        assert near(long, 11.0 + std.f64.sqrt(2.0))
+    }
+}
+
+// as in badcad, a corner longer than 2 times the distance becomes flat
+test "a flat offset makes a corner of 45 degrees flat in the mesh kernel if the caller gives no limit" {
+    provide { Kernel.Mesh } {
+        let flat = offset_sharp_end(OffsetOptions {})?
+        assert flat > 10.9 && flat < 11.5
+    }
+}
+
+test "a flat offset keeps a corner of 45 degrees sharp in the mesh kernel if the limit is 5" {
+    provide { Kernel.Mesh } {
+        let sharp = offset_sharp_end(OffsetOptions { miter_limit: 5.0 })?
+        assert near(sharp, 11.0 + std.f64.sqrt(2.0))
+    }
+}

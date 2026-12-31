@@ -35,12 +35,62 @@ priv fn is_void(x: Item) -> bool needs { Manifold } {
     if x.man is .Some(m) { Manifold.is_empty(m) != 0 } else { true }
 }
 
-test "the empty solid has no volume, no box, and no mesh" {
+test "the empty solid is empty" { provide { Kernel.Exact } { assert empty()?.is_empty()? } }
+test "the empty solid is not exact" { provide { Kernel.Exact } { assert !empty()?.is_exact()? } }
+test "the empty solid has the volume 0" { provide { Kernel.Exact } { assert empty()?.volume()? == 0.0 } }
+test "the empty solid has no box" { provide { Kernel.Exact } { assert refused_because(try empty()?.bounds()) == "bounds: the solid is empty" } }
+test "the mesh of the empty solid has no triangles" { provide { Kernel.Exact } { assert empty()?.mesh()?.triangle_count() == 0 } }
+
+test "the table keeps each of its solids in the exact kernel" {
     provide { Kernel.Exact } {
-        let e = empty()?
-        assert e.is_empty()? && !e.is_exact()?
-        assert e.volume()? == 0.0
-        assert (try e.bounds()) is .Err(_)
-        assert e.mesh()?.triangle_count() == 0
+        let (small, large) = (cube(1.0, 1.0, 1.0)?, cube(2.0, 2.0, 2.0)?)
+        assert near(small.volume()?, 1.0) && near(large.volume()?, 8.0)
+    }
+}
+
+test "the table keeps each of its solids in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (small, large) = (cube(1.0, 1.0, 1.0)?, cube(2.0, 2.0, 2.0)?)
+        assert near(small.volume()?, 1.0) && near(large.volume()?, 8.0)
+    }
+}
+
+test "the sum of two solids in the table that do not touch has the volume of the two in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 2.0, 3.0)?
+        assert near(a.add(a.translate(x: 9.0)?)?.volume()?, 12.0)
+    }
+}
+
+test "the sum of two solids in the table that do not touch has the volume of the two in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = cube(1.0, 2.0, 3.0)?
+        assert near(a.add(a.translate(x: 9.0)?)?.volume()?, 12.0)
+    }
+}
+
+test "the sum of an exact solid and a mesh that do not touch has the volume of the two" {
+    provide { Kernel.Exact } {
+        let (a, mesh) = (cube(1.0, 2.0, 3.0)?, from_mesh(block_mesh(1.0, 1.0, 1.0))?.translate(x: 9.0)?)
+        assert near(a.add(mesh)?.volume()?, 7.0)
+    }
+}
+
+/// Which solids of a table are exact: a block from OCCT, and a block from Manifold.
+priv fn solids_exact() -> [bool; 2] needs { Occt, Manifold, Engine } fails { Error } {
+    let m = open_table()
+    defer close_table(move m)
+    std.sync.Mutex.with(m) { mut t =>
+        let exact = solid_block(mut t, 1.0, 1.0, 1.0)?
+        let mesh = add_man(mut t, "cube", Manifold.cube(Manifold.alloc(), 1.0, 1.0, 1.0, 0))?
+        [solid_at(t, exact)?.occ.is_some(), solid_at(t, mesh)?.occ.is_some()]
+    }
+}
+
+test "the table knows which solids are exact" { provide { Occt, Manifold, Engine.Occt } { assert solids_exact()? == [true, false] } }
+
+test "the error of a mesh has the name of the function that made it" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try sphere(r: -1.0)).starts_with("sphere: ") && refused_because(try cylinder(h: 1.0, d: -4.0)).starts_with("cylinder: ")
     }
 }

@@ -1,0 +1,107 @@
+/// The measures of a solid, its bodies, its mesh, and its views.
+namespace badbloodcad
+
+pub fn Solid.volume(a: Solid) -> f64 needs { Kernel } fails { Error } { Kernel.volume(a)? }
+pub fn Solid.bounds(a: Solid) -> Bounds needs { Kernel } fails { Error } { Kernel.bounds(a)? }
+pub fn Solid.is_empty(a: Solid) -> bool needs { Kernel } fails { Error } { Kernel.is_empty(a)? }
+
+/// True if the solid has exact surfaces, so that `step` can write it.
+pub fn Solid.is_exact(a: Solid) -> bool needs { Kernel } fails { Error } { Kernel.is_exact(a)? }
+
+/// The bodies that do not touch, as different solids.
+pub fn Solid.decompose(a: Solid) -> Vec<Solid> needs { Kernel } fails { Error } { Kernel.decompose(a)? }
+
+/// The outline of the solid from +z, as polygons.
+pub fn Solid.project(a: Solid) -> Shape needs { Kernel } fails { Error } { Kernel.project(a)? }
+
+/// The cut of the solid at the height z.
+pub fn Solid.slice(a: Solid, z: f64) -> Shape needs { Kernel } fails { Error } { Kernel.slice(a, z)? }
+
+pub fn Solid.mesh(a: Solid) -> Mesh needs { Kernel } fails { Error } { Kernel.mesh(a)? }
+
+/// The binary STL file as bytes.
+pub fn Solid.stl(a: Solid) -> Vec<u8> needs { Kernel } fails { Error } { stl_bytes(Kernel.mesh(a)?) }
+
+/// A block of 4 x 3 x 2 mm and a cube of 1 mm that do not touch.
+priv fn measured() -> Solid needs { Kernel } fails { Error } { cube(4.0, 3.0, 2.0)?.add(cube(1.0, 1.0, 1.0)?.translate(x: 9.0)?)? }
+
+test "a solid with two bodies is not empty in the exact kernel" { provide { Kernel.Exact } { assert !measured()?.is_empty()? } }
+test "a solid with two bodies is not empty in the mesh kernel" { provide { Kernel.Mesh } { assert !measured()?.is_empty()? } }
+test "a sum of blocks is exact in the exact kernel" { provide { Kernel.Exact } { assert measured()?.is_exact()? } }
+test "a sum of blocks is a mesh in the mesh kernel" { provide { Kernel.Mesh } { assert !measured()?.is_exact()? } }
+
+test "decompose gives each body that does not touch the others in the exact kernel" {
+    provide { Kernel.Exact } { assert measured()?.decompose()?.len() == 2 }
+}
+
+test "decompose gives each body that does not touch the others in the mesh kernel" {
+    provide { Kernel.Mesh } { assert measured()?.decompose()?.len() == 2 }
+}
+
+test "the bodies of a solid have the volume of the solid together in the exact kernel" {
+    provide { Kernel.Exact } {
+        let bodies = measured()?.decompose()?
+        assert near(bodies[0].volume()? + bodies[1].volume()?, 25.0)
+    }
+}
+
+test "the bodies of a solid have the volume of the solid together in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let bodies = measured()?.decompose()?
+        assert near(bodies[0].volume()? + bodies[1].volume()?, 25.0)
+    }
+}
+
+test "project gives the area of a solid from the top in the exact kernel" {
+    provide { Kernel.Exact } { assert near(measured()?.project()?.area()?, 13.0) }
+}
+
+test "project gives the area of a solid from the top in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(measured()?.project()?.area()?, 13.0) }
+}
+
+test "a slice near the bottom cuts the two bodies in the exact kernel" {
+    provide { Kernel.Exact } { assert near(measured()?.slice(0.5)?.area()?, 13.0) }
+}
+
+test "a slice near the bottom cuts the two bodies in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(measured()?.slice(0.5)?.area()?, 13.0) }
+}
+
+test "a slice above the small body cuts only the large body in the exact kernel" {
+    provide { Kernel.Exact } { assert near(measured()?.slice(1.5)?.area()?, 12.0) }
+}
+
+test "a slice above the small body cuts only the large body in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(measured()?.slice(1.5)?.area()?, 12.0) }
+}
+
+test "a slice above a solid is empty in the exact kernel" { provide { Kernel.Exact } { assert measured()?.slice(5.0)?.is_empty()? } }
+test "a slice above a solid is empty in the mesh kernel" { provide { Kernel.Mesh } { assert measured()?.slice(5.0)?.is_empty()? } }
+
+test "the mesh of a solid is closed in the exact kernel" { provide { Kernel.Exact } { assert measured()?.mesh()?.is_closed() } }
+test "the mesh of a solid is closed in the mesh kernel" { provide { Kernel.Mesh } { assert measured()?.mesh()?.is_closed() } }
+
+test "the mesh of a solid has the volume of the solid in the exact kernel" {
+    provide { Kernel.Exact } { assert near(measured()?.mesh()?.volume(), 25.0) }
+}
+
+test "the mesh of a solid has the volume of the solid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(measured()?.mesh()?.volume(), 25.0) }
+}
+
+test "the mesh of two blocks has 12 triangles for each block in the exact kernel" {
+    provide { Kernel.Exact } { assert measured()?.mesh()?.triangle_count() == 24 }
+}
+
+test "the mesh of two blocks has 12 triangles for each block in the mesh kernel" {
+    provide { Kernel.Mesh } { assert measured()?.mesh()?.triangle_count() == 24 }
+}
+
+test "the STL file of a solid has 84 bytes and 50 bytes for each triangle in the exact kernel" {
+    provide { Kernel.Exact } { assert measured()?.stl()?.len() == 84 + 50 * 24 }
+}
+
+test "the STL file of a solid has 84 bytes and 50 bytes for each triangle in the mesh kernel" {
+    provide { Kernel.Mesh } { assert measured()?.stl()?.len() == 84 + 50 * 24 }
+}

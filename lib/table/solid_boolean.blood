@@ -29,72 +29,119 @@ priv fn solid_boolean(mut t: Table, a: Solid, b: Solid, op: Op) -> Solid needs {
 // Python found these pairs: OCCT gives a wrong result with no fuzzy value, and badcad needs more than one try.
 // The volumes are from badcad 0.2.1.
 
-test "a union that needs a fuzzy value" {
-    provide { Kernel.Exact } {
-        let cone = conic(h: 10.0, d1: 10.0, d2: 5.0, center: true)?.translate(x: -0.0001, y: 5.003, z: 0.0015)?
-        let s = cube(10.0, 10.0, 10.0, center: true)?.add(cone)?
-        assert s.is_exact()?
-        assert std.f64.abs(s.volume()? - 1229.3141702234725) < 0.01
-        assert s.mesh()?.is_closed()
-    }
+// Python found these pairs: OCCT gives a wrong result with no fuzzy value, and badcad needs more than one try.
+// The volumes are from badcad 0.2.1.
+
+/// A cube and a cone. Their union needs a fuzzy value.
+priv fn fuzzy_union() -> Solid needs { Kernel } fails { Error } {
+    let cone = conic(h: 10.0, d1: 10.0, d2: 5.0, center: true)?.translate(x: -0.0001, y: 5.003, z: 0.0015)?
+    cube(10.0, 10.0, 10.0, center: true)?.add(cone)?
 }
 
-test "a cut that needs a fuzzy value" {
-    provide { Kernel.Exact } {
-        let post = cylinder(h: 10.0, d: 10.0, center: true)?
-        let tool = post.rotate(x: 0.0001)?.translate(x: 4.999999, y: -5.0)?
-        let s = post.cut(tool)?
-        assert s.is_exact()?
-        assert std.f64.abs(s.volume()? - 642.556296623614) < 0.01
-        assert s.mesh()?.is_closed()
-    }
+test "a union that needs a fuzzy value is exact" { provide { Kernel.Exact } { assert fuzzy_union()?.is_exact()? } }
+
+test "a union that needs a fuzzy value has the correct volume" {
+    provide { Kernel.Exact } { assert std.f64.abs(fuzzy_union()?.volume()? - 1229.3141702234725) < 0.01 }
 }
 
-test "a common part that is almost empty is a mesh, not an error" {
+test "a union that needs a fuzzy value has a closed mesh" { provide { Kernel.Exact } { assert fuzzy_union()?.mesh()?.is_closed() } }
+
+/// Two posts that almost have the same direction. Their cut needs a fuzzy value.
+priv fn fuzzy_cut() -> Solid needs { Kernel } fails { Error } {
+    let post = cylinder(h: 10.0, d: 10.0, center: true)?
+    post.cut(post.rotate(x: 0.0001)?.translate(x: 4.999999, y: -5.0)?)?
+}
+
+test "a cut that needs a fuzzy value is exact" { provide { Kernel.Exact } { assert fuzzy_cut()?.is_exact()? } }
+
+test "a cut that needs a fuzzy value has the correct volume" {
+    provide { Kernel.Exact } { assert std.f64.abs(fuzzy_cut()?.volume()? - 642.556296623614) < 0.01 }
+}
+
+test "a cut that needs a fuzzy value has a closed mesh" { provide { Kernel.Exact } { assert fuzzy_cut()?.mesh()?.is_closed() } }
+
+test "a common part that is almost empty is an empty mesh, not an error" {
     provide { Kernel.Exact } {
         let post = cylinder(h: 10.0, d: 10.0, center: true)?
-        let tool = post.translate(x: -4.9985, y: 5.00001, z: 10.001)?
-        let s = post.common(tool)?
+        let s = post.common(post.translate(x: -4.9985, y: 5.00001, z: 10.001)?)?
         assert !s.is_exact()? && s.is_empty()?
     }
 }
 
-test "a union that no exact try can make is a mesh" {
+/// Two posts whose union has no exact result.
+priv fn mesh_union() -> Solid needs { Kernel } fails { Error } {
+    let tool = cylinder(h: 10.0, d: 10.0, center: true)?.rotate(z: 0.0001)?.translate(x: -4.99999, y: 0.003, z: -4.99999)?
+    cylinder(h: 10.0, d: 20.0, center: true)?.add(tool)?
+}
+
+test "a union that no exact try can make is a mesh" { provide { Kernel.Exact } { assert !mesh_union()?.is_exact()? } }
+
+test "a union that no exact try can make has the correct volume" {
+    provide { Kernel.Exact } { assert std.f64.abs(mesh_union()?.volume()? - 3532.826442319423) < 0.01 }
+}
+
+test "a union that no exact try can make has no STEP file" {
+    provide { Kernel.Exact } { assert refused_because(try mesh_union()?.step()) == "step: the solid is not exact (a mesh made it), so it can not be a STEP file" }
+}
+
+/// Two slabs of 30 x 20 x 2 mm, one on the other.
+priv fn two_slabs() -> Solid needs { Kernel } fails { Error } {
+    let slab = cube(30.0, 20.0, 2.0)?
+    slab.add(slab.translate(z: 2.0)?)?
+}
+
+test "the union of two slabs that touch is exact" { provide { Kernel.Exact } { assert two_slabs()?.is_exact()? } }
+
+test "the union of two slabs that touch has the volume of the two slabs" {
+    provide { Kernel.Exact } { assert near(two_slabs()?.volume()?, 2400.0) }
+}
+
+test "the union of two slabs that touch is one body" { provide { Kernel.Exact } { assert two_slabs()?.decompose()?.len() == 1 } }
+
+test "the sum of a block and an empty solid is the block" {
     provide { Kernel.Exact } {
-        let tool = cylinder(h: 10.0, d: 10.0, center: true)?.rotate(z: 0.0001)?.translate(x: -4.99999, y: 0.003, z: -4.99999)?
-        let s = cylinder(h: 10.0, d: 20.0, center: true)?.add(tool)?
-        assert !s.is_exact()?
-        assert std.f64.abs(s.volume()? - 3532.826442319423) < 0.01
-        assert (try s.step()) is .Err(_)
+        let (a, e) = (cube(1.0, 2.0, 3.0)?, empty()?)
+        assert near(a.add(e)?.volume()?, 6.0) && near(e.add(a)?.volume()?, 6.0)
     }
 }
 
-test "two slabs that touch are one solid" {
+test "a cut with an empty solid changes nothing" {
+    provide { Kernel.Exact } { assert near(cube(1.0, 2.0, 3.0)?.cut(empty()?)?.volume()?, 6.0) }
+}
+
+test "an empty solid does not make an exact block a mesh" {
     provide { Kernel.Exact } {
-        let slab = cube(30.0, 20.0, 2.0)?
-        let s = slab.add(slab.translate(z: 2.0)?)?
-        assert s.is_exact()? && near(s.volume()?, 2400.0)
-        assert s.decompose()?.len() == 1
+        let (a, e) = (cube(1.0, 2.0, 3.0)?, empty()?)
+        for s in [a.add(e)?, e.add(a)?, a.cut(e)?] { assert s.is_exact()? }
     }
 }
 
-test "an empty solid changes nothing, and the common part with it is empty" {
+test "a cut from an empty solid is empty" { provide { Kernel.Exact } { assert empty()?.cut(cube(1.0, 2.0, 3.0)?)?.is_empty()? } }
+
+test "the common part with an empty solid is empty" {
     provide { Kernel.Exact } {
-        let a = cube(1.0, 2.0, 3.0)?
-        let e = empty()?
-        for s in [a.add(e)?, e.add(a)?, a.cut(e)?] { assert s.is_exact()? && near(s.volume()?, 6.0) }
-        for s in [e.cut(a)?, a.common(e)?, e.common(a)?] { assert s.is_empty()? }
+        let (a, e) = (cube(1.0, 2.0, 3.0)?, empty()?)
+        assert a.common(e)?.is_empty()? && e.common(a)?.is_empty()?
     }
 }
 
-test "the volumes of the parts agree with the volume of the union" (seed: u64, mut t: std.Tape) {
+/// A cube of 10 mm, and a post with a random radius at a random place.
+priv fn random_pair(mut t: std.Tape) -> (Solid, Solid) needs { Kernel } fails { Error } {
+    let r = 1.0 + t.pick(5).to_f64()
+    let (x, y) = (t.int_span(-3, 13).to_f64(), t.int_span(-3, 13).to_f64())
+    (cube(10.0, 10.0, 10.0)?, cylinder(h: 20.0, r: r)?.translate(x: x + 0.25, y: y + 0.5, z: -5.0)?)
+}
+
+test "the volumes of a union and of the common part are the volumes of the two solids" (seed: u64, mut t: std.Tape) {
     provide { Kernel.Exact } {
-        let a = cube(10.0, 10.0, 10.0)?
-        let r = 1.0 + t.pick(5).to_f64()
-        let (x, y) = (t.int_span(-3, 13).to_f64(), t.int_span(-3, 13).to_f64())
-        let b = cylinder(h: 20.0, r: r)?.translate(x: x + 0.25, y: y + 0.5, z: -5.0)?
-        let both = a.common(b)?.volume()?
-        assert std.f64.abs(a.add(b)?.volume()? + both - a.volume()? - b.volume()?) < 1e-3
-        assert std.f64.abs(a.cut(b)?.volume()? + both - a.volume()?) < 1e-3
+        let (a, b) = random_pair(mut t)?
+        assert std.f64.abs(a.add(b)?.volume()? + a.common(b)?.volume()? - a.volume()? - b.volume()?) < 1e-3
+    }
+}
+
+test "the volumes of a cut and of the common part are the volume of the first solid" (seed: u64, mut t: std.Tape) {
+    provide { Kernel.Exact } {
+        let (a, b) = random_pair(mut t)?
+        assert std.f64.abs(a.cut(b)?.volume()? + a.common(b)?.volume()? - a.volume()?) < 1e-3
     }
 }

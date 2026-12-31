@@ -8,16 +8,6 @@ pub struct FlatScale {
     pub y: f64 = 1.0
 }
 
-/// The place of a side (`xmin`, `xmax`, ...) or of the middle (`x`, `y`) of the box of a shape.
-pub struct FlatAlign {
-    pub xmin: Option<f64> = .None
-    pub x: Option<f64> = .None
-    pub xmax: Option<f64> = .None
-    pub ymin: Option<f64> = .None
-    pub y: Option<f64> = .None
-    pub ymax: Option<f64> = .None
-}
-
 /// Apply a matrix: 2 rows of 3 numbers. The last number of a row is a distance.
 pub fn Shape.transform(a: Shape, matrix: [f64; 6]) -> Shape needs { Kernel } fails { Error } { Kernel.flat_transform(a, matrix)? }
 
@@ -31,38 +21,137 @@ pub fn Shape.mirror(a: Shape, normal: Flat) -> Shape needs { Kernel } fails { Er
     Kernel.flat_transform(a, [1.0 - 2.0 * x * x, -2.0 * x * y, 0.0, -2.0 * x * y, 1.0 - 2.0 * y * y, 0.0])?
 }
 
-/// Move the shape, so that its box is at the given place.
-pub fn Shape.align(a: Shape, to: FlatAlign) -> Shape needs { Kernel } fails { Error } {
-    let b = Kernel.flat_bounds(a)?
-    Kernel.flat_translate(a, shift(b.x0, b.x1, to.xmin, to.x, to.xmax), shift(b.y0, b.y1, to.ymin, to.y, to.ymax))?
+/// A rectangle of 1 x 2 mm after a slope along x and a move of 3 mm.
+priv fn flat_slope() -> Shape needs { Kernel } fails { Error } { square(1.0, 2.0)?.transform([1.0, 0.5, 3.0, 0.0, 1.0, 0.0])? }
+
+test "a transform of a flat shape gives an exact shape in the exact kernel" {
+    provide { Kernel.Exact } { assert flat_slope()?.is_exact()? }
 }
 
-priv fn check_flat_transform() needs { Kernel, Engine } fails { Error } {
-    let a = square(1.0, 2.0)?
-    let s = a.transform([1.0, 0.5, 3.0, 0.0, 1.0, 0.0])?
-    assert s.is_exact()? == Engine.is_exact() && near(s.area()?, 2.0) && is_box(s.bounds()?, [3.0, 0.0, 0.0, 5.0, 2.0, 0.0])
-    assert is_box(a.scale(x: 3.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 2.0, 0.0]) && near(a.scale(x: 2.0, y: 2.0)?.area()?, 8.0)
-    let m = a.mirror(x: 5.0)?
-    assert is_box(m.bounds()?, [-1.0, 0.0, 0.0, 0.0, 2.0, 0.0]) && near(m.area()?, 2.0)
-    // a mirror turns a loop around, but the outline must stay counterclockwise, also for the next solid
-    assert signed_area(m.to_polygons()?[0]) > 0.0 && near(m.extrude(3.0)?.volume()?, 6.0) && near(m.add(a)?.area()?, 4.0)
-    assert refused_because(try a.scale(x: 0.0)) == "transform: the matrix makes the shape a line"
-    assert is_box(a.mirror(x: 1.0, y: -1.0)?.bounds()?, [0.0, 0.0, 0.0, 2.0, 1.0, 0.0])
+test "a transform of a flat shape gives a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !flat_slope()?.is_exact()? }
 }
 
-test "a slope, a scale, and a mirror of a flat shape" {
-    provide { Kernel.Exact } { check_flat_transform()? }
-    provide { Kernel.Mesh } { check_flat_transform()? }
+test "a transform with a slope keeps the area of a flat shape in the exact kernel" {
+    provide { Kernel.Exact } { assert near(flat_slope()?.area()?, 2.0) }
 }
 
-priv fn check_flat_align() needs { Kernel } fails { Error } {
-    let a = square(1.0, 2.0)?.translate(x: 7.0, y: 7.0)?
-    assert is_box(a.align(xmin: .Some(0.0), y: .Some(0.0))?.bounds()?, [0.0, -1.0, 0.0, 1.0, 1.0, 0.0])
-    assert is_box(a.align(xmax: .Some(0.0), ymin: .Some(5.0))?.bounds()?, [-1.0, 5.0, 0.0, 0.0, 7.0, 0.0])
-    assert is_box(a.align(x: .Some(0.0), ymax: .Some(0.0))?.bounds()?, [-0.5, -2.0, 0.0, 0.5, 0.0, 0.0])
+test "a transform with a slope keeps the area of a flat shape in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(flat_slope()?.area()?, 2.0) }
 }
 
-test "align puts a side or the middle of a flat shape at a place" {
-    provide { Kernel.Exact } { check_flat_align()? }
-    provide { Kernel.Mesh } { check_flat_align()? }
+test "a transform with a slope moves the top of a flat shape along x in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(flat_slope()?.bounds()?, [3.0, 0.0, 0.0, 5.0, 2.0, 0.0]) }
+}
+
+test "a transform with a slope moves the top of a flat shape along x in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(flat_slope()?.bounds()?, [3.0, 0.0, 0.0, 5.0, 2.0, 0.0]) }
+}
+
+// the corners go to (5, -4), (7, -3), (9, 3), and (7, 2)
+test "a transform of a flat shape uses each of the 6 numbers of the matrix in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(square(1.0, 2.0)?.transform([2.0, 1.0, 5.0, 1.0, 3.0, -4.0])?.bounds()?, [5.0, -4.0, 0.0, 9.0, 3.0, 0.0])
+    }
+}
+
+test "a transform of a flat shape uses each of the 6 numbers of the matrix in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(square(1.0, 2.0)?.transform([2.0, 1.0, 5.0, 1.0, 3.0, -4.0])?.bounds()?, [5.0, -4.0, 0.0, 9.0, 3.0, 0.0])
+    }
+}
+
+test "a scale along x does not change the y size of a flat shape in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(square(1.0, 2.0)?.scale(x: 3.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 2.0, 0.0]) }
+}
+
+test "a scale along x does not change the y size of a flat shape in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(square(1.0, 2.0)?.scale(x: 3.0)?.bounds()?, [0.0, 0.0, 0.0, 3.0, 2.0, 0.0]) }
+}
+
+test "a scale along y does not change the x size of a flat shape in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(square(1.0, 2.0)?.scale(y: 3.0)?.bounds()?, [0.0, 0.0, 0.0, 1.0, 6.0, 0.0]) }
+}
+
+test "a scale along y does not change the x size of a flat shape in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(square(1.0, 2.0)?.scale(y: 3.0)?.bounds()?, [0.0, 0.0, 0.0, 1.0, 6.0, 0.0]) }
+}
+
+test "a scale of 2 along x and y gives a flat shape 4 times its area in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(1.0, 2.0)?.scale(x: 2.0, y: 2.0)?.area()?, 8.0) }
+}
+
+test "a scale of 2 along x and y gives a flat shape 4 times its area in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(1.0, 2.0)?.scale(x: 2.0, y: 2.0)?.area()?, 8.0) }
+}
+
+test "a scale of 0 is an error for a flat shape in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert refused_because(try square(1.0, 2.0)?.scale(x: 0.0)) == "transform: the matrix makes the shape a line"
+    }
+}
+
+test "a scale of 0 is an error for a flat shape in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try square(1.0, 2.0)?.scale(x: 0.0)) == "transform: the matrix makes the shape a line"
+    }
+}
+
+test "a mirror with a normal along x puts a flat shape on the other side of the y axis in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(square(1.0, 2.0)?.mirror(x: 5.0)?.bounds()?, [-1.0, 0.0, 0.0, 0.0, 2.0, 0.0]) }
+}
+
+test "a mirror with a normal along x puts a flat shape on the other side of the y axis in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(square(1.0, 2.0)?.mirror(x: 5.0)?.bounds()?, [-1.0, 0.0, 0.0, 0.0, 2.0, 0.0]) }
+}
+
+test "a mirror with a sloped normal changes the x and the y of a flat shape in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(square(1.0, 2.0)?.mirror(x: 1.0, y: -1.0)?.bounds()?, [0.0, 0.0, 0.0, 2.0, 1.0, 0.0])
+    }
+}
+
+test "a mirror with a sloped normal changes the x and the y of a flat shape in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(square(1.0, 2.0)?.mirror(x: 1.0, y: -1.0)?.bounds()?, [0.0, 0.0, 0.0, 2.0, 1.0, 0.0])
+    }
+}
+
+test "a mirror keeps the area of a flat shape in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(1.0, 2.0)?.mirror(x: 5.0)?.area()?, 2.0) }
+}
+
+test "a mirror keeps the area of a flat shape in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(1.0, 2.0)?.mirror(x: 5.0)?.area()?, 2.0) }
+}
+
+// a mirror turns a loop around, but the outline must stay counterclockwise, also for the next solid
+test "a mirror keeps the outline of a flat shape counterclockwise in the exact kernel" {
+    provide { Kernel.Exact } { assert signed_area(square(1.0, 2.0)?.mirror(x: 5.0)?.to_polygons()?[0]) > 0.0 }
+}
+
+test "a mirror keeps the outline of a flat shape counterclockwise in the mesh kernel" {
+    provide { Kernel.Mesh } { assert signed_area(square(1.0, 2.0)?.mirror(x: 5.0)?.to_polygons()?[0]) > 0.0 }
+}
+
+test "extrude after a mirror makes a solid with a positive volume in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(1.0, 2.0)?.mirror(x: 5.0)?.extrude(3.0)?.volume()?, 6.0) }
+}
+
+test "extrude after a mirror makes a solid with a positive volume in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(1.0, 2.0)?.mirror(x: 5.0)?.extrude(3.0)?.volume()?, 6.0) }
+}
+
+test "a flat shape and its mirror have a union with the two areas in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = square(1.0, 2.0)?
+        assert near(a.mirror(x: 5.0)?.add(a)?.area()?, 4.0)
+    }
+}
+
+test "a flat shape and its mirror have a union with the two areas in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = square(1.0, 2.0)?
+        assert near(a.mirror(x: 5.0)?.add(a)?.area()?, 4.0)
+    }
 }

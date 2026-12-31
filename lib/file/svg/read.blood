@@ -61,42 +61,10 @@ priv fn add_node(
     for c in e.children { add_node(mut out, root, c, inside, options, depth + 1)? }
 }
 
-/// The outlines of the attribute `d` of a path.
-priv fn path_polygons(d: str, place: svg.Transform, options: Svg) -> Vec<Vec<(f64, f64)>> fails { Error } {
-    // the package stops at an error and does not tell it. If it reads the command at the end, there was no error
-    let text = "$d M987654.25 -0.125"
-    let read = svg.path_buf_new(16)
-    svg.parse_path_d(std.bytes.of_str(text), svg.Span { start: 0, end: text.len() }, mut read)
-    let is_complete = read.cmds.len() > 0 && match read.cmds[read.cmds.len() - 1] {
-        .Move { x, y } => x == 987654.25 && y == -0.125,
-        _ => false,
-    }
-    if !is_complete { fail svg_error("the path '${if d.len() > 60 { "${d[..60]}…" } else { d.clone() }}' is not correct") }
-    let p = PolyPath { segments: options.segments }
-    for c in read.cmds {
-        match c {
-            .Move { x, y } => {
-                if !options.close_paths { p.open = [] }
-                p.move_to(moved_point(place, x, y))
-            }
-            .Line { x, y } => p.line_to(moved_point(place, x, y)),
-            .Quad { cx, cy, x, y } => p.curve_to([moved_point(place, cx, cy), moved_point(place, x, y)]),
-            .Cubic { c1x, c1y, c2x, c2y, x, y } => p.curve_to([moved_point(place, c1x, c1y), moved_point(place, c2x, c2y), moved_point(place, x, y)]),
-            .Close => p.close(),
-        }
-    }
-    p.polygons.clone()
-}
-
-priv fn moved_point(t: svg.Transform, x: f64, y: f64) -> (f64, f64) {
-    let p = t.apply(x, y)
-    (p.x, p.y)
-}
-
 /// The outlines of the elements in an `svg` element. For the tests.
 priv fn read_svg(elements: str) -> Vec<Vec<(f64, f64)>> fails { Error } { svg_polygons(std.bytes.of_str("<svg>$elements</svg>"), segments: 4)? }
 
-const CORNER: str = "<path d='M0,0 L10,0 L10,10 Z'/>"
+priv const CORNER: str = "<path d='M0,0 L10,0 L10,10 Z'/>"
 
 /// True if the lists have the same points.
 priv fn same_points(a: Vec<(f64, f64)>, b: Vec<(f64, f64)>) -> bool {
@@ -105,38 +73,80 @@ priv fn same_points(a: Vec<(f64, f64)>, b: Vec<(f64, f64)>) -> bool {
     true
 }
 
-test "the outlines agree with the Python version" {
-    let v = read_svg("<g transform='translate(5) scale(2,-1)'><path transform='rotate(90)' d='m1,1 h2 v2 h-2 z m5 5 l1 0 l0 1'/></g>")?
-    assert v.len() == 2 && same_points(v[0], [(3.0, -1.0), (3.0, -3.0), (-1.0, -3.0), (-1.0, -1.0)])
+/// A path with two outlines and a transform, in a group with a transform.
+priv fn svg_two_outlines() -> Vec<Vec<(f64, f64)>> fails { Error } {
+    read_svg("<g transform='translate(5) scale(2,-1)'><path transform='rotate(90)' d='m1,1 h2 v2 h-2 z m5 5 l1 0 l0 1'/></g>")?
+}
+
+test "an SVG path with two outlines gives two outlines" {
+    let v = svg_two_outlines()?
+    assert v.len() == 2
+}
+
+test "svg_polygons applies the transforms of a path and of its group, as in the Python version" {
+    let v = svg_two_outlines()?
+    assert same_points(v[0], [(3.0, -1.0), (3.0, -3.0), (-1.0, -3.0), (-1.0, -1.0)])
+}
+
+test "the second outline of an SVG path starts at a distance from the start of the first one, as in the Python version" {
+    let v = svg_two_outlines()?
     assert same_points(v[1], [(-7.0, -6.0), (-7.0, -7.0), (-9.0, -7.0)])
-    let used = read_svg("<defs><g id='a' transform='scale(2)'>$CORNER</g><symbol id='b'>$CORNER</symbol></defs><use p:href='#a' x='3' y='4' transform='scale(10)'/><use href='#b'/>")?
-    assert used.len() == 2 && same_points(used[0], [(30.0, 40.0), (230.0, 40.0), (230.0, 240.0)]) && used[1][2] == (10.0, 10.0)
+}
+
+/// The outlines of a group that an element `use` moves and makes larger, and of a symbol that an element `use` does not move.
+priv fn svg_used() -> Vec<Vec<(f64, f64)>> fails { Error } {
+    read_svg("<defs><g id='a' transform='scale(2)'>$CORNER</g><symbol id='b'>$CORNER</symbol></defs><use p:href='#a' x='3' y='4' transform='scale(10)'/><use href='#b'/>")?
+}
+
+test "each SVG element 'use' gives one outline, and the definitions give none" {
+    let used = svg_used()?
+    assert used.len() == 2
+}
+
+test "an SVG element 'use' moves the group to its x and y before its transform, as in the Python version" {
+    let used = svg_used()?
+    assert same_points(used[0], [(30.0, 40.0), (230.0, 40.0), (230.0, 240.0)])
+}
+
+test "an SVG element 'use' gives the elements of a symbol" {
+    let used = svg_used()?
+    assert used[1][2] == (10.0, 10.0)
+}
+
+test "an SVG element 'use' gives a symbol with a viewBox its width and its height" {
+    let used = read_svg("<symbol id='b' viewBox='0 0 10 10'>$CORNER</symbol><use href='#b' width='20' height='20'/>")?
+    assert used.len() == 1 && same_points(used[0], [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)])
+}
+
+test "an 'svg' element in an SVG file has its own position and its own viewBox, as in the Python version" {
     let inner = read_svg("<svg x='5' y='5' width='10' height='10' viewBox='0 0 5 5'>$CORNER</svg>")?
     assert inner.len() == 1 && same_points(inner[0], [(5.0, 5.0), (25.0, 5.0), (25.0, 25.0)])
 }
 
-test "curves and arcs" {
-    let v = read_svg("<path d='M0 0 Q5 5 10 0 T20 0 L20 -9 Z'/><path d='M0 0 A5 5 0 0 1 10 0 Z'/>")?
-    assert v[0].len() == 10 && v[0][2] == (5.0, 2.5) && size_of(minus(v[0][6], (15.0, -2.5))) < 1e-9
-    // the points of an arc are not more than 0.03 % of its radius from it
-    assert v[1].all({ p => std.f64.abs(size_of(minus(p, (5.0, 0.0))) - 5.0) < 0.002 }) && v[1].any({ p => p.1 < -4.99 })
+test "the root of an SVG file does not use its x and its y" {
+    let v = svg_polygons(std.bytes.of_str("<svg x='5' y='5'>$CORNER</svg>"))?
+    assert v == [[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]]
 }
 
-test "elements that draw nothing" {
-    let hidden = read_svg("<g display='none'>$CORNER</g><rect width='5' height='5'/><clipPath>$CORNER</clipPath><path d=''/><path/>")?
-    assert hidden.is_empty() && read_svg("<a>$CORNER</a>")?.len() == 1
-    // an open path
-    assert read_svg("<path d='M0 0H9V9'/>")? == [[(0.0, 0.0), (9.0, 0.0), (9.0, 9.0)]]
-    let text = "<svg><path d='M0 0H9V9M20 0h1v1z'/></svg>"
-    assert svg_polygons(std.bytes.of_str(text), close_paths: false)? == [[(20.0, 0.0), (21.0, 0.0), (21.0, 1.0)]]
+test "a path in a hidden SVG group has no outline" { assert read_svg("<g display='none'>$CORNER</g>")?.is_empty() }
+
+test "a rectangle in an SVG file has no outline" { assert read_svg("<rect width='5' height='5'/>")?.is_empty() }
+
+test "a path in an SVG element for definitions has no outline" {
+    for name in ["defs", "symbol", "clipPath", "mask", "marker", "pattern"] { assert read_svg("<$name>$CORNER</$name>")?.is_empty() }
 }
 
-test "an incorrect file is an error" {
-    for (elements, why) in [
-        ("<path d='M0 0 L5'/>", "svg: the path 'M0 0 L5' is not correct"), ("<path d='M0 0 X5 5'/>", "svg: the path 'M0 0 X5 5' is not correct"),
-        ("<use href='#x'/>", "svg: no element has the id 'x'"), ("<use href='b.svg'/>", "svg: 'use' with the link 'b.svg', which is not in the file"),
-        ("<g id='a'><use href='#a'/></g>", "svg: more than 100 elements are inside each other, or an element uses itself"),
-    ] { assert refused_because(try read_svg(elements)) == why }
-    let t = svg.tf_identity()
-    assert refused_because(try path_polygons("L${"5 5 ".repeat(30)}q", t, Svg {})).contains("5 5…' is not correct")
+test "a path in an SVG link has an outline" { assert read_svg("<a>$CORNER</a>")?.len() == 1 }
+
+test "an SVG element 'use' with an id that is not in the file is an error" {
+    assert refused_because(try read_svg("<use href='#x'/>")) == "svg: no element has the id 'x'"
+}
+
+test "an SVG element 'use' with a link to a different file is an error" {
+    assert refused_because(try read_svg("<use href='b.svg'/>")) == "svg: 'use' with the link 'b.svg', which is not in the file"
+}
+
+test "an SVG group that uses itself is an error" {
+    let why = "svg: more than 100 elements are inside each other, or an element uses itself"
+    assert refused_because(try read_svg("<g id='a'><use href='#a'/></g>")) == why
 }

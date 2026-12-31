@@ -34,11 +34,45 @@ priv fn is_void_shape(x: FlatItem) -> bool needs { Manifold } {
     if x.flat is .Some(s) { Manifold.flat_is_empty(s) != 0 } else { true }
 }
 
-test "the empty shape has no area, no box, and no loops" {
+test "the empty shape is empty" { provide { Kernel.Exact } { assert empty_shape()?.is_empty()? } }
+test "the empty shape has the area 0" { provide { Kernel.Exact } { assert empty_shape()?.area()? == 0.0 } }
+test "the empty shape has no loops" { provide { Kernel.Exact } { assert empty_shape()?.to_polygons()?.is_empty() } }
+test "the empty shape has no box" { provide { Kernel.Exact } { assert refused_because(try empty_shape()?.bounds()) == "bounds: the shape is empty" } }
+
+test "the sum of the empty shape and a square has the area of the square" {
+    provide { Kernel.Exact } { assert near(empty_shape()?.add(square(2.0, 3.0)?)?.area()?, 6.0) }
+}
+
+test "the sum of two shapes in the table that do not touch has the area of the two in the exact kernel" {
     provide { Kernel.Exact } {
-        let e = empty_shape()?
-        assert e.is_empty()? && e.area()? == 0.0 && e.to_polygons()?.is_empty()
-        assert (try e.bounds()) is .Err(_)
-        assert near(e.add(square(2.0, 3.0)?)?.area()?, 6.0)
+        let a = square(2.0, 3.0)?
+        assert near(a.add(a.translate(x: 9.0)?)?.area()?, 12.0)
     }
 }
+
+test "the sum of two shapes in the table that do not touch has the area of the two in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = square(2.0, 3.0)?
+        assert near(a.add(a.translate(x: 9.0)?)?.area()?, 12.0)
+    }
+}
+
+test "the sum of an exact shape and a polygon that do not touch has the area of the two" {
+    provide { Kernel.Exact } {
+        let (a, polygon) = (square(2.0, 3.0)?, square(1.0, 1.0)?.offset(1.0, join: .Square)?.translate(x: 9.0)?)
+        assert near(a.add(polygon)?.area()?, 6.0 + polygon.area()?)
+    }
+}
+
+/// A table with one shape that is exact, and one that is a polygon.
+priv fn shapes_exact() -> [bool; 2] needs { Occt, Manifold, Engine } fails { Error } {
+    let m = open_table()
+    defer close_table(move m)
+    std.sync.Mutex.with(m) { mut t =>
+        let disc = shape_circle(mut t, 1.0, 0)?
+        let flat = add_flat(mut t, Manifold.flat_circle(Manifold.flat_alloc(), 1.0, 8))
+        [shape_at(t, disc)?.occ.is_some(), shape_at(t, flat)?.occ.is_some()]
+    }
+}
+
+test "the table knows which shapes are exact" { provide { Occt, Manifold, Engine.Occt } { assert shapes_exact()? == [true, false] } }

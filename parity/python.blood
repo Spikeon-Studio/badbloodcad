@@ -2,28 +2,6 @@
 /// `reference.py` makes that file.
 namespace parity
 
-/// The largest relative difference of a volume, and of an area.
-const VOLUME: f64 = 0.0001
-const AREA: f64 = 0.001
-/// The largest difference (mm) of a side of the box.
-const SIDE: f64 = 0.01
-/// Manifold leaves loops with no area in a view, in Python and in Blood. A smaller loop (mm2) is not a part of the shape.
-const NO_AREA: f64 = 0.000001
-
-/// The numbers of one shape. `area` and `loops` are those of the view from the top, or of the flat shape.
-@derive(std.Json)
-priv struct Row {
-    priv exact: bool
-    priv empty: bool
-    priv bodies: u64
-    priv volume: f64
-    priv area: f64
-    /// The smallest x, y, and z, then the largest. An empty shape has no box.
-    priv box: Vec<f64>
-    /// The area of each loop, in increasing order. The area of a hole is negative.
-    priv loops: Vec<f64>
-}
-
 @derive(std.Json)
 priv struct Numbers {
     priv exact: std.Map<str, Row>
@@ -38,69 +16,6 @@ priv fn row_of(name: str) -> Row needs { badbloodcad.Engine, std.sys.Fs } fails 
     let rows = if badbloodcad.Engine.is_exact() { all.exact } else { all.mesh }
     let .Some(row) = rows.get_cloned(name) else { fail std.Malformed { at: 0 } }
     row
-}
-
-/// The areas of the loops in increasing order, with no loop that has no area.
-priv fn loop_areas(s: badbloodcad.Shape) -> Vec<f64> needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
-    let out: Vec<f64> = []
-    for l in s.to_polygons()? {
-        let a = badbloodcad.signed_area(l)
-        if std.f64.abs(a) > NO_AREA { out.push(a) }
-    }
-    out.sort()
-    out
-}
-
-priv fn box_of(b: badbloodcad.Bounds) -> Vec<f64> { [b.x0, b.y0, b.z0, b.x1, b.y1, b.z1] }
-
-priv fn solid_row(s: badbloodcad.Solid) -> Row needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
-    let view = s.project()?
-    Row {
-        exact: s.is_exact()?
-        empty: s.is_empty()?
-        bodies: s.decompose()?.len()
-        volume: s.volume()?
-        area: view.area()?
-        box: if s.is_empty()? { [] } else { box_of(s.bounds()?) }
-        loops: loop_areas(view)?
-    }
-}
-
-priv fn shape_row(s: badbloodcad.Shape) -> Row needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
-    Row {
-        exact: s.is_exact()?
-        empty: s.is_empty()?
-        bodies: s.decompose()?.len()
-        volume: 0.0
-        area: s.area()?
-        box: if s.is_empty()? { [] } else { box_of(s.bounds()?) }
-        loops: loop_areas(s)?
-    }
-}
-
-priv fn is_near(a: f64, b: f64, limit: f64) -> bool { std.f64.abs(a - b) <= limit * std.num.max(std.f64.abs(a), std.f64.abs(b)) }
-
-/// One text for each number that does not agree.
-priv fn differences(blood: Row, python: Row) -> Vec<str> {
-    let out: Vec<str> = []
-    if blood.exact != python.exact { out.push("exact: Blood ${blood.exact}, Python ${python.exact}") }
-    if blood.empty != python.empty { out.push("empty: Blood ${blood.empty}, Python ${python.empty}") }
-    if blood.bodies != python.bodies { out.push("bodies: Blood ${blood.bodies}, Python ${python.bodies}") }
-    if !is_near(blood.volume, python.volume, VOLUME) { out.push("volume: Blood ${blood.volume}, Python ${python.volume}") }
-    if !is_near(blood.area, python.area, AREA) { out.push("area: Blood ${blood.area}, Python ${python.area}") }
-    if blood.box.len() != python.box.len() { out.push("only one of the two shapes has a box") } else {
-        for i in 0..blood.box.len() {
-            if std.f64.abs(blood.box[i] - python.box[i]) > SIDE { out.push("box $i: Blood ${blood.box[i]}, Python ${python.box[i]}") }
-        }
-    }
-    if blood.loops.len() != python.loops.len() {
-        out.push("loops: Blood ${blood.loops.len()}, Python ${python.loops.len()}")
-    } else {
-        for i in 0..blood.loops.len() {
-            if !is_near(blood.loops[i], python.loops[i], AREA) { out.push("loop $i: Blood ${blood.loops[i]}, Python ${python.loops[i]}") }
-        }
-    }
-    out
 }
 
 /// Stop the test if the solid does not agree with the solid of Python with this name, or if its mesh has a hole.
@@ -150,29 +65,33 @@ priv fn finds(what: str, name: str, s: badbloodcad.Solid) -> bool needs { badblo
     false
 }
 
-test "the comparison finds a wrong solid" {
+test "the comparison finds no difference for a correct solid in the exact kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { assert !finds("", "nut", nut(3.0)?)? }
+}
+
+test "the comparison finds no difference for a correct solid in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { assert !finds("", "nut", nut(3.0)?)? }
+}
+
+test "the comparison finds a wrong volume in the exact kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { assert finds("volume", "nut", nut(3.01)?)? }
+}
+
+test "the comparison finds a wrong volume in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { assert finds("volume", "nut", nut(3.01)?)? }
+}
+
+test "the comparison finds a solid at a wrong place" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { assert finds("box", "nut", nut(3.0)?.translate(x: 0.02)?)? }
+}
+
+test "the comparison finds a hole that Python does not have" {
     provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } {
-        assert finds("volume", "nut", nut(3.01)?)?
-        assert finds("box", "nut", nut(3.0)?.translate(x: 0.02)?)?
-        assert finds("loops", "tray", tray()?.cut(badbloodcad.cylinder(h: 30.0, d: 1.2)?.translate(x: -18.0, z: -1.0)?)?)?
-        assert finds("bodies", "nut", nut(3.0)?.add(badbloodcad.cube(1.0, 1.0, 1.0)?.translate(x: 50.0)?)?)?
-        assert !finds("", "nut", nut(3.0)?)?
-    }
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } {
-        assert finds("volume", "nut", nut(3.01)?)?
-        assert !finds("", "nut", nut(3.0)?)?
+        let hole = badbloodcad.cylinder(h: 30.0, d: 1.2)?.translate(x: -18.0, z: -1.0)?
+        assert finds("loops", "tray", tray()?.cut(hole)?)?
     }
 }
 
-test "the comparison finds a wrong flat shape" {
-    let good = Row { exact: true, empty: false, bodies: 1, volume: 0.0, area: 4.0, box: [0.0, 0.0, 0.0, 2.0, 2.0, 0.0], loops: [4.0] }
-    provide { badbloodcad.Kernel.Exact } {
-        assert differences(shape_row(badbloodcad.square(2.0, 2.0)?)?, good).is_empty()
-        assert differences(shape_row(badbloodcad.square(2.0, 2.01)?)?, good).len() == 2
-        assert differences(shape_row(badbloodcad.empty_shape()?)?, good).len() > 3
-    }
-    provide { badbloodcad.Kernel.Mesh } {
-        let found = differences(shape_row(badbloodcad.square(2.0, 2.0)?)?, good)
-        assert found.len() == 1 && found[0].starts_with("exact")
-    }
+test "the comparison finds a body that Python does not have" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { assert finds("bodies", "nut", nut(3.0)?.add(badbloodcad.cube(1.0, 1.0, 1.0)?.translate(x: 50.0)?)?)? }
 }

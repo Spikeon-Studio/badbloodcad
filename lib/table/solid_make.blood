@@ -31,41 +31,69 @@ priv fn solid_ball(mut t: Table, r: f64, segments: u32) -> Solid needs { Engine,
     ball
 }
 
-priv fn first_volumes() -> Vec<f64> needs { Kernel } fails { Error } {
-    [
-        cube(2.0, 3.0, 4.0, center: true)?.volume()?,
-        cylinder(h: 3.0, d: 4.0)?.volume()?,
-        conic(h: 3.0, r1: 2.0, r2: 1.0)?.volume()?,
-        sphere(r: 3.0)?.volume()?,
-    ]
+test "a block of the kernel has the volume of its sides in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cube(2.0, 3.0, 4.0, center: true)?.volume()?, 24.0) }
 }
 
-test "the first solids have the correct volume" {
-    let want: Vec<f64> = [24.0, 12.0 * std.f64.PI, 7.0 * std.f64.PI, 36.0 * std.f64.PI]
-    let exact = provide { Kernel.Exact } { first_volumes()? }
-    let mesh = provide { Kernel.Mesh } { first_volumes()? }
-    for i in 0..4 {
-        assert near(exact[i], want[i])
-        // a circle of the mesh kernel has 64 straight sides, so the volume is less than 1 % too small
-        assert mesh[i] <= want[i] + 1e-9 && mesh[i] > 0.99 * want[i]
-    }
+test "a block of the kernel has the volume of its sides in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(cube(2.0, 3.0, 4.0, center: true)?.volume()?, 24.0) }
 }
 
-/// The number of the solids, of 4 with a size that is not possible, that the kernel refuses.
-priv fn refused() -> u64 needs { Kernel } {
-    let made = [
-        try cylinder(h: 1.0, d: -4.0),
-        try conic(h: -1.0, r1: 2.0, r2: 1.0),
-        try sphere(r: -1.0),
-        try cube(0.0, 1.0, 1.0),
-    ]
-    let n: u64 = 0
-    for r in made { if r is .Err(_) { n += 1 } }
-    n
+// a circle of the mesh kernel has 64 straight sides, so the volume is less than 1 % too small
+priv fn is_a_little_less(v: f64, want: f64) -> bool { v <= want + 1e-9 && v > 0.99 * want }
+
+test "a post of the kernel has its true volume in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cylinder(h: 3.0, d: 4.0)?.volume()?, 12.0 * std.f64.PI) }
 }
 
-test "a size that is not possible is an error" {
-    assert provide { Kernel.Exact } { refused() } == 4
-    // Manifold makes an empty solid from a block with a side of 0, as in badcad
-    assert provide { Kernel.Mesh } { refused() } == 3
+test "a post of the kernel is less than 1 % too small in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_a_little_less(cylinder(h: 3.0, d: 4.0)?.volume()?, 12.0 * std.f64.PI) }
+}
+
+test "a cone of the kernel has its true volume in the exact kernel" {
+    provide { Kernel.Exact } { assert near(conic(h: 3.0, r1: 2.0, r2: 1.0)?.volume()?, 7.0 * std.f64.PI) }
+}
+
+test "a cone of the kernel is less than 1 % too small in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_a_little_less(conic(h: 3.0, r1: 2.0, r2: 1.0)?.volume()?, 7.0 * std.f64.PI) }
+}
+
+test "a ball of the kernel has its true volume in the exact kernel" {
+    provide { Kernel.Exact } { assert near(sphere(r: 3.0)?.volume()?, 36.0 * std.f64.PI) }
+}
+
+test "a ball of the kernel is less than 1 % too small in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_a_little_less(sphere(r: 3.0)?.volume()?, 36.0 * std.f64.PI) }
+}
+
+test "a post with a diameter below 0 is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try cylinder(h: 1.0, d: -4.0)) == "cylinder: Standard_ConstructionError" }
+}
+
+test "a post with a diameter below 0 is an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try cylinder(h: 1.0, d: -4.0)) == "cylinder: a size is not possible" }
+}
+
+test "a cone with a height below 0 is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try conic(h: -1.0, r1: 2.0, r2: 1.0)) == "cylinder: Standard_DomainError: cone with negative or null height" }
+}
+
+test "a cone with a height below 0 is an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try conic(h: -1.0, r1: 2.0, r2: 1.0)) == "cylinder: a size is not possible" }
+}
+
+test "a ball with a radius below 0 is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try sphere(r: -1.0)) == "sphere: Standard_ConstructionError" }
+}
+
+test "a ball with a radius below 0 is an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try sphere(r: -1.0)) == "sphere: a size is not possible" }
+}
+
+test "a block with a side of 0 is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try cube(0.0, 1.0, 1.0)) == "cube: Standard_DomainError" }
+}
+
+test "a block with a side of 0 is a solid with the volume 0 in the mesh kernel, as in badcad" {
+    provide { Kernel.Mesh } { assert cube(0.0, 1.0, 1.0)?.volume()? == 0.0 }
 }

@@ -28,47 +28,80 @@ pub fn is_possible(op: Op, a: f64, b: f64, size: f64) -> bool {
     }
 }
 
-test "a small lost feature on a large part is off" {
-    // the cut must remove 400 of 400000, and it removed nothing
-    let want = Expected { result: 399600.0, base: 400000.0 }
+/// The mesh boolean removes 400 of 400000.
+priv fn size_check_small_cut() -> Expected { Expected { result: 399600.0, base: 400000.0 } }
+
+test "a boolean that lost a small feature on a large part is off" {
+    let want = size_check_small_cut()
     assert is_off(400000.0, 400000.0, want, 1.0)
+}
+
+test "a boolean that made a small feature on a large part is not off" {
+    let want = size_check_small_cut()
     assert !is_off(399600.5, 400000.0, want, 1.0)
 }
 
-test "an empty result is off" { assert is_off(0.0, 1000.0, Expected { result: 700.0, base: 1000.0 }, 1.0) }
-
-test "the size must be possible for the operation" {
-    assert is_possible(.Add, 10.0, 4.0, 12.0)
-    assert !is_possible(.Add, 10.0, 4.0, 9.0)
-    assert !is_possible(.Add, 10.0, 4.0, 15.0)
-    assert is_possible(.Cut, 10.0, 4.0, 6.0)
-    assert !is_possible(.Cut, 10.0, 4.0, 10.1)
-    assert is_possible(.Common, 10.0, 4.0, 4.0)
-    assert !is_possible(.Common, 10.0, 4.0, 4.1)
+test "an empty result of a boolean is off if the mesh boolean is not empty" {
+    assert is_off(0.0, 1000.0, Expected { result: 700.0, base: 1000.0 }, 1.0)
 }
 
-test "the limits of the check of the change" {
-    // the change is 100, and 2 % of it is 2
-    let want = Expected { result: 900.0, base: 1000.0 }
+/// The mesh boolean removes 100 of 1000, and 2 % of this change is 2.
+priv fn size_check_cut() -> Expected { Expected { result: 900.0, base: 1000.0 } }
+
+test "a result can be larger than the mesh result by 2 % of the change" {
+    let want = size_check_cut()
     assert !is_off(901.9, 1000.0, want, 0.0) && is_off(902.1, 1000.0, want, 0.0)
+}
+
+test "a result can be smaller than the mesh result by 2 % of the change" {
+    let want = size_check_cut()
     assert !is_off(898.1, 1000.0, want, 0.0) && is_off(897.9, 1000.0, want, 0.0)
-    // no change: 10 for a body of 1000000, and `small`
+}
+
+// 10 for a body of 1000000, and `small`
+test "a result with no change can differ by 10 millionths of the body and the small value" {
     let same = Expected { result: 1000000.0, base: 1000000.0 }
     assert !is_off(1000010.9, 1000000.0, same, 1.0) && is_off(1000011.1, 1000000.0, same, 1.0)
 }
 
-test "the size must also agree, not only the change" {
-    // the exact body has 100 more than its mesh, and each change is 100
+// the exact body has 100 more than its mesh, and each change is 100
+test "a result with the correct change is off if its size differs by more than 2 %" {
     assert is_off(900.0, 1000.0, Expected { result: 800.0, base: 900.0 }, 1.0)
+}
+
+test "a result with the correct change is not off if its size differs by less than 2 %" {
     assert !is_off(900.0, 1000.0, Expected { result: 885.0, base: 985.0 }, 1.0)
 }
 
-test "a possible size has a tolerance of 1 millionth" {
-    // for the volumes 1500000 and 500000 the tolerance is 2
+test "a union can be larger than each input" { assert is_possible(.Add, 10.0, 4.0, 12.0) }
+
+test "a union can not be smaller than the larger input" { assert !is_possible(.Add, 10.0, 4.0, 9.0) }
+
+test "a union can not be larger than the sum of the inputs" { assert !is_possible(.Add, 10.0, 4.0, 15.0) }
+
+test "a cut can be smaller than the body" { assert is_possible(.Cut, 10.0, 4.0, 6.0) }
+
+test "a cut can not be larger than the body" { assert !is_possible(.Cut, 10.0, 4.0, 10.1) }
+
+test "a common part can be as large as the smaller input" { assert is_possible(.Common, 10.0, 4.0, 4.0) }
+
+test "a common part can not be larger than the smaller input" { assert !is_possible(.Common, 10.0, 4.0, 4.1) }
+
+/// True if `size` is possible, and `size` with 0.2 more in the direction of `out` is not. The two volumes have the sum
+/// 2000000, so the tolerance of 1 millionth is 2.
+priv fn size_check_limit(op: Op, limit: f64, out: f64) -> bool {
     let (a, b) = (1500000.0f64, 500000.0f64)
-    assert is_possible(.Add, a, b, a - 1.9) && !is_possible(.Add, a, b, a - 2.1)
-    assert is_possible(.Add, a, b, a + b + 1.9) && !is_possible(.Add, a, b, a + b + 2.1)
-    assert is_possible(.Cut, a, b, a + 1.9) && !is_possible(.Cut, a, b, a + 2.1)
-    assert is_possible(.Common, a, b, b + 1.9) && !is_possible(.Common, a, b, b + 2.1)
-    for op in [Op.Cut, Op.Common] { assert is_possible(op, a, b, -1.9) && !is_possible(op, a, b, -2.1) }
+    is_possible(op, a, b, limit + 1.9 * out) && !is_possible(op, a, b, limit + 2.1 * out)
 }
+
+test "the smallest size of a union has a tolerance of 1 millionth" { assert size_check_limit(.Add, 1500000.0, -1.0) }
+
+test "the largest size of a union has a tolerance of 1 millionth" { assert size_check_limit(.Add, 2000000.0, 1.0) }
+
+test "the largest size of a cut has a tolerance of 1 millionth" { assert size_check_limit(.Cut, 1500000.0, 1.0) }
+
+test "the largest size of a common part has a tolerance of 1 millionth" { assert size_check_limit(.Common, 500000.0, 1.0) }
+
+test "the size of a cut can be less than 0 by 1 millionth" { assert size_check_limit(.Cut, 0.0, -1.0) }
+
+test "the size of a common part can be less than 0 by 1 millionth" { assert size_check_limit(.Common, 0.0, -1.0) }

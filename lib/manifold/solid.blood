@@ -2,7 +2,7 @@
 namespace badbloodcad
 
 /// The segments of a circle, if the caller gives no number. This is the value of badcad.
-const SEGMENTS: i32 = 64
+priv const SEGMENTS: i32 = 64
 
 priv fn segments_of(n: u32) -> i32 { if n > 0 { n.to_i32() } else { SEGMENTS } }
 
@@ -80,16 +80,78 @@ priv fn man_vec(items: Vec<Man>) -> Mans needs { Manifold } {
     v
 }
 
-test "a mesh goes to Manifold and comes back" {
+/// A block of 2 x 3 x 4 mm that went to a mesh and back to Manifold.
+priv fn man_copied_block() -> Man needs { Manifold } fails { Error } {
+    let block = Manifold.cube(Manifold.alloc(), 2.0, 3.0, 4.0, 0)
+    defer Manifold.free(block)
+    man_of(mesh_of(block))?
+}
+
+test "a block keeps its volume from Manifold to a mesh and back" {
     provide { Manifold } {
-        let block = Manifold.cube(Manifold.alloc(), 2.0, 3.0, 4.0, 0)
-        defer Manifold.free(block)
-        let copy = man_of(mesh_of(block))?
+        let copy = man_copied_block()?
         defer Manifold.free(copy)
         assert Manifold.volume(copy) == 24.0
-        let b = man_bounds(copy)
-        assert b.x0 == 0.0 && b.x1 == 2.0 && b.y1 == 3.0 && b.z1 == 4.0
     }
+}
+
+test "a block keeps its place from Manifold to a mesh and back" {
+    provide { Manifold } {
+        let copy = man_copied_block()?
+        defer Manifold.free(copy)
+        let b = man_bounds(copy)
+        assert b.x0 == 0.0
+    }
+}
+
+test "a block keeps its three sizes from Manifold to a mesh and back" {
+    provide { Manifold } {
+        let copy = man_copied_block()?
+        defer Manifold.free(copy)
+        let b = man_bounds(copy)
+        assert b.x1 == 2.0 && b.y1 == 3.0 && b.z1 == 4.0
+    }
+}
+
+test "a circle of Manifold has 64 segments if the caller gives no number" { assert segments_of(0) == 64 }
+
+test "a circle of Manifold has the number of segments of the caller" { assert segments_of(1) == 1 && segments_of(48) == 48 }
+
+/// The volume of a boolean of two cubes of 2 mm with an overlap of 4 mm3. `many`: as a list of solids.
+priv fn man_boolean_volume(op: Op, many: bool) -> f64 needs { Manifold } {
+    let a = Manifold.cube(Manifold.alloc(), 2.0, 2.0, 2.0, 0)
+    defer Manifold.free(a)
+    let b = Manifold.translate(Manifold.alloc(), a, 1.0, 0.0, 0.0)
+    defer Manifold.free(b)
+    let items = man_vec([a, b])
+    defer Manifold.vec_free(items)
+    let made = if many { Manifold.batch(Manifold.alloc(), items, op_number(op)) } else { Manifold.boolean(Manifold.alloc(), a, b, op_number(op)) }
+    defer Manifold.free(made)
+    Manifold.volume(made)
+}
+
+test "Manifold adds two solids" {
+    provide { Manifold } { assert near(man_boolean_volume(.Add, false), 12.0) }
+}
+
+test "Manifold adds a list of solids" {
+    provide { Manifold } { assert near(man_boolean_volume(.Add, true), 12.0) }
+}
+
+test "Manifold cuts a solid from another solid" {
+    provide { Manifold } { assert near(man_boolean_volume(.Cut, false), 4.0) }
+}
+
+test "Manifold cuts the other solids of a list from the first solid" {
+    provide { Manifold } { assert near(man_boolean_volume(.Cut, true), 4.0) }
+}
+
+test "Manifold gives the common part of two solids" {
+    provide { Manifold } { assert near(man_boolean_volume(.Common, false), 4.0) }
+}
+
+test "Manifold gives the common part of a list of solids" {
+    provide { Manifold } { assert near(man_boolean_volume(.Common, true), 4.0) }
 }
 
 /// The text of the failure, or an empty text.
@@ -103,39 +165,32 @@ priv fn why(made: Result<Man, Error>) -> str needs { Manifold } {
     }
 }
 
-test "Manifold does not accept a wrong solid, and the message tells why" {
+test "Manifold does not accept a mesh with a hole" {
     provide { Manifold } {
         let block = Manifold.cube(Manifold.alloc(), 1.0, 1.0, 1.0, 0)
         defer Manifold.free(block)
         let open = mesh_of(block)
         open.triangles.truncate(33)
         assert why(try man_of(open)) == "mesh: the mesh is not a closed manifold"
+    }
+}
+
+test "Manifold does not accept a mesh with a point that is not a number" {
+    provide { Manifold } {
+        let block = Manifold.cube(Manifold.alloc(), 1.0, 1.0, 1.0, 0)
+        defer Manifold.free(block)
         let far = mesh_of(block)
         far.points[0] = std.f64.NAN
         assert why(try man_of(far)) == "mesh: a point is not a finite number"
-        assert why(try good("sphere", Manifold.sphere(Manifold.alloc(), -1.0, 8))) == "sphere: a size is not possible"
-        assert refusal(12) == "Manifold does not accept the solid (status 12)"
     }
 }
 
-test "a circle has 64 segments if the caller gives no number" {
-    assert segments_of(0) == 64 && segments_of(1) == 1 && segments_of(48) == 48
-}
-
-test "the operation numbers of Manifold, and a list of solids" {
+test "Manifold does not accept a sphere with a negative radius" {
     provide { Manifold } {
-        let a = Manifold.cube(Manifold.alloc(), 2.0, 2.0, 2.0, 0)
-        defer Manifold.free(a)
-        let b = Manifold.translate(Manifold.alloc(), a, 1.0, 0.0, 0.0)
-        defer Manifold.free(b)
-        for (op, want) in [(Op.Add, 12.0f64), (Op.Cut, 4.0), (Op.Common, 4.0)] {
-            let two = Manifold.boolean(Manifold.alloc(), a, b, op_number(op))
-            defer Manifold.free(two)
-            let items = man_vec([a, b])
-            defer Manifold.vec_free(items)
-            let many = Manifold.batch(Manifold.alloc(), items, op_number(op))
-            defer Manifold.free(many)
-            assert near(Manifold.volume(two), want) && near(Manifold.volume(many), want)
-        }
+        assert why(try good("sphere", Manifold.sphere(Manifold.alloc(), -1.0, 8))) == "sphere: a size is not possible"
     }
+}
+
+test "the message for an unknown status of Manifold has the number of the status" {
+    assert refusal(12) == "Manifold does not accept the solid (status 12)"
 }

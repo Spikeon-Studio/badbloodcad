@@ -63,28 +63,23 @@ priv fn without_flaps(t: Vec<u64>) -> Vec<u64> {
     out
 }
 
-test "two triangles with opposite turns go away" {
-    assert without_flaps([0, 1, 2, 5, 6, 7, 1, 0, 2]) == [5, 6, 7]
-}
+test "two triangles with opposite turns go away" { assert without_flaps([0, 1, 2, 5, 6, 7, 1, 0, 2]) == [5, 6, 7] }
 
-test "of two equal triangles, one stays" {
-    assert without_flaps([0, 1, 2, 1, 2, 0]) == [0, 1, 2]
-}
+test "of two equal triangles, one stays" { assert without_flaps([0, 1, 2, 1, 2, 0]) == [0, 1, 2] }
 
 test "two triangles with one turn and one with the other turn give one triangle" {
     assert without_flaps([0, 2, 1, 0, 1, 2, 2, 0, 1]) == [0, 1, 2]
 }
 
-test "the order of the triangles stays the same" {
+test "the order of the triangles stays the same if there is no flap" {
     let t: Vec<u64> = [7, 8, 9, 0, 1, 2, 3, 2, 1]
     assert without_flaps(t) == t
 }
 
-test "triangles that have only two equal points are not a flap" {
-    assert without_flaps([0, 1, 2, 0, 1, 3, 1, 0, 2]) == [0, 1, 3]
-}
+test "triangles that have only two equal points are not a flap" { assert without_flaps([0, 1, 2, 0, 1, 3, 1, 0, 2]) == [0, 1, 3] }
 
-test "the flap can be after a good triangle, and the other turn can have more triangles" {
-    assert without_flaps([0, 1, 2, 5, 6, 7, 6, 5, 7]) == [0, 1, 2]
+test "a flap after a good triangle also goes away" { assert without_flaps([0, 1, 2, 5, 6, 7, 6, 5, 7]) == [0, 1, 2] }
+
+test "one triangle of a flap stays with the turn that has more triangles" {
     assert without_flaps([0, 1, 2, 5, 6, 7, 6, 5, 7, 5, 7, 6]) == [0, 1, 2, 6, 5, 7]
 }

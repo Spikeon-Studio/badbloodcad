@@ -113,23 +113,32 @@ test "the sweeps agree with Python in the exact kernel" {
     provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { sweep_solids({ name, move made => check_made(name, made)? })? }
 }
 
+test "the sweeps agree with Python in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { sweep_solids({ name, move made => check_made(name, made)? })? }
+}
+
+test "a tube along a closed path agrees with Python in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { check_made("sweep_tube", try { swept_tube()? })? }
+}
+
 test "the round edges, the insets, and the warps agree with Python" {
     provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { exact_sweep_solids({ name, move made => check_made(name, made)? })? }
 }
 
-test "the curves agree with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } {
-        check_shape("curves", badbloodcad.curves_shape(arc_curves())?)?
-        check_shape("largest_curve", badbloodcad.curves_shape(arc_curves(), largest: true)?)?
-        check_shape("spline", badbloodcad.curves_shape(spline_curves())?)?
-        check_shape("many_points", badbloodcad.curves_shape([.Points(wave_points(), true)])?)?
-        check_numbers("fits", fit_numbers()?)?
-    }
+test "the shape from arcs and lines agrees with Python" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { check_shape("curves", badbloodcad.curves_shape(arc_curves())?)? }
 }
 
-test "the sweeps agree with Python in the mesh kernel" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } {
-        sweep_solids({ name, move made => check_made(name, made)? })?
-        check_made("sweep_tube", try { swept_tube()? })?
-    }
+test "the largest shape from arcs and lines agrees with Python" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { check_shape("largest_curve", badbloodcad.curves_shape(arc_curves(), largest: true)?)? }
 }
+
+test "the shape from a spline agrees with Python" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { check_shape("spline", badbloodcad.curves_shape(spline_curves())?)? }
+}
+
+test "the shape from a curve with many points agrees with Python" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { check_shape("many_points", badbloodcad.curves_shape([.Points(wave_points(), true)])?)? }
+}
+
+test "the curves that the search finds agree with Python" { provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { check_numbers("fits", fit_numbers()?)? } }

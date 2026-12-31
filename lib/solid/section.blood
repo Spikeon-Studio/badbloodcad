@@ -1,0 +1,95 @@
+/// The cut of a solid with a plane, as a flat shape.
+namespace badbloodcad
+
+priv const UP: (f64, f64, f64) = (0.0, 0.0, 1.0)
+
+pub struct Section {
+    pub normal: (f64, f64, f64) = UP
+    pub origin: (f64, f64, f64) = ORIGIN
+    pub x_axis: Option<(f64, f64, f64)> = .None
+}
+
+/// The cut of the solid with the plane through `origin` that is square to `normal`. The point `origin` goes to (0, 0).
+/// The x axis of the shape points along `x_axis`. The default is the world x axis, or y if `normal` is near x.
+pub fn Solid.section(a: Solid, plane: Section = Section {}) -> Shape needs { Kernel } fails { Error } {
+    let n = unit(plane.normal)?
+    let x_axis = plane.x_axis ?? if std.f64.abs(n.0) < 0.9 { (1.0, 0.0, 0.0) } else { (0.0, 1.0, 0.0) }
+    let m = frame(n, Orient { x_axis: .Some(x_axis) })?
+    let o = plane.origin
+    // the opposite of the frame: its rows are the axes
+    let back: Vec<f64> = [-(m[k] * o.0 + m[4 + k] * o.1 + m[8 + k] * o.2) for k in 0..3]
+    Kernel.slice(Kernel.transform(a, [m[0], m[4], m[8], back[0], m[1], m[5], m[9], back[1], m[2], m[6], m[10], back[2]])?, 0.0)?
+}
+
+/// The section of a block of 10 x 4 x 2 mm.
+priv fn section_of_block(plane: Section) -> Shape needs { Kernel } fails { Error } { cube(10.0, 4.0, 2.0)?.section(plane)? }
+
+test "the origin of a section goes to (0, 0) in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(section_of_block(Section { origin: (1.0, 1.0, 1.0) })?.bounds()?, [-1.0, -1.0, 0.0, 9.0, 3.0, 0.0]) }
+}
+
+test "the origin of a section goes to (0, 0) in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(section_of_block(Section { origin: (1.0, 1.0, 1.0) })?.bounds()?, [-1.0, -1.0, 0.0, 9.0, 3.0, 0.0]) }
+}
+
+test "the y axis of a section along y points along -z in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(section_of_block(Section { normal: (0.0, 2.0, 0.0), origin: (0.0, 1.0, 0.0) })?.bounds()?, [0.0, -2.0, 0.0, 10.0, 0.0, 0.0])
+    }
+}
+
+test "the y axis of a section along y points along -z in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(section_of_block(Section { normal: (0.0, 2.0, 0.0), origin: (0.0, 1.0, 0.0) })?.bounds()?, [0.0, -2.0, 0.0, 10.0, 0.0, 0.0])
+    }
+}
+
+test "the x axis of a section near x is the world y axis in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(section_of_block(Section { normal: (1.0, 0.0, 0.0), origin: (5.0, 0.0, 0.0) })?.bounds()?, [0.0, 0.0, 0.0, 4.0, 2.0, 0.0])
+    }
+}
+
+test "the x axis of a section near x is the world y axis in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(section_of_block(Section { normal: (1.0, 0.0, 0.0), origin: (5.0, 0.0, 0.0) })?.bounds()?, [0.0, 0.0, 0.0, 4.0, 2.0, 0.0])
+    }
+}
+
+/// The section along x of the same block, with the world z axis as the x axis of the shape.
+priv fn section_turned() -> Shape needs { Kernel } fails { Error } {
+    section_of_block(Section { normal: (1.0, 0.0, 0.0), origin: (5.0, 0.0, 0.0), x_axis: .Some((0.0, 0.0, 1.0)) })?
+}
+
+test "x_axis turns the shape of a section in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(section_turned()?.bounds()?, [0.0, -4.0, 0.0, 2.0, 0.0, 0.0]) }
+}
+
+test "x_axis turns the shape of a section in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(section_turned()?.bounds()?, [0.0, -4.0, 0.0, 2.0, 0.0, 0.0]) }
+}
+
+test "a section of a block is exact in the exact kernel" { provide { Kernel.Exact } { assert section_turned()?.is_exact()? } }
+test "a section of a block is not exact in the mesh kernel" { provide { Kernel.Mesh } { assert !section_turned()?.is_exact()? } }
+
+test "a section above a block is empty in the exact kernel" {
+    provide { Kernel.Exact } { assert section_of_block(Section { origin: (0.0, 0.0, 9.0) })?.is_empty()? }
+}
+
+test "a section above a block is empty in the mesh kernel" {
+    provide { Kernel.Mesh } { assert section_of_block(Section { origin: (0.0, 0.0, 9.0) })?.is_empty()? }
+}
+
+test "a sloped section of a post is an ellipse in the exact kernel" {
+    provide { Kernel.Exact } {
+        let post = cylinder(h: 40.0, r: 3.0, center: true)?
+        assert near(post.section(normal: (0.0, 1.0, 1.0))?.area()?, std.f64.sqrt(2.0) * disc_area(3.0))
+    }
+}
+
+test "a sloped section of a post is an ellipse in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let post = cylinder(h: 40.0, r: 3.0, center: true)?
+        assert near(post.section(normal: (0.0, 1.0, 1.0))?.area()?, std.f64.sqrt(2.0) * disc_area(3.0))
+    }
+}

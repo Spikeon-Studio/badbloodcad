@@ -1,0 +1,38 @@
+/// STEP files of solids.
+namespace badbloodcad
+
+/// The STEP file as bytes. The solid must be exact.
+pub fn Solid.step(a: Solid) -> Vec<u8> needs { Kernel } fails { Error } { Kernel.step(a)? }
+
+/// The STEP file of an assembly. Each part keeps its name and its color. Each part must be exact.
+pub fn step_assembly(name: str, parts: Vec<Part>) -> Vec<u8> needs { Kernel } fails { Error } {
+    Kernel.step_assembly(name, parts)?
+}
+
+/// The solid of a STEP file, in mm. A file with many solids gives one solid with many bodies.
+pub fn read_step(bytes: Vec<u8>) -> Solid needs { Kernel } fails { Error } { Kernel.read_step(bytes)? }
+
+test "the exact kernel writes a STEP file" {
+    provide { Kernel.Exact } { assert std.text.from_utf8(cube(1.0, 1.0, 1.0)?.step()?)?.starts_with("ISO-10303-21;") }
+}
+
+/// The STEP file of an assembly with one part.
+priv fn step_of_one() -> Vec<u8> needs { Kernel } fails { Error } { step_assembly("two", [Part { name: "one", solid: cube(1.0, 1.0, 1.0)? }])? }
+
+test "the STEP file of an assembly has the name of each part" {
+    provide { Kernel.Exact } { assert std.text.from_utf8(step_of_one()?)?.contains("'one'") }
+}
+
+test "the STEP file of an assembly has the name of the assembly" {
+    provide { Kernel.Exact } { assert std.text.from_utf8(step_of_one()?)?.contains("'two'") }
+}
+
+test "read_step gives the solid of a STEP file back" {
+    provide { Kernel.Exact } { assert is_box(read_step(cube(1.0, 2.0, 3.0)?.step()?)?.bounds()?, [0.0, 0.0, 0.0, 1.0, 2.0, 3.0]) }
+}
+
+test "the mesh kernel can not write a STEP file" { provide { Kernel.Mesh } { assert refused_because(try cube(1.0, 1.0, 1.0)?.step()) == "step: the solid is not exact (a mesh made it), so it can not be a STEP file" } }
+
+test "the mesh kernel can not write the STEP file of an assembly" {
+    provide { Kernel.Mesh } { assert refused_because(try step_of_one()) == "step: the part 'one' is not exact (a mesh made it), so it can not be a STEP file" }
+}

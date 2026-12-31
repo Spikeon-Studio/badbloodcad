@@ -17,95 +17,96 @@ pub fn square(x: f64, y: f64, options: BlockOptions = BlockOptions {}) -> Shape 
     polygon([(x0, y0), (x0 + x, y0), (x0 + x, y0 + y), (x0, y0 + y)])?
 }
 
-@derive(Copy)
-pub struct Filled {
-    pub fill: Fill = .EvenOdd
-    /// Points that stand for a curve become arcs, not more than 0.005 mm from the points. A sharp corner stays. This is only
-    /// for the fill rule `EvenOdd`, and the mesh kernel does not use it.
-    pub smooth: bool = false
+test "an empty flat shape is empty in the exact kernel" {
+    provide { Kernel.Exact } { assert empty_shape()?.is_empty()? }
 }
 
-pub fn polygon(points: Vec<(f64, f64)>, options: Filled = Filled {}) -> Shape needs { Kernel } fails { Error } {
-    polygons([points.clone()], options)?
+test "an empty flat shape is empty in the mesh kernel" {
+    provide { Kernel.Mesh } { assert empty_shape()?.is_empty()? }
 }
 
-/// A shape from many outlines. With the default fill rule, a loop inside another loop is a hole.
-pub fn polygons(loops: Vec<Vec<(f64, f64)>>, options: Filled = Filled {}) -> Shape needs { Kernel } fails { Error } {
-    if options.smooth && options.fill != .EvenOdd { fail Error { op: "polygons", message: "smooth is only for the fill rule EvenOdd" } }
-    if options.smooth { Kernel.flat_smooth(loops)? } else { Kernel.flat_polygons(loops, options.fill)? }
+test "a circle with a radius has the area of a disc in the exact kernel" {
+    provide { Kernel.Exact } { assert near(circle(r: 2.0)?.area()?, disc_area(2.0)) }
 }
 
-/// Join many shapes.
-pub fn union_shapes(items: Vec<Shape>) -> Shape needs { Kernel } fails { Error } {
-    let out = Kernel.flat_empty()?
-    for s in items { out = Kernel.flat_boolean(out, s, .Add)? }
-    out
+test "a circle with a radius has the area of a disc in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(circle(r: 2.0)?.area()?, disc_area(2.0)) }
 }
 
-priv fn check_circle() needs { Kernel, Engine } fails { Error } {
-    let a = circle(r: 2.0)?
-    assert near(a.area()?, disc_area(2.0)) && is_box(a.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 0.0])
-    assert near(circle(d: 4.0)?.area()?, a.area()?) && near(circle(d: 1.0, r: 2.0)?.area()?, a.area()?)
-    assert near(circle(r: 2.0, segments: 16)?.area()?, disc_area(2.0, 16.0))
-    // the sides of the outer polygon touch the true circle
-    let around = circle(r: 2.0, segments: 8, outer: true)?
-    assert near(around.area()?, if Engine.is_exact() { disc_area(2.0) } else { 32.0 * std.f64.tan(std.f64.PI / 8.0) })
-    assert is_box(around.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 0.0])
+test "a circle has its center at (0, 0) in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(circle(r: 2.0)?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 0.0]) }
 }
 
-test "a circle has its center at (0, 0)" {
-    provide { Kernel.Exact } { check_circle()? }
-    provide { Kernel.Mesh } { check_circle()? }
+test "a circle has its center at (0, 0) in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(circle(r: 2.0)?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 0.0]) }
 }
 
-priv fn check_square() needs { Kernel } fails { Error } {
-    let a = square(2.0, 3.0)?
-    assert near(a.area()?, 6.0) && is_box(a.bounds()?, [0.0, 0.0, 0.0, 2.0, 3.0, 0.0])
-    assert is_box(square(2.0, 3.0, center: true)?.bounds()?, [-1.0, -1.5, 0.0, 1.0, 1.5, 0.0])
+test "a circle with the diameter 4 has the radius 2 in the exact kernel" {
+    provide { Kernel.Exact } { assert near(circle(d: 4.0)?.area()?, disc_area(2.0)) }
 }
 
-test "a square starts at (0, 0), or has its center there" {
-    provide { Kernel.Exact } { check_square()? }
-    provide { Kernel.Mesh } { check_square()? }
+test "a circle with the diameter 4 has the radius 2 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(circle(d: 4.0)?.area()?, disc_area(2.0)) }
 }
 
-priv fn check_polygons() needs { Kernel } fails { Error } {
-    assert near(polygon([(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)])?.area()?, 6.0)
-    assert near(polygon([(0.0, 0.0), (0.0, 3.0), (4.0, 0.0)])?.area()?, 6.0)
-    let frame = polygons([[(0.0, 0.0), (9.0, 0.0), (9.0, 9.0), (0.0, 9.0)], [(1.0, 1.0), (8.0, 1.0), (8.0, 8.0), (1.0, 8.0)]])?
-    assert near(frame.area()?, 32.0) && frame.to_polygons()?.len() == 2
-    assert empty_shape()?.is_empty()? && polygons([])?.is_empty()?
+test "a circle uses its radius if the caller also gives a diameter in the exact kernel" {
+    provide { Kernel.Exact } { assert near(circle(d: 1.0, r: 2.0)?.area()?, disc_area(2.0)) }
 }
 
-priv fn check_fill() needs { Kernel, Engine } fails { Error } {
-    // two squares with an overlap of 4 mm2. The second list has its square 2 clockwise
-    let same: Vec<Vec<(f64, f64)>> = [box_loop(0.0, 0.0, 2.0), box_loop(2.0, 2.0, 2.0)]
-    let back: Vec<(f64, f64)> = [(4.0, 0.0), (0.0, 0.0), (0.0, 4.0), (4.0, 4.0)]
-    let mixed: Vec<Vec<(f64, f64)>> = [box_loop(0.0, 0.0, 2.0), back.clone()]
-    assert near(polygons(same)?.area()?, 24.0) && near(polygons(same, fill: .NonZero)?.area()?, 28.0)
-    assert near(polygons(same, fill: .Positive)?.area()?, 28.0) && polygons(same, fill: .Negative)?.is_empty()?
-    assert near(polygons(mixed, fill: .Positive)?.area()?, 12.0) && near(polygons(mixed, fill: .Negative)?.area()?, 12.0)
-    assert near(polygon(back, fill: .Negative)?.area()?, 16.0) && polygon(back, fill: .Positive)?.is_empty()?
-    assert polygons(same, fill: .NonZero)?.is_exact()? == Engine.is_exact()
+test "a circle uses its radius if the caller also gives a diameter in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(circle(d: 1.0, r: 2.0)?.area()?, disc_area(2.0)) }
 }
 
-test "the fill rules" {
-    provide { Kernel.Exact } { check_fill()? }
-    provide { Kernel.Mesh } { check_fill()? }
+test "a circle with 16 segments is a true circle in the exact kernel" {
+    provide { Kernel.Exact } { assert near(circle(r: 2.0, segments: 16)?.area()?, disc_area(2.0, 16.0)) }
 }
 
-test "polygons in each direction, with a hole, and with nothing" {
-    provide { Kernel.Exact } { check_polygons()? }
-    provide { Kernel.Mesh } { check_polygons()? }
+test "a circle with 16 segments is a polygon with 16 sides in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(circle(r: 2.0, segments: 16)?.area()?, disc_area(2.0, 16.0)) }
 }
 
-priv fn check_union() needs { Kernel } fails { Error } {
-    let a = square(2.0, 2.0)?
-    assert near(union_shapes([a, a.translate(x: 1.0)?, a.translate(x: 10.0)?])?.area()?, 10.0)
-    assert union_shapes([])?.is_empty()?
+test "an outer circle is the usual circle in the exact kernel" {
+    provide { Kernel.Exact } { assert near(circle(r: 2.0, segments: 8, outer: true)?.area()?, disc_area(2.0)) }
 }
 
-test "union_shapes joins shapes" {
-    provide { Kernel.Exact } { check_union()? }
-    provide { Kernel.Mesh } { check_union()? }
+test "the sides of an outer circle touch the true circle in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert near(circle(r: 2.0, segments: 8, outer: true)?.area()?, 32.0 * std.f64.tan(std.f64.PI / 8.0))
+    }
+}
+
+test "an outer circle has the box of the true circle in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(circle(r: 2.0, segments: 8, outer: true)?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 0.0])
+    }
+}
+
+test "an outer circle has the box of the true circle in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(circle(r: 2.0, segments: 8, outer: true)?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 0.0])
+    }
+}
+
+test "a square has the area of its two sizes in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(2.0, 3.0)?.area()?, 6.0) }
+}
+
+test "a square has the area of its two sizes in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(2.0, 3.0)?.area()?, 6.0) }
+}
+
+test "a square starts at (0, 0) in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(square(2.0, 3.0)?.bounds()?, [0.0, 0.0, 0.0, 2.0, 3.0, 0.0]) }
+}
+
+test "a square starts at (0, 0) in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(square(2.0, 3.0)?.bounds()?, [0.0, 0.0, 0.0, 2.0, 3.0, 0.0]) }
+}
+
+test "a square can have its center at (0, 0) in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(square(2.0, 3.0, center: true)?.bounds()?, [-1.0, -1.5, 0.0, 1.0, 1.5, 0.0]) }
+}
+
+test "a square can have its center at (0, 0) in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(square(2.0, 3.0, center: true)?.bounds()?, [-1.0, -1.5, 0.0, 1.0, 1.5, 0.0]) }
 }

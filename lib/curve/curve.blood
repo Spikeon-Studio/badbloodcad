@@ -32,14 +32,14 @@ priv struct Records {
     priv values: Vec<f64>
 }
 
-const LINE: i32 = 0
-const ARC: i32 = 1
-const CIRCLE: i32 = 2
-const SPLINE: i32 = 3
-const SMOOTH: i32 = 4
-const THROUGH: i32 = 5
+priv const LINE: i32 = 0
+priv const ARC: i32 = 1
+priv const CIRCLE: i32 = 2
+priv const SPLINE: i32 = 3
+priv const SMOOTH: i32 = 4
+priv const THROUGH: i32 = 5
 /// The next curve starts new wires.
-const NEXT: i32 = 6
+priv const NEXT: i32 = 6
 
 priv fn add_record(mut r: Records, kind: i32, values: [f64]) {
     r.kinds.push(kind)
@@ -93,28 +93,90 @@ priv fn records(groups: Vec<Vec<Curve>>) -> Records fails { Error } {
     r
 }
 
-test "the numbers of each kind of curve" {
+/// A line and an arc in the first group, and a circle in the second group.
+priv fn curve_two_groups() -> Records fails { Error } {
+    records([[.Line((1.0, 2.0), (3.0, 4.0)), .Arc((5.0, 6.0), 7.0, 0.0, 90.0)], [.Circle((8.0, 9.0), 10.0)]])?
+}
+
+test "the records of two groups of curves have a mark between the groups" {
+    let r = curve_two_groups()?
+    assert r.kinds == [LINE, ARC, NEXT, CIRCLE]
+}
+
+test "each curve record has the place of its first number" {
+    let r = curve_two_groups()?
+    assert r.places == [0, 4, 9, 9]
+}
+
+test "the records of a line, an arc, and a circle have their points, their radius, and their angles in radians" {
     let half = std.f64.PI / 2.0
-    let r = records([[.Line((1.0, 2.0), (3.0, 4.0)), .Arc((5.0, 6.0), 7.0, 0.0, 90.0)], [.Circle((8.0, 9.0), 10.0)]])?
-    assert r.kinds == [LINE, ARC, NEXT, CIRCLE] && r.places == [0, 4, 9, 9]
+    let r = curve_two_groups()?
     assert r.values == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 0.0, half, 8.0, 9.0, 10.0]
-    let more = records([[.Through((1.0, 2.0), (3.0, 4.0), (5.0, 6.0)), .Smooth([(1.0, 1.0), (2.0, 2.0)], 0.1)]])?
-    assert more.kinds == [THROUGH, SMOOTH] && more.values == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.1, 2.0, 1.0, 1.0, 2.0, 2.0]
-    // an arc that ends before its start goes around
+}
+
+/// An arc through three points and a smooth curve with a tolerance of 0.1.
+priv fn curve_through_and_smooth() -> Records fails { Error } {
+    records([[.Through((1.0, 2.0), (3.0, 4.0), (5.0, 6.0)), .Smooth([(1.0, 1.0), (2.0, 2.0)], 0.1)]])?
+}
+
+test "the records of an arc through three points and of a smooth curve have different kinds" {
+    let more = curve_through_and_smooth()?
+    assert more.kinds == [THROUGH, SMOOTH]
+}
+
+test "the records of a smooth curve have the tolerance and the number of points before the points" {
+    let more = curve_through_and_smooth()?
+    assert more.values == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.1, 2.0, 1.0, 1.0, 2.0, 2.0]
+}
+
+test "the record of an arc that ends before its start goes around" {
     assert records([[.Arc((0.0, 0.0), 1.0, 90.0, 0.0)]])?.values[4] == 2.0 * std.f64.PI
+}
+
+test "the records of three closed points are three lines" {
     assert records([[.Points([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)], true)]])?.kinds == [LINE, LINE, LINE]
 }
 
-test "a spline with a wrong number of knots or weights is an error" {
+test "the records of three open points are two lines" {
+    assert records([[.Points([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)], false)]])?.kinds == [LINE, LINE]
+}
+
+/// A line of 5 mm as a spline with these weights.
+priv fn curve_line_spline(weights: Vec<f64>) -> Spline {
+    Spline { degree: 1, knots: [0.0, 0.0, 1.0, 1.0], points: [(0.0, 0.0), (5.0, 0.0)], weights: weights.clone() }
+}
+
+test "the record of a spline has its degree, its counts, its knots, and its points" {
     let line = Spline { degree: 1, knots: [0.0, 0.0, 1.0, 1.0], points: [(0.0, 0.0), (5.0, 0.0)] }
     let r = records([[.Spline(line)]])?
     assert r.values == [1.0, 4.0, 2.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 5.0, 0.0]
-    let weighted = Spline { degree: 1, knots: [0.0, 0.0, 1.0, 1.0], points: [(0.0, 0.0), (5.0, 0.0)], weights: [1.0, 2.0] }
-    let w = records([[.Spline(weighted)]])?.values
-    assert w[3] == 1.0 && w[13] == 2.0
+}
+
+test "the record of a spline with different weights has the mark for weights" {
+    let w = records([[.Spline(curve_line_spline([1.0, 2.0]))]])?.values
+    assert w[3] == 1.0
+}
+
+test "the record of a spline with only the weight 1 has no mark for weights" {
+    let w = records([[.Spline(curve_line_spline([1.0, 1.0]))]])?.values
+    assert w[3] == 0.0
+}
+
+test "the record of a spline has the weights after the points" {
+    let w = records([[.Spline(curve_line_spline([1.0, 2.0]))]])?.values
+    assert w[13] == 2.0
+}
+
+test "a spline with too few knots is an error" {
     let short = Spline { degree: 2, knots: [0.0, 0.0, 1.0, 1.0], points: [(0.0, 0.0), (5.0, 0.0)] }
     assert refused_because(try records([[.Spline(short)]])).contains("the number of knots")
-    let light = Spline { degree: 1, knots: [0.0, 0.0, 1.0, 1.0], points: [(0.0, 0.0), (5.0, 0.0)], weights: [1.0] }
+}
+
+test "a spline with two points and one weight is an error" {
+    let light = curve_line_spline([1.0])
     assert refused_because(try records([[.Spline(light)]])).contains("one weight for each point")
+}
+
+test "a smooth curve through one point is an error" {
     assert refused_because(try records([[.Smooth([(0.0, 0.0)], 0.1)]])).contains("two or more points")
 }

@@ -1,8 +1,8 @@
 /// The parts of `src/partgrimoire/shell.py`.
 namespace parity
 
-const PLAN: [(f64, f64); 6] = [(0.0, 0.0), (90.0, 0.0), (110.0, 30.0), (90.0, 60.0), (40.0, 70.0), (0.0, 50.0)]
-const BOSSES: [(f64, f64); 3] = [(9.0, 9.0), (80.0, 12.0), (45.0, 58.0)]
+priv const PLAN: [(f64, f64); 6] = [(0.0, 0.0), (90.0, 0.0), (110.0, 30.0), (90.0, 60.0), (40.0, 70.0), (0.0, 50.0)]
+priv const BOSSES: [(f64, f64); 3] = [(9.0, 9.0), (80.0, 12.0), (45.0, 58.0)]
 
 priv fn plan() -> badbloodcad.Shape needs { badbloodcad.Kernel } fails { badbloodcad.Error } {
     let points: Vec<(f64, f64)> = []
@@ -52,7 +52,5 @@ priv fn shell_parts() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs
     check_shape("pocket", pocket()?)?
 }
 
-test "the shell agrees with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { shell_parts()? }
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { shell_parts()? }
-}
+test "the parts of the shell agree with Python in the exact kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { shell_parts()? } }
+test "the parts of the shell agree with Python in the mesh kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { shell_parts()? } }

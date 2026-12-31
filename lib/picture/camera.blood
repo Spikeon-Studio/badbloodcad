@@ -31,24 +31,80 @@ priv fn seen(c: Camera, p: (f64, f64, f64)) -> (f64, f64, f64) {
     (dot3(v, c.right) * depth, dot3(v, c.up) * depth, depth)
 }
 
-test "the directions of the camera" {
-    let b = Bounds { x0: 0.0, y0: 0.0, z0: 0.0, x1: 4.0, y1: 2.0, z1: 2.0 }
-    // from the front: x goes to the right, and z goes up
-    let front = camera_at(b, 0.0, -90.0)
-    assert front.center == (2.0, 1.0, 1.0) && near(front.distance, 36.36)
-    assert length(minus3(front.right, (1.0, 0.0, 0.0))) < 1e-12 && length(minus3(front.up, (0.0, 0.0, 1.0))) < 1e-12
-    assert length(minus3(front.back, (0.0, -1.0, 0.0))) < 1e-12
-    // from the top
-    let top = camera_at(b, 90.0, -90.0)
-    assert length(minus3(top.up, (0.0, 1.0, 0.0))) < 1e-12 && length(minus3(top.back, (0.0, 0.0, 1.0))) < 1e-12
-    // the longest side of the box gives the distance, in each of the three directions
+/// The camera for a box of 4 x 2 x 2.
+priv fn camera_of_box(elev: f64, azim: f64) -> Camera {
+    camera_at(Bounds { x0: 0.0, y0: 0.0, z0: 0.0, x1: 4.0, y1: 2.0, z1: 2.0 }, elev, azim)
+}
+
+test "the camera looks at the center of the box" {
+    let front = camera_of_box(0.0, -90.0)
+    assert front.center == (2.0, 1.0, 1.0)
+}
+
+test "the distance of the camera is 18.18 times half of the longest side if this side is in x" {
+    let front = camera_of_box(0.0, -90.0)
+    assert near(front.distance, 36.36)
+}
+
+test "the distance of the camera is 18.18 times half of the longest side if this side is in y" {
     assert near(camera_at(Bounds { x0: 3.0, y0: 1.0, z0: 0.0, x1: 4.0, y1: 5.0, z1: 2.0 }, 0.0, 0.0).distance, 36.36)
+}
+
+test "the distance of the camera is 18.18 times half of the longest side if this side is in z" {
     assert near(camera_at(Bounds { x0: 3.0, y0: 1.0, z0: 1.0, x1: 4.0, y1: 3.0, z1: 5.0 }, 0.0, 0.0).distance, 36.36)
 }
 
-test "a point near the camera is larger" {
-    let c = camera_at(Bounds { x0: -1.0, y0: -1.0, z0: -1.0, x1: 1.0, y1: 1.0, z1: 1.0 }, 0.0, -90.0)
-    let (middle, near_one, far_one) = (seen(c, (0.0, 0.0, 0.0)), seen(c, (1.0, -1.0, 1.0)), seen(c, (1.0, 1.0, 1.0)))
-    assert middle == (0.0, 0.0, 1.0) && near_one.0 > 1.0 && near_one.2 > 1.0 && far_one.0 < 1.0 && far_one.2 < 1.0
+test "the camera at the front has +x at the right" {
+    let front = camera_of_box(0.0, -90.0)
+    assert length(minus3(front.right, (1.0, 0.0, 0.0))) < 1e-12
+}
+
+test "the camera at the front has +z at the top" {
+    let front = camera_of_box(0.0, -90.0)
+    assert length(minus3(front.up, (0.0, 0.0, 1.0))) < 1e-12
+}
+
+test "the camera at the front is on the side of -y" {
+    let front = camera_of_box(0.0, -90.0)
+    assert length(minus3(front.back, (0.0, -1.0, 0.0))) < 1e-12
+}
+
+test "the camera above the box has +y at the top" {
+    let top = camera_of_box(90.0, -90.0)
+    assert length(minus3(top.up, (0.0, 1.0, 0.0))) < 1e-12
+}
+
+test "the camera above the box is on the side of +z" {
+    let top = camera_of_box(90.0, -90.0)
+    assert length(minus3(top.back, (0.0, 0.0, 1.0))) < 1e-12
+}
+
+/// The position of a point for the camera at the front of a cube of 2 mm around (0, 0, 0).
+priv fn camera_sees(p: (f64, f64, f64)) -> (f64, f64, f64) {
+    seen(camera_at(Bounds { x0: -1.0, y0: -1.0, z0: -1.0, x1: 1.0, y1: 1.0, z1: 1.0 }, 0.0, -90.0), p)
+}
+
+test "the camera sees the center of the box at (0, 0) with the depth 1" {
+    let middle = camera_sees((0.0, 0.0, 0.0))
+    assert middle == (0.0, 0.0, 1.0)
+}
+
+test "the camera sees a near point larger and with a larger depth" {
+    let near_one = camera_sees((1.0, -1.0, 1.0))
+    assert near_one.0 > 1.0 && near_one.2 > 1.0
+}
+
+test "the camera at a distance of 18.18 mm sees a point that is 1 mm nearer with the scale 18.18 / 17.18" {
+    let near_one = camera_sees((1.0, -1.0, 1.0))
+    assert near(near_one.0, 18.18 / 17.18) && near(near_one.2, 18.18 / 17.18)
+}
+
+test "the camera sees a far point smaller and with a smaller depth" {
+    let far_one = camera_sees((1.0, 1.0, 1.0))
+    assert far_one.0 < 1.0 && far_one.2 < 1.0
+}
+
+test "the camera has the same scale for x and y" {
+    let near_one = camera_sees((1.0, -1.0, 1.0))
     assert near(near_one.0, near_one.1)
 }

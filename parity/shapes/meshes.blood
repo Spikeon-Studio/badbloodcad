@@ -87,20 +87,34 @@ priv fn mesh_numbers() -> Vec<f64> needs { badbloodcad.Kernel } fails { badblood
     out
 }
 
-priv fn check_meshes() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { badbloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
-    mesh_solids({ name, move made => check_made(name, made)? })?
-    mesh_shapes({ name, move made => check_flat_made(name, made)? })?
-    check_numbers("mesh", mesh_numbers()?)?
+test "the solids from hulls, planes, and level sets agree with Python in the exact kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { mesh_solids({ name, move made => check_made(name, made)? })? }
 }
 
-test "the hulls, the sections, and the level sets agree with Python in the exact kernel" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { check_meshes()? }
+test "the solids from hulls, planes, and level sets agree with Python in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { mesh_solids({ name, move made => check_made(name, made)? })? }
 }
 
-test "the hulls, the sections, and the level sets agree with Python in the mesh kernel" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } {
-        check_meshes()?
-        mesh_only_solids({ name, move made => check_made(name, made)? })?
-        mesh_only_shapes({ name, move made => check_flat_made(name, made)? })?
-    }
+test "the flat shapes from hulls and sections agree with Python in the exact kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { mesh_shapes({ name, move made => check_flat_made(name, made)? })? }
+}
+
+test "the flat shapes from hulls and sections agree with Python in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { mesh_shapes({ name, move made => check_flat_made(name, made)? })? }
+}
+
+test "the distances, the counts, and the areas agree with Python in the exact kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { check_numbers("mesh", mesh_numbers()?)? }
+}
+
+test "the distances, the counts, and the areas agree with Python in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { check_numbers("mesh", mesh_numbers()?)? }
+}
+
+test "the threads, the outer circles, and the round ends agree with Python in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { mesh_only_solids({ name, move made => check_made(name, made)? })? }
+}
+
+test "the fill rules, a simple circle, and a long miter agree with Python in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { mesh_only_shapes({ name, move made => check_flat_made(name, made)? })? }
 }

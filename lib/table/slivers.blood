@@ -1,0 +1,59 @@
+/// Remove the loops with no area from the view of a mesh.
+namespace badbloodcad
+
+/// A loop that is narrower than this has no area in the model. The view of a mesh can have such loops, because two
+/// edges that are at the same place do not have the same numbers.
+priv const SLIVER: f64 = 1e-6
+
+priv fn is_sliver(points: Vec<(f64, f64)>) -> bool {
+    let around: f64 = 0.0
+    for i in 0..points.len() {
+        let (a, b) = (points[i], points[(i + 1) % points.len()])
+        around += std.f64.hypot(b.0 - a.0, b.1 - a.1)
+    }
+    2.0 * std.f64.abs(signed_area(points)) <= SLIVER * around
+}
+
+/// The same shape without the loops that have no area. The function owns `s`.
+priv fn without_slivers(s: FlatMan) -> FlatMan needs { Manifold } {
+    let loops = loops_of(s)
+    if !loops.any({ l => is_sliver(l) }) { return s }
+    Manifold.flat_free(s)
+    flat_from([l.clone() for l in loops if !is_sliver(l)], POSITIVE)
+}
+
+/// A triangle that is 0.1 mm long and 0.0000005 mm wide.
+priv const SLIVER_LOOP: [(f64, f64); 3] = [(20.0, 0.0), (20.1, 0.0), (20.1, 5e-7)]
+
+/// The outline of a block of 10 mm.
+priv const SLIVER_BLOCK: [(f64, f64); 4] = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+
+/// A hole of 1 x 0.001 mm.
+priv const SLIVER_HOLE: [(f64, f64); 4] = [(2.0, 2.0), (2.0, 2.001), (3.0, 2.001), (3.0, 2.0)]
+
+test "a loop that is narrower than the limit is a sliver" { assert is_sliver(SLIVER_LOOP.to_vec()) }
+test "a loop with an area is not a sliver" { assert !is_sliver(SLIVER_BLOCK.to_vec()) }
+test "a hole that is wider than the limit is not a sliver" { assert !is_sliver(SLIVER_HOLE.to_vec()) }
+
+/// The number of loops and the area, before and after `without_slivers`, of these loops.
+priv fn slivers_removed(loops: Vec<Vec<(f64, f64)>>) -> (u64, u64, f64) needs { Manifold } {
+    let s = flat_from(loops, POSITIVE)
+    let before = loops_of(s).len()
+    let clean = without_slivers(s)
+    defer Manifold.flat_free(clean)
+    (before, loops_of(clean).len(), Manifold.flat_area(clean))
+}
+
+test "without_slivers removes only the loop that has no area" {
+    provide { Manifold } {
+        let (before, after, area) = slivers_removed([SLIVER_BLOCK.to_vec(), SLIVER_HOLE.to_vec(), SLIVER_LOOP.to_vec()])
+        assert before == 3 && after == 2 && near(area, 99.999)
+    }
+}
+
+test "without_slivers does not change a shape with no slivers" {
+    provide { Manifold } {
+        let (before, after, area) = slivers_removed([SLIVER_BLOCK.to_vec(), SLIVER_HOLE.to_vec()])
+        assert before == 2 && after == 2 && near(area, 99.999)
+    }
+}

@@ -42,21 +42,64 @@ priv fn clearance(loops: Vec<Vec<(f64, f64)>>, p: (f64, f64), along: (f64, f64),
     low
 }
 
-test "the largest disc in a rectangle with a hole" {
+/// A rectangle of 20 x 6 mm with a hole of 2 x 2 mm in its middle.
+priv fn clearance_loops() -> Vec<Vec<(f64, f64)>> {
     let block: Vec<(f64, f64)> = [(0.0, 0.0), (20.0, 0.0), (20.0, 6.0), (0.0, 6.0)]
     let hole: Vec<(f64, f64)> = [(9.0, 2.0), (9.0, 4.0), (11.0, 4.0), (11.0, 2.0)]
-    let loops: Vec<Vec<(f64, f64)>> = [block, hole]
-    assert is_inside(loops, (1.0, 1.0)) && !is_inside(loops, (10.0, 3.0)) && !is_inside(loops, (21.0, 1.0))
-    assert near(outline_distance(loops, (5.0, 1.0)), 1.0) && near(outline_distance(loops, (8.0, 3.0)), 1.0)
+    [block, hole]
+}
+
+test "a point between the outline and the hole is inside the loops" {
+    let loops = clearance_loops()
+    assert is_inside(loops, (1.0, 1.0))
+}
+
+test "a point in the hole is not inside the loops" {
+    let loops = clearance_loops()
+    assert !is_inside(loops, (10.0, 3.0))
+}
+
+test "a point at the right of the outline is not inside the loops" {
+    let loops = clearance_loops()
+    assert !is_inside(loops, (21.0, 1.0))
+}
+
+test "the outline distance of a point near a side is the distance to that side" {
+    let loops = clearance_loops()
+    assert near(outline_distance(loops, (5.0, 1.0)), 1.0)
+}
+
+test "the outline distance of a point near the hole is the distance to the hole" {
+    let loops = clearance_loops()
+    assert near(outline_distance(loops, (8.0, 3.0)), 1.0)
+}
+
+test "the outline distance of a point outside a corner is the distance to the corner" {
+    let loops = clearance_loops()
     assert near(outline_distance(loops, (23.0, 10.0)), 5.0)
-    // half of the height, then half of the space below the hole, and the limit
+}
+
+test "the clearance at a side of a rectangle is half of its height" {
+    let loops = clearance_loops()
     assert std.f64.abs(clearance(loops, (4.0, 0.0), (1.0, 0.0), 5.0) - 3.0) < 0.01
+}
+
+test "the clearance at a side below a hole is half of the space between them" {
+    let loops = clearance_loops()
     assert std.f64.abs(clearance(loops, (10.0, 0.0), (1.0, 0.0), 5.0) - 1.0) < 0.01
+}
+
+test "the clearance at the side of a hole is half of the space to the outline" {
+    let loops = clearance_loops()
     assert std.f64.abs(clearance(loops, (10.0, 2.0), (1.0, 0.0), 5.0) - 1.0) < 0.01
+}
+
+test "the clearance is not more than the limit, also for the other direction of the outline" {
+    let loops = clearance_loops()
     assert clearance(loops, (4.0, 0.0), (-1.0, 0.0), 2.0) == 2.0
 }
 
-test "the largest disc at each point of a circle is the circle" {
+test "the clearance at each point of a circle is the radius of the circle" {
     let loops: Vec<Vec<(f64, f64)>> = [on_circle(4.0, 0.0, 355.0, 71)]
     for i in 0..72 {
         let p = loops[0][i]

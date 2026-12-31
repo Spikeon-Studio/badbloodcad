@@ -64,7 +64,5 @@ priv fn rail_parts() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs,
     check_shape("rail_profile", rail_profile()?)?
 }
 
-test "the rail and its nuts agree with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { rail_parts()? }
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { rail_parts()? }
-}
+test "the rail and its nuts agree with Python in the exact kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { rail_parts()? } }
+test "the rail and its nuts agree with Python in the mesh kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { rail_parts()? } }

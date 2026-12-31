@@ -1,51 +1,51 @@
 /// The colors of a part.
 namespace badbloodcad
 
-const DIGITS: str = "0123456789ABCDEF"
-
-priv fn digit(c: u8) -> Option<u64> {
-    if c >= '0' && c <= '9' { return .Some((c - '0').to_u64()) }
-    if c >= 'A' && c <= 'F' { return .Some((c - 'A').to_u64() + 10) }
-    if c >= 'a' && c <= 'f' { return .Some((c - 'a').to_u64() + 10) }
-    .None
-}
-
 priv fn bad_color(color: str) -> Error { Error { op: "color", message: "'$color' is not #RRGGBB" } }
 
 /// `#RRGGBB` or `#RRGGBBAA` in capital letters.
 pub fn checked_color(color: str) -> str fails { Error } {
-    if !color.starts_with("#") || color.len() != 7 && color.len() != 9 { fail bad_color(color) }
-    let out = "#"
-    for i in 1..color.len() {
-        let .Some(v) = digit(color.byte(i)) else { fail bad_color(color) }
-        out.push(DIGITS[v..v + 1])
-    }
-    out
+    let _ = color_bytes(color)?
+    std.text.ascii_upper_str(color)
 }
 
 /// The red, green, and blue values from 0 to 1.
 pub fn color_values(color: str) -> (f64, f64, f64) fails { Error } {
-    let c = checked_color(color)?
-    (color_value(c, 1), color_value(c, 3), color_value(c, 5))
+    let b = color_bytes(color)?
+    (b[0].to_f64() / 255.0, b[1].to_f64() / 255.0, b[2].to_f64() / 255.0)
 }
 
-priv fn color_value(c: str, at: u64) -> f64 {
-    let value = (digit(c.byte(at)) ?? 0) * 16 + (digit(c.byte(at + 1)) ?? 0)
-    value.to_f64() / 255.0
+/// The three or four values of a color.
+priv fn color_bytes(color: str) -> Vec<u8> fails { Error } {
+    if !color.starts_with("#") || color.len() != 7 && color.len() != 9 { fail bad_color(color) }
+    try { std.enc.hex_decode_vec(color[1..])? } catch { _ => fail bad_color(color) }
 }
 
-test "a color becomes capital letters" {
-    assert checked_color("#c9a54a")? == "#C9A54A"
-    assert checked_color("#c9a54aFf")? == "#C9A54AFF"
-    // the first and the last character of each group
+test "checked_color changes the letters of a color to capital letters" { assert checked_color("#c9a54a")? == "#C9A54A" }
+
+test "checked_color keeps the opacity of a color" { assert checked_color("#c9a54aFf")? == "#C9A54AFF" }
+
+test "a color can have the first and the last character of each group: 0, 9, A, F, a, and f" {
     assert checked_color("#09AFaf")? == "#09AFAF"
 }
 
-test "a text that is not a color is an error" {
-    for text in ["", "red", "#12345", "#1234567", "#12345g", "c9a54a0"] { assert (try checked_color(text)) is .Err(_) }
+test "an empty text is not a color" { assert refused_because(try checked_color("")) == "color: '' is not #RRGGBB" }
+
+test "the name of a color is not a color" { assert refused_because(try checked_color("red")) == "color: 'red' is not #RRGGBB" }
+
+test "a color with 5 characters after the # is an error" { assert refused_because(try checked_color("#12345")) == "color: '#12345' is not #RRGGBB" }
+
+test "a color with 7 characters after the # is an error" { assert refused_because(try checked_color("#1234567")) == "color: '#1234567' is not #RRGGBB" }
+
+test "a color with the letter g is an error" { assert refused_because(try checked_color("#12345g")) == "color: '#12345g' is not #RRGGBB" }
+
+test "a color without the # is an error" { assert refused_because(try checked_color("c9a54a0")) == "color: 'c9a54a0' is not #RRGGBB" }
+
+test "the error for an incorrect color has the text of the color" {
+    assert refused_because(try checked_color("red")) == "color: 'red' is not #RRGGBB"
 }
 
-test "the values of a color are from 0 to 1" {
+test "color_values gives the red, the green, and the blue of a color from 0 to 1" {
     let (r, g, b) = color_values("#ff0033")?
     assert r == 1.0 && g == 0.0 && b == 0.2
 }

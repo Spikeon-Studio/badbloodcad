@@ -1,0 +1,154 @@
+/// The solids between two insets of a flat shape.
+namespace badbloodcad
+
+/// One inset of the outline, at its height.
+@derive(Copy)
+priv struct Level {
+    priv u: f64
+    priv z: f64
+    priv shape: Shape
+    priv area: f64
+}
+
+priv fn level_at(a: Shape, u: f64, at: (f64, f64)) -> Level needs { Kernel } fails { Error } {
+    let shape = if at.1 > 1e-9 { Kernel.flat_offset(a, -at.1, OffsetOptions { join: .Round })? } else { a }
+    let area = Kernel.flat_area(shape)?
+    if !(area > 0.0) { fail Error { op: "inset_loft", message: "the shape has no area after an inset of ${at.1} mm" } }
+    Level { u, z: at.0, shape, area }
+}
+
+/// The volume between two levels if the outlines have the same form, as for a part of a cone. This is the smallest volume.
+priv fn least_volume(a: Level, b: Level) -> f64 { cone_volume(std.f64.abs(b.z - a.z), a.area, b.area) }
+
+/// The volume between two levels if the area changes in a straight line. This is the largest volume.
+priv fn band_volume(a: Level, b: Level) -> f64 { 0.5 * (a.area + b.area) * std.f64.abs(b.z - a.z) }
+
+/// The solid between two levels. If OCCT can not make it, this divides it in two parts, up to three times.
+priv fn bands_between(a: Shape, low: Level, high: Level, profile: (f64) -> (f64, f64), limit: f64) -> Vec<Solid> needs { Kernel } fails { Error } {
+    let out: Vec<Solid> = []
+    let work: Vec<(Level, Level, u32)> = [(low, high, 0)]
+    while (try work.pop()) is .Ok((x, y, depth)) {
+        let why = "OCCT gave a wrong volume"
+        match try Kernel.loft_faces([x.shape, y.shape], [x.z, y.z], LoftFaces { ruled: true, limit }) {
+            .Ok(s) => {
+                let volume = s.volume()?
+                if volume >= 0.98 * least_volume(x, y) - 1e-6 && volume <= 1.02 * band_volume(x, y) + 1e-6 {
+                    out.push(s)
+                    continue
+                }
+            }
+            .Err(e) => { why = e.message }
+        }
+        if depth >= 3 { fail Error { op: "inset_loft", message: "can not make the part between z = ${x.z} and z = ${y.z}: $why" } }
+        let u = 0.5 * (x.u + y.u)
+        let middle = level_at(a, u, profile(u))?
+        work.push((middle, y, depth + 1))
+        work.push((x, middle, depth + 1))
+    }
+    out
+}
+
+priv fn joined_bands(bands: Vec<Solid>) -> Solid needs { Kernel } fails { Error } {
+    if bands.len() == 1 { return bands[0] }
+    if Kernel.join_touching(bands)? is .Some(s) { return s }
+    Kernel.fuse_all(bands)?
+}
+
+test "an inset level keeps its place on the profile" {
+    provide { Kernel.Exact } {
+        let l = level_at(square(4.0, 3.0)?, 0.25, (7.0, 1.0))?
+        assert l.u == 0.25
+    }
+}
+
+test "an inset level has the height of the profile" {
+    provide { Kernel.Exact } {
+        let l = level_at(square(4.0, 3.0)?, 0.25, (7.0, 1.0))?
+        assert l.z == 7.0
+    }
+}
+
+test "an inset level has the area after the inset" {
+    provide { Kernel.Exact } {
+        let l = level_at(square(4.0, 3.0)?, 0.25, (7.0, 1.0))?
+        assert near(l.area, 2.0)
+    }
+}
+
+/// A level with this height and this area, and with no shape.
+priv fn inset_level(z: f64, area: f64) -> Level { Level { u: 0.0, z, shape: Shape { id: 0 }, area } }
+
+test "the least volume between two inset levels is the volume of a part of a pyramid" {
+    assert near(least_volume(inset_level(2.0, 25.0), inset_level(5.0, 9.0)), 49.0)
+}
+
+test "the largest volume between two inset levels uses the mean of the areas" {
+    assert near(band_volume(inset_level(2.0, 25.0), inset_level(5.0, 9.0)), 51.0)
+}
+
+test "the volumes between two inset levels are positive if the heights go down" {
+    assert near(least_volume(inset_level(5.0, 25.0), inset_level(2.0, 9.0)), 49.0)
+    assert near(band_volume(inset_level(5.0, 25.0), inset_level(2.0, 9.0)), 51.0)
+}
+
+/// The solids between the levels i and i + 1 of three levels of the plate with the profile `quarter_round`.
+priv fn inset_plate_bands(i: u64) -> Vec<Solid> needs { Kernel } fails { Error } {
+    let plate = inset_loft_plate()?
+    let levels = [level_at(plate, k.to_f64() / 2.0, quarter_round(k.to_f64() / 2.0))? for k in 0..3]
+    bands_between(plate, levels[i], levels[i + 1], quarter_round, 60.0)?
+}
+
+test "the lower inset band of a plate is one solid" {
+    provide { Kernel.Exact } {
+        let low = inset_plate_bands(0)?
+        assert low.len() == 1
+    }
+}
+
+test "the upper inset band of a plate is one solid" {
+    provide { Kernel.Exact } {
+        let high = inset_plate_bands(1)?
+        assert high.len() == 1
+    }
+}
+
+test "two joined inset bands have the volume of the two bands" {
+    provide { Kernel.Exact } {
+        let (low, high) = (inset_plate_bands(0)?, inset_plate_bands(1)?)
+        let both = joined_bands([low[0], high[0]])?
+        assert near(both.volume()?, low[0].volume()? + high[0].volume()?)
+    }
+}
+
+test "two joined inset bands are one body" {
+    provide { Kernel.Exact } {
+        let (low, high) = (inset_plate_bands(0)?, inset_plate_bands(1)?)
+        let both = joined_bands([low[0], high[0]])?
+        assert both.decompose()?.len() == 1
+    }
+}
+
+test "one inset band stays the same solid" {
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert joined_bands([a])? == a
+    }
+}
+
+/// The reason that there are no bands for a square with this limit, if the area of the upper level is incorrect.
+priv fn inset_band_error(limit: f64) -> str needs { Kernel } fails { Error } {
+    let a = square(9.0, 9.0)?
+    let high = Level { u: 1.0, z: 8.0, shape: a, area: 810.0 }
+    refused_because(try bands_between(a, level_at(a, 0.0, (0.0, 0.0))?, high, { u => (8.0 * u, 0.0) }, limit))
+}
+
+// each time, the lower half is good, and the upper half is not
+test "an inset band with a wrong volume is an error after three divisions" {
+    provide { Kernel.Exact } {
+        assert inset_band_error(60.0)? == "inset_loft: can not make the part between z = 7.0 and z = 8.0: OCCT gave a wrong volume"
+    }
+}
+
+test "an inset band stops OCCT at the time limit" {
+    provide { Kernel.Exact } { assert inset_band_error(1e-6)?.ends_with(": OCCT gave no result in 1 s") }
+}

@@ -43,7 +43,5 @@ priv fn hardware_parts() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys
     check_shape("jack_view", jack_view()?)?
 }
 
-test "the hardware agrees with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { hardware_parts()? }
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { hardware_parts()? }
-}
+test "the hardware agrees with Python in the exact kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { hardware_parts()? } }
+test "the hardware agrees with Python in the mesh kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { hardware_parts()? } }

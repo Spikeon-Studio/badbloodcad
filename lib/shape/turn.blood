@@ -18,15 +18,34 @@ pub fn turn_loops(move loops: Vec<Vec<(f64, f64)>>) -> Vec<Vec<(f64, f64)>> {
     loops
 }
 
-test "the outline is counterclockwise and each hole is clockwise" {
+/// A clockwise outline after a counterclockwise hole, with their correct directions.
+priv fn turned_loops() -> Vec<Vec<(f64, f64)>> {
     let hole: Vec<(f64, f64)> = [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]
     let outline: Vec<(f64, f64)> = [(0.0, 0.0), (0.0, 9.0), (9.0, 9.0), (9.0, 0.0)]
-    let turned = turn_loops([hole, outline])
+    turn_loops([hole, outline])
+}
+
+test "turn_loops makes a hole clockwise" {
+    let turned = turned_loops()
     assert signed_area(turned[0]) == -1.0
+}
+
+test "turn_loops makes the outline counterclockwise" {
+    let turned = turned_loops()
     assert signed_area(turned[1]) == 81.0
 }
 
-test "the direction of a very small loop is also correct" {
-    let turned = turn_loops([[(0.0, 0.0), (0.0, 0.1), (0.1, 0.1), (0.1, 0.0)], [(0.02, 0.02), (0.04, 0.02), (0.04, 0.04)]])
-    assert signed_area(turned[0]) > 0.0 && signed_area(turned[1]) < 0.0
+/// A clockwise outline of 0.1 mm and a counterclockwise hole, with their correct directions.
+priv fn turned_small_loops() -> Vec<Vec<(f64, f64)>> {
+    turn_loops([[(0.0, 0.0), (0.0, 0.1), (0.1, 0.1), (0.1, 0.0)], [(0.02, 0.02), (0.04, 0.02), (0.04, 0.04)]])
+}
+
+test "turn_loops makes a very small outline counterclockwise" {
+    let turned = turned_small_loops()
+    assert signed_area(turned[0]) > 0.0
+}
+
+test "turn_loops makes a very small hole clockwise" {
+    let turned = turned_small_loops()
+    assert signed_area(turned[1]) < 0.0
 }

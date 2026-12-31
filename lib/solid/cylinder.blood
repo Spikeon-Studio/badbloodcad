@@ -1,0 +1,91 @@
+/// The cylinder. The names and the default values are those of badcad.
+namespace badbloodcad
+
+/// `r` has priority over `d`. `segments` is only for the mesh kernel (0: 64 segments).
+@derive(Copy)
+pub struct Cylinder {
+    pub h: f64 = 1.0
+    pub d: f64 = 1.0
+    pub r: f64 = 0.0
+    pub center: bool = false
+    pub segments: u32 = 0
+    /// Only for the mesh kernel: the flat sides touch the true cylinder from the outside. Use this for a hole.
+    pub outer: bool = false
+}
+
+pub fn cylinder(size: Cylinder) -> Solid needs { Kernel } fails { Error } {
+    let r = radius(size.r, size.d)
+    conic(h: size.h, r1: r, r2: r, d1: 0.0, d2: 0.0, center: size.center, segments: size.segments, outer: size.outer)?
+}
+
+test "a cylinder has the volume of its circle and its height in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cylinder(h: 5.0, d: 4.0)?.volume()?, 5.0 * disc_area(2.0)) }
+}
+
+test "a cylinder has the volume of its circle and its height in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(cylinder(h: 5.0, d: 4.0)?.volume()?, 5.0 * disc_area(2.0)) }
+}
+
+test "a cylinder stands on z = 0 in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(cylinder(h: 5.0, d: 4.0)?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 5.0]) }
+}
+
+test "a cylinder stands on z = 0 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(cylinder(h: 5.0, d: 4.0)?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 5.0]) }
+}
+
+test "the flat sides of an outer cylinder touch the true cylinder in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(cylinder(h: 5.0, d: 4.0, segments: 8, outer: true)?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 5.0]) }
+}
+
+test "the flat sides of an outer cylinder touch the true cylinder in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(cylinder(h: 5.0, d: 4.0, segments: 8, outer: true)?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 5.0]) }
+}
+
+test "outer does not change a cylinder in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cylinder(h: 5.0, d: 4.0, segments: 8, outer: true)?.volume()?, 5.0 * disc_area(2.0)) }
+}
+
+test "an outer cylinder with 8 segments is a prism around the circle in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(cylinder(h: 5.0, d: 4.0, segments: 8, outer: true)?.volume()?, 160.0 * std.f64.tan(std.f64.PI / 8.0)) }
+}
+
+test "a cylinder can have its center at z = 0 in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(cylinder(h: 5.0, d: 4.0, center: true)?.bounds()?, [-2.0, -2.0, -2.5, 2.0, 2.0, 2.5]) }
+}
+
+test "a cylinder can have its center at z = 0 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(cylinder(h: 5.0, d: 4.0, center: true)?.bounds()?, [-2.0, -2.0, -2.5, 2.0, 2.0, 2.5]) }
+}
+
+test "the radius of a cylinder has priority over its diameter in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cylinder(h: 5.0, d: 100.0, r: 2.0)?.volume()?, cylinder(h: 5.0, d: 4.0)?.volume()?) }
+}
+
+test "the radius of a cylinder has priority over its diameter in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(cylinder(h: 5.0, d: 100.0, r: 2.0)?.volume()?, cylinder(h: 5.0, d: 4.0)?.volume()?) }
+}
+
+test "a cylinder with 16 segments has the area of a circle with 16 segments in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cylinder(h: 5.0, d: 4.0, segments: 16)?.volume()?, 5.0 * disc_area(2.0, 16.0)) }
+}
+
+test "a cylinder with 16 segments has the area of a circle with 16 segments in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(cylinder(h: 5.0, d: 4.0, segments: 16)?.volume()?, 5.0 * disc_area(2.0, 16.0)) }
+}
+
+test "a cylinder with no sizes has the volume of a disc of 1 mm in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cylinder(Cylinder {})?.volume()?, disc_area(0.5)) }
+}
+
+test "a cylinder with no sizes has the volume of a disc of 1 mm in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(cylinder(Cylinder {})?.volume()?, disc_area(0.5)) }
+}
+
+test "a cylinder has a diameter and a height of 1 mm if the caller gives no size in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(cylinder(Cylinder {})?.bounds()?, [-0.5, -0.5, 0.0, 0.5, 0.5, 1.0]) }
+}
+
+test "a cylinder has a diameter and a height of 1 mm if the caller gives no size in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(cylinder(Cylinder {})?.bounds()?, [-0.5, -0.5, 0.0, 0.5, 0.5, 1.0]) }
+}

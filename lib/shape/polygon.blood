@@ -73,50 +73,91 @@ priv fn box_loop(x: f64, y: f64, half: f64) -> Vec<(f64, f64)> {
     [(x - half, y - half), (x + half, y - half), (x + half, y + half), (x - half, y + half)]
 }
 
+test "the area of a counterclockwise loop is positive" { assert signed_area(box_loop(1.0, 2.0, 3.0)) == 36.0 }
+
 test "the area of a clockwise loop is negative" {
     let l = box_loop(1.0, 2.0, 3.0)
-    assert signed_area(l) == 36.0
     l.reverse()
     assert signed_area(l) == -36.0
 }
 
+/// The faces of three squares, one inside the other, and of a square beside them.
+priv fn faces_of_squares() -> Vec<Vec<Vec<(f64, f64)>>> {
+    faces_of([box_loop(0.0, 0.0, 2.0), box_loop(0.0, 0.0, 10.0), box_loop(0.0, 0.0, 6.0), box_loop(50.0, 0.0, 1.0)])
+}
+
 test "a loop inside another loop is a hole, and a loop inside the hole is a new face" {
-    let faces = faces_of([box_loop(0.0, 0.0, 2.0), box_loop(0.0, 0.0, 10.0), box_loop(0.0, 0.0, 6.0), box_loop(50.0, 0.0, 1.0)])
+    let faces = faces_of_squares()
     let loops = [f.len() for f in faces]
     assert loops == [1, 2, 1]
+}
+
+test "the first loop of a face is its outline" {
+    let faces = faces_of_squares()
     assert signed_area(faces[1][0]) == 400.0
+}
+
+test "the second loop of a face is its hole" {
+    let faces = faces_of_squares()
     assert std.f64.abs(signed_area(faces[1][1])) == 144.0
 }
 
-test "a clockwise outline becomes counterclockwise, and equal points become one point" {
-    let faces = faces_of([[(0.0, 0.0), (0.0, 0.0), (0.0, 4.0), (4.0, 4.0), (4.0, 0.0), (0.0, 0.0)]])
+/// The faces of a clockwise square with 4 x 4 mm that has its first point three times.
+priv fn faces_of_clockwise() -> Vec<Vec<Vec<(f64, f64)>>> {
+    faces_of([[(0.0, 0.0), (0.0, 0.0), (0.0, 4.0), (4.0, 4.0), (4.0, 0.0), (0.0, 0.0)]])
+}
+
+test "a face has equal points of its outline only one time" {
+    let faces = faces_of_clockwise()
     assert faces.len() == 1 && faces[0][0].len() == 4
+}
+
+test "a clockwise outline becomes counterclockwise in its face" {
+    let faces = faces_of_clockwise()
     assert signed_area(faces[0][0]) == 16.0
 }
 
-test "a loop with no area is not a face" {
-    assert faces_of([[(0.0, 0.0), (1.0, 1.0)], [(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)]]).is_empty()
+test "a loop with two points is not a face" { assert faces_of([[(0.0, 0.0), (1.0, 1.0)]]).is_empty() }
+
+test "a loop with three points on one line is not a face" { assert faces_of([[(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)]]).is_empty() }
+
+test "a very small counterclockwise outline is a face" {
+    let faces = faces_of([box_loop(5.0, 5.0, 0.1)])
+    assert faces.len() == 1 && std.f64.abs(signed_area(faces[0][0]) - 0.04) < 1e-12
 }
 
-test "a point is in a triangle, or is not" {
-    let slope: Vec<(f64, f64)> = [(1.0, 1.0), (9.0, 1.0), (1.0, 9.0)]
-    for i in 0..2 {
-        if i == 1 { slope.reverse() }
-        for (x, y) in [(2.0f64, 2.0f64), (4.0, 5.5), (1.5, 8.0)] { assert holds(slope, x, y) }
-        for (x, y) in [(5.0f64, 5.5f64), (0.5, 2.0), (2.0, 0.5), (2.0, 9.5), (8.0, 8.0)] { assert !holds(slope, x, y) }
-    }
+test "a very small clockwise outline becomes a counterclockwise face" {
+    let small = box_loop(5.0, 5.0, 0.1)
+    small.reverse()
+    let faces = faces_of([small])
+    assert faces.len() == 1 && std.f64.abs(signed_area(faces[0][0]) - 0.04) < 1e-12
 }
 
-test "equal points at the start and at the end become one point" {
-    assert clean([(1.0, 1.0), (1.0, 1.0)]) == [(1.0, 1.0)]
+/// A counterclockwise triangle with a sloped side from (9, 1) to (1, 9).
+priv fn holds_triangle() -> Vec<(f64, f64)> { [(1.0, 1.0), (9.0, 1.0), (1.0, 9.0)] }
+
+test "a counterclockwise triangle holds the points inside it" {
+    for (x, y) in [(2.0f64, 2.0f64), (4.0, 5.5), (1.5, 8.0)] { assert holds(holds_triangle(), x, y) }
+}
+
+test "a counterclockwise triangle does not hold the points outside its sides" {
+    for (x, y) in [(5.0f64, 5.5f64), (0.5, 2.0), (2.0, 0.5), (2.0, 9.5), (8.0, 8.0)] { assert !holds(holds_triangle(), x, y) }
+}
+
+test "a clockwise triangle holds the points inside it" {
+    let slope = holds_triangle()
+    slope.reverse()
+    for (x, y) in [(2.0f64, 2.0f64), (4.0, 5.5), (1.5, 8.0)] { assert holds(slope, x, y) }
+}
+
+test "a clockwise triangle does not hold the points outside its sides" {
+    let slope = holds_triangle()
+    slope.reverse()
+    for (x, y) in [(5.0f64, 5.5f64), (0.5, 2.0), (2.0, 0.5), (2.0, 9.5), (8.0, 8.0)] { assert !holds(slope, x, y) }
+}
+
+test "a clean loop has two equal points only one time" { assert clean([(1.0, 1.0), (1.0, 1.0)]) == [(1.0, 1.0)] }
+
+test "a clean loop has no equal points side by side, also from its end to its start" {
     assert clean([(1.0, 1.0), (2.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 1.0), (1.0, 1.0)]) == [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0)]
-}
-
-test "a very small outline is also a face, and it is counterclockwise" {
-    for i in 0..2 {
-        let small = box_loop(5.0, 5.0, 0.1)
-        if i == 1 { small.reverse() }
-        let faces = faces_of([small])
-        assert faces.len() == 1 && std.f64.abs(signed_area(faces[0][0]) - 0.04) < 1e-12
-    }
 }

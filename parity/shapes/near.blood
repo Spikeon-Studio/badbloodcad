@@ -46,7 +46,5 @@ priv fn near_solids() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs
     check_solid("near_mesh", near_mesh()?)?
 }
 
-test "the solids that almost touch agree with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { near_solids()? }
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { near_solids()? }
-}
+test "the solids that almost touch agree with Python in the exact kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { near_solids()? } }
+test "the solids that almost touch agree with Python in the mesh kernel" { provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { near_solids()? } }

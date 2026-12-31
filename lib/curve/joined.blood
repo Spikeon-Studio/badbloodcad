@@ -1,0 +1,83 @@
+/// One arc in place of two or more arcs on the same circle.
+namespace badbloodcad
+
+/// The pieces, with one arc for each run of arcs on the same circle.
+priv fn joined_arcs(r: Run, pieces: Vec<Piece>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for p in pieces {
+        if !out.is_empty() {
+            let before = out[out.len() - 1]
+            let arc = Tangent { a: before.arc.a, along: before.arc.along, b: p.arc.b }
+            let (first, last) = (std.num.min(before.first, p.first), std.num.max(before.last, p.last))
+            if same_circle(before.arc, p.arc) && arcs_fit(r, [arc], first, last) {
+                out[out.len() - 1] = Piece { arc, first, last }
+                continue
+            }
+        }
+        out.push(p)
+    }
+    out
+}
+
+/// True if b continues a on the same circle or on the same line, with a difference of less than 0.005 mm.
+priv fn same_circle(a: Tangent, b: Tangent) -> bool {
+    let v = minus(b.b, a.a)
+    if size_of(v) <= 1e-9 { return false }
+    match (circle_of(a), circle_of(b)) {
+        (.None, .None) => std.f64.abs(left_of(minus(a.b, a.a), v)) < 0.005 * size_of(v),
+        (.Some((c, r)), .Some((d, s))) => {
+            let whole = Tangent { a: a.a, along: a.along, b: b.b }
+            std.f64.abs(std.f64.abs(r) - std.f64.abs(s)) < 0.005 && size_of(minus(c, d)) < 0.005 && circle_of(whole).is_some()
+        },
+        _ => false,
+    }
+}
+
+/// The quarter of a circle that continues `quarter`.
+priv fn joined_next_quarter() -> Tangent { Tangent { a: (0.0, 2.0), along: (-1.0, 0.0), b: (-2.0, 0.0) } }
+
+/// A line of 2 mm that continues `quarter`.
+priv fn joined_line() -> Tangent { Tangent { a: (0.0, 2.0), along: (-1.0, 0.0), b: (-2.0, 2.0) } }
+
+test "two quarters of a circle are on the same circle" {
+    let next = joined_next_quarter()
+    assert same_circle(quarter(), next)
+}
+
+test "an arc and a line are not on the same circle" {
+    let line = joined_line()
+    assert !same_circle(quarter(), line)
+}
+
+test "a line that continues a line is on the same line" {
+    let line = joined_line()
+    assert same_circle(line, Tangent { a: (-2.0, 2.0), along: (-1.0, 0.0), b: (-3.0, 2.0) })
+}
+
+test "two arcs that make a full circle do not become one arc" {
+    let next = joined_next_quarter()
+    // a full circle has no direction from its start to its end
+    assert !same_circle(next, Tangent { a: (-2.0, 0.0), along: (0.0, -1.0), b: (0.0, 2.0) })
+}
+
+/// The arcs after `joined_arcs` for `quarter` and this arc. The points are on a half circle with the radius r.
+priv fn joined_with_quarter(arc: Tangent, r: f64) -> Vec<Piece> {
+    let points = run_of(on_circle(r, 0.0, 180.0, 12), 0.01, false)
+    joined_arcs(points, [Piece { arc: quarter(), first: 0, last: 6 }, Piece { arc, first: 6, last: 12 }])
+}
+
+test "joined_arcs makes one arc from two quarters of a circle" {
+    let v = joined_with_quarter(joined_next_quarter(), 2.0)
+    assert v.len() == 1 && v[0].arc.b == (-2.0, 0.0)
+}
+
+test "the arc from joined_arcs goes from the first point of the first arc to the last point of the last arc" {
+    let v = joined_with_quarter(joined_next_quarter(), 2.0)
+    assert v[0].first == 0 && v[0].last == 12
+}
+
+test "joined_arcs keeps an arc and a line" { assert joined_with_quarter(joined_line(), 2.0).len() == 2 }
+
+test "joined_arcs keeps two quarters of a circle if the points are 0.1 mm from the circle" {
+    assert joined_with_quarter(joined_next_quarter(), 2.1).len() == 2
+}

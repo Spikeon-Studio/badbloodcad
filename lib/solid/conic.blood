@@ -1,0 +1,126 @@
+/// The cone. The names and the default values are those of badcad.
+namespace badbloodcad
+
+/// `r1` has priority over `d1`, and `r2` over `d2`. The end 1 is at the bottom.
+@derive(Copy)
+pub struct Conic {
+    pub h: f64 = 1.0
+    pub d1: f64 = 1.0
+    pub d2: f64 = 1.0
+    pub r1: f64 = 0.0
+    pub r2: f64 = 0.0
+    pub center: bool = false
+    pub segments: u32 = 0
+    pub outer: bool = false
+}
+
+pub fn conic(size: Conic) -> Solid needs { Kernel } fails { Error } {
+    let (r1, r2) = (radius(size.r1, size.d1), radius(size.r2, size.d2))
+    let a = Kernel.cone(size.h, r1, r2, size.segments)?
+    if size.outer && !Kernel.is_exact(a)? {
+        let k = outer_factor(size.segments)
+        a = Kernel.rotate(Kernel.cone(size.h, k * r1, k * r2, size.segments)?, 0.0, 0.0, half_step(size.segments))?
+    }
+    if size.center { Kernel.translate(a, 0.0, 0.0, -size.h / 2.0)? } else { a }
+}
+
+/// The volume of a cone with a flat top, from the areas of its two ends.
+priv fn cone_volume(h: f64, bottom: f64, top: f64) -> f64 { h / 3.0 * (bottom + top + std.f64.sqrt(bottom * top)) }
+
+test "a cone with a flat top has the volume from the areas of its two ends in the exact kernel" {
+    provide { Kernel.Exact } { assert near(conic(h: 3.0, d1: 4.0, d2: 2.0)?.volume()?, cone_volume(3.0, disc_area(2.0), disc_area(1.0))) }
+}
+
+test "a cone with a flat top has the volume from the areas of its two ends in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(conic(h: 3.0, d1: 4.0, d2: 2.0)?.volume()?, cone_volume(3.0, disc_area(2.0), disc_area(1.0))) }
+}
+
+test "a cone stands on z = 0 in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(conic(h: 3.0, d1: 4.0, d2: 2.0)?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 3.0]) }
+}
+
+test "a cone stands on z = 0 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(conic(h: 3.0, d1: 4.0, d2: 2.0)?.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 3.0]) }
+}
+
+test "a cone has the mean of its two radii at half of its height in the exact kernel" {
+    provide { Kernel.Exact } { assert near(conic(h: 3.0, d1: 4.0, d2: 2.0)?.slice(1.5)?.area()?, disc_area(1.5)) }
+}
+
+test "a cone has the mean of its two radii at half of its height in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(conic(h: 3.0, d1: 4.0, d2: 2.0)?.slice(1.5)?.area()?, disc_area(1.5)) }
+}
+
+test "the end 1 of a cone is at the bottom in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = conic(h: 3.0, d1: 4.0, d2: 2.0)?
+        assert a.slice(0.5)?.area()? > a.slice(2.5)?.area()?
+    }
+}
+
+test "the end 1 of a cone is at the bottom in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = conic(h: 3.0, d1: 4.0, d2: 2.0)?
+        assert a.slice(0.5)?.area()? > a.slice(2.5)?.area()?
+    }
+}
+
+test "the radii of a cone have priority over its diameters in the exact kernel" {
+    provide { Kernel.Exact } { assert near(conic(h: 3.0, d1: 50.0, d2: 60.0, r1: 2.0, r2: 1.0)?.volume()?, conic(h: 3.0, d1: 4.0, d2: 2.0)?.volume()?) }
+}
+
+test "the radii of a cone have priority over its diameters in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(conic(h: 3.0, d1: 50.0, d2: 60.0, r1: 2.0, r2: 1.0)?.volume()?, conic(h: 3.0, d1: 4.0, d2: 2.0)?.volume()?) }
+}
+
+test "a cone can have its center at z = 0 in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(conic(h: 3.0, r1: 1.0, r2: 2.0, center: true)?.bounds()?, [-2.0, -2.0, -1.5, 2.0, 2.0, 1.5]) }
+}
+
+test "a cone can have its center at z = 0 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(conic(h: 3.0, r1: 1.0, r2: 2.0, center: true)?.bounds()?, [-2.0, -2.0, -1.5, 2.0, 2.0, 1.5]) }
+}
+
+test "a cone with 16 segments has the areas of circles with 16 segments in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert near(conic(h: 3.0, d1: 4.0, d2: 2.0, segments: 16)?.volume()?, cone_volume(3.0, disc_area(2.0, 16.0), disc_area(1.0, 16.0)))
+    }
+}
+
+test "a cone with 16 segments has the areas of circles with 16 segments in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert near(conic(h: 3.0, d1: 4.0, d2: 2.0, segments: 16)?.volume()?, cone_volume(3.0, disc_area(2.0, 16.0), disc_area(1.0, 16.0)))
+    }
+}
+
+test "a pointed cone has a third of the volume of the cylinder in the exact kernel" {
+    provide { Kernel.Exact } { assert near(conic(h: 3.0, d1: 4.0, d2: 0.0)?.volume()?, disc_area(2.0)) }
+}
+
+test "a pointed cone has a third of the volume of the cylinder in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(conic(h: 3.0, d1: 4.0, d2: 0.0)?.volume()?, disc_area(2.0)) }
+}
+
+test "outer does not change a cone in the exact kernel" {
+    provide { Kernel.Exact } { assert near(conic(h: 3.0, d1: 4.0, d2: 0.0, segments: 8, outer: true)?.volume()?, disc_area(2.0)) }
+}
+
+test "an outer cone with 8 segments is a pyramid around the circle in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(conic(h: 3.0, d1: 4.0, d2: 0.0, segments: 8, outer: true)?.volume()?, 32.0 * std.f64.tan(std.f64.PI / 8.0)) }
+}
+
+test "a cone with no sizes has the volume of a disc of 1 mm in the exact kernel" {
+    provide { Kernel.Exact } { assert near(conic(Conic {})?.volume()?, disc_area(0.5)) }
+}
+
+test "a cone with no sizes has the volume of a disc of 1 mm in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(conic(Conic {})?.volume()?, disc_area(0.5)) }
+}
+
+test "a cone has diameters and a height of 1 mm if the caller gives no size in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(conic(Conic {})?.bounds()?, [-0.5, -0.5, 0.0, 0.5, 0.5, 1.0]) }
+}
+
+test "a cone has diameters and a height of 1 mm if the caller gives no size in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(conic(Conic {})?.bounds()?, [-0.5, -0.5, 0.0, 0.5, 0.5, 1.0]) }
+}

@@ -70,18 +70,112 @@ priv fn moved_triangle() -> Bounds needs { Kernel } fails { Error } {
     polygon([(0.0, 0.0), (4.0, 0.0), (0.0, 2.0)])?.translate(x: 1.0)?.rotate(90.0)?.bounds()?
 }
 
-test "a move and a rotation give the same box in the two kernels" {
-    let exact = provide { Kernel.Exact } { moved_triangle()? }
-    let mesh = provide { Kernel.Mesh } { moved_triangle()? }
-    for b in [exact, mesh] { assert near(b.x0, -2.0) && near(b.x1, 0.0) && near(b.y0, 1.0) && near(b.y1, 5.0) }
+test "a triangle that moves and then turns by 90 degrees has the same box in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(moved_triangle()?, [-2.0, 1.0, 0.0, 0.0, 5.0, 0.0]) }
 }
 
-priv fn check_circle_shape() needs { Kernel, Engine } fails { Error } {
-    assert near(circle(r: 3.0)?.area()?, disc_area(3.0)) && near(circle(r: 3.0, segments: 8)?.area()?, disc_area(3.0, 8.0))
-    assert circle(r: 3.0)?.is_exact()? == Engine.is_exact()
+test "a triangle that moves and then turns by 90 degrees has the same box in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(moved_triangle()?, [-2.0, 1.0, 0.0, 0.0, 5.0, 0.0]) }
 }
 
-test "a circle is exact only in the exact kernel" {
-    provide { Kernel.Exact } { check_circle_shape()? }
-    provide { Kernel.Mesh } { check_circle_shape()? }
+test "a disc of the kernel has the area of its circle in the exact kernel" {
+    provide { Kernel.Exact } { assert near(circle(r: 3.0)?.area()?, disc_area(3.0)) }
+}
+
+test "a disc of the kernel has the area of its circle in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(circle(r: 3.0)?.area()?, disc_area(3.0)) }
+}
+
+test "a disc of the kernel with 8 segments has the area of a circle with 8 segments in the exact kernel" {
+    provide { Kernel.Exact } { assert near(circle(r: 3.0, segments: 8)?.area()?, disc_area(3.0, 8.0)) }
+}
+
+test "a disc of the kernel with 8 segments has the area of a circle with 8 segments in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(circle(r: 3.0, segments: 8)?.area()?, disc_area(3.0, 8.0)) }
+}
+
+test "a disc of the kernel is exact in the exact kernel" { provide { Kernel.Exact } { assert circle(r: 3.0)?.is_exact()? } }
+test "a disc of the kernel is a polygon in the mesh kernel" { provide { Kernel.Mesh } { assert !circle(r: 3.0)?.is_exact()? } }
+
+/// The area of two squares of 4 mm that overlap in 2 x 2 mm, and of a clockwise square of 1 mm.
+priv fn filled_area(fill: Fill) -> f64 needs { Kernel } fails { Error } {
+    Kernel.flat_polygons([
+        [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)],
+        [(2.0, 2.0), (6.0, 2.0), (6.0, 6.0), (2.0, 6.0)],
+        [(10.0, 0.0), (10.0, 1.0), (11.0, 1.0), (11.0, 0.0)],
+    ], fill)?.area()?
+}
+
+test "the even-odd rule leaves out the part that two outlines have in the exact kernel" {
+    provide { Kernel.Exact } { assert near(filled_area(.EvenOdd)?, 16.0 + 16.0 - 2.0 * 4.0 + 1.0) }
+}
+
+test "the even-odd rule leaves out the part that two outlines have in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(filled_area(.EvenOdd)?, 16.0 + 16.0 - 2.0 * 4.0 + 1.0) }
+}
+
+test "the non-zero rule fills the outlines of the two directions in the exact kernel" {
+    provide { Kernel.Exact } { assert near(filled_area(.NonZero)?, 16.0 + 16.0 - 4.0 + 1.0) }
+}
+
+test "the non-zero rule fills the outlines of the two directions in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(filled_area(.NonZero)?, 16.0 + 16.0 - 4.0 + 1.0) }
+}
+
+test "the positive rule fills only the counterclockwise outlines in the exact kernel" {
+    provide { Kernel.Exact } { assert near(filled_area(.Positive)?, 16.0 + 16.0 - 4.0) }
+}
+
+test "the positive rule fills only the counterclockwise outlines in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(filled_area(.Positive)?, 16.0 + 16.0 - 4.0) }
+}
+
+test "the negative rule fills only the clockwise outlines in the exact kernel" {
+    provide { Kernel.Exact } { assert near(filled_area(.Negative)?, 1.0) }
+}
+
+test "the negative rule fills only the clockwise outlines in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(filled_area(.Negative)?, 1.0) }
+}
+
+test "a flat matrix has 2 rows with 2 factors and a distance in the exact kernel" {
+    provide { Kernel.Exact } {
+        // x becomes 2 x + y / 2 + 3, and y becomes y + 5
+        let s = Kernel.flat_transform(square(1.0, 2.0)?, [2.0, 0.5, 3.0, 0.0, 1.0, 5.0])?
+        assert is_box(s.bounds()?, [3.0, 5.0, 0.0, 6.0, 7.0, 0.0]) && near(s.area()?, 4.0)
+    }
+}
+
+test "a flat matrix has 2 rows with 2 factors and a distance in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        // x becomes 2 x + y / 2 + 3, and y becomes y + 5
+        let s = Kernel.flat_transform(square(1.0, 2.0)?, [2.0, 0.5, 3.0, 0.0, 1.0, 5.0])?
+        assert is_box(s.bounds()?, [3.0, 5.0, 0.0, 6.0, 7.0, 0.0]) && near(s.area()?, 4.0)
+    }
+}
+
+test "a flat matrix that makes a shape a line is an error in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert refused_because(try Kernel.flat_transform(square(1.0, 2.0)?, [1.0, 1.0, 0.0, 1.0, 1.0, 0.0])) == "transform: the matrix makes the shape a line"
+    }
+}
+
+test "a flat matrix that makes a shape a line is an error in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try Kernel.flat_transform(square(1.0, 2.0)?, [1.0, 1.0, 0.0, 1.0, 1.0, 0.0])) == "transform: the matrix makes the shape a line"
+    }
+}
+
+/// The area of a square of 6 mm with a square of 2 mm inside it. The two loops have the same direction.
+priv fn fill_two_squares(fill: Fill) -> f64 needs { Kernel } fails { Error } {
+    let small: Vec<(f64, f64)> = [(2.0, 2.0), (4.0, 2.0), (4.0, 4.0), (2.0, 4.0)]
+    Kernel.flat_mesh([[(0.0, 0.0), (6.0, 0.0), (6.0, 6.0), (0.0, 6.0)], small], fill)?.area()?
+}
+
+test "with the fill rule EvenOdd, a loop inside a loop of a flat mesh is a hole" {
+    provide { Kernel.Mesh } { assert near(fill_two_squares(.EvenOdd)?, 32.0) }
+}
+
+test "with the fill rule NonZero, a loop inside a loop of a flat mesh with the same direction is not a hole" {
+    provide { Kernel.Mesh } { assert near(fill_two_squares(.NonZero)?, 36.0) }
 }

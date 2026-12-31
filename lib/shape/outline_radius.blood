@@ -1,0 +1,151 @@
+/// The radius that fits at each point of an outline.
+namespace badbloodcad
+
+/// A point of an outline.
+@derive(Copy)
+priv struct OutlinePoint {
+    priv at: (f64, f64)
+    priv along: (f64, f64)
+    /// The length of the outline before the point.
+    priv s: f64
+    /// The center and the radius if the point is on an arc. If not, the radius is 0.
+    priv center: (f64, f64)
+    priv radius: f64
+}
+
+/// The radius that fits at the point.
+priv fn radius_at(loops: Vec<Vec<(f64, f64)>>, p: OutlinePoint, most: f64, options: Variable) -> f64 {
+    let fits = options.share * clearance(loops, p.at, p.along, most / options.share)
+    // the radius must be smaller than the radius of a convex corner
+    let corner = if p.radius > 0.0 && is_inside(loops, p.center) { options.share * p.radius } else { most }
+    std.num.max(options.smallest, std.num.min(most, std.num.min(fits, corner)))
+}
+
+/// Make the values smaller where they change more than `slope` for each mm. The outline is closed, and its last point is
+/// the first point again.
+priv fn envelope(points: Vec<OutlinePoint>, values: Vec<f64>, slope: f64) -> Vec<f64> {
+    let whole = points[points.len() - 1].s
+    let out: Vec<f64> = []
+    for p in points {
+        let best = std.f64.INFINITY
+        for j in 0..points.len() {
+            let d = std.f64.abs(p.s - points[j].s)
+            best = std.num.min(best, values[j] + slope * std.num.min(d, whole - d))
+        }
+        out.push(best)
+    }
+    out
+}
+
+/// The number of the outline, and the length before the point of it that is nearest to q.
+priv fn nearest(outlines: Vec<Vec<OutlinePoint>>, q: (f64, f64)) -> (u64, f64) {
+    let best = std.f64.INFINITY
+    let found: (u64, f64) = (0, 0.0)
+    for w in 0..outlines.len() {
+        for p in outlines[w] {
+            let d = distance2(p.at, q)
+            if d < best { best = d; found = (w, p.s) }
+        }
+    }
+    found
+}
+
+/// The value at the length s, between the values of two points.
+priv fn value_at(points: Vec<OutlinePoint>, values: Vec<f64>, s: f64) -> f64 {
+    for i in 1..points.len() {
+        if s <= points[i].s {
+            let part = (s - points[i - 1].s) / std.num.max(points[i].s - points[i - 1].s, 1e-300)
+            return values[i - 1] + part * (values[i] - values[i - 1])
+        }
+    }
+    values[values.len() - 1]
+}
+
+/// A point of a straight outline that goes to the right.
+priv fn outline_point(x: f64, y: f64, s: f64) -> OutlinePoint {
+    OutlinePoint { at: (x, y), along: (1.0, 0.0), s, center: (0.0, 0.0), radius: 0.0 }
+}
+
+/// The outline of a plate of 20 mm and this height.
+priv fn outline_plate(height: f64) -> Vec<Vec<(f64, f64)>> { [[(0.0, 0.0), (20.0, 0.0), (20.0, height), (0.0, height)]] }
+
+/// The radius at the middle of the lower side of the plate. The radius is not more than 5 mm.
+priv fn radius_in_plate(height: f64, options: Variable) -> f64 {
+    radius_at(outline_plate(height), outline_point(10.0, 0.0, 0.0), 5.0, options)
+}
+
+test "the variable radius is 0.85 of the disc that fits if the caller gives no share" {
+    assert std.f64.abs(radius_in_plate(6.0, Variable {}) - 0.85 * 3.0) < 0.01
+}
+
+test "the variable radius is half of the disc that fits if the share is 0.5" {
+    assert std.f64.abs(radius_in_plate(6.0, Variable { share: 0.5 }) - 0.5 * 3.0) < 0.01
+}
+
+test "the variable radius is the largest radius of the caller if a larger disc fits" {
+    assert radius_in_plate(40.0, Variable {}) == 5.0
+}
+
+test "the variable radius on a very narrow plate is 0.2 if the caller gives no smallest radius" {
+    assert radius_in_plate(0.1, Variable {}) == 0.2
+}
+
+test "the variable radius on a very narrow plate is the smallest radius of the caller" {
+    assert radius_in_plate(0.1, Variable { smallest: 1.5 }) == 1.5
+}
+
+test "the variable radius near the end of a side is 0.85 of the distance to the end" {
+    assert std.f64.abs(radius_at(outline_plate(40.0), outline_point(1.0, 0.0, 0.0), 5.0, Variable {}) - 0.85 * 1.0) < 0.02
+}
+
+test "the variable radius at a convex corner is 0.85 of the radius of the corner" {
+    let corner = OutlinePoint { center: (10.0, 2.0), radius: 2.0, ..outline_point(10.0, 0.0, 0.0) }
+    assert near(radius_at(outline_plate(6.0), corner, 5.0, Variable {}), 0.85 * 2.0)
+}
+
+// the center of the arc is outside the plate
+test "the variable radius at a concave corner does not depend on the radius of the corner" {
+    let corner = OutlinePoint { at: (20.0, 3.0), along: (0.0, 1.0), s: 0.0, center: (22.0, 3.0), radius: 2.0 }
+    assert std.f64.abs(radius_at(outline_plate(6.0), corner, 5.0, Variable {}) - 0.85 * 3.0) < 0.01
+}
+
+/// The points at 0, 1, 2, 3, and 4 mm of an outline with this height above the x axis.
+priv fn outline_line(y: f64) -> Vec<OutlinePoint> { [outline_point(s, y, s) for s in [0.0f64, 1.0, 2.0, 3.0, 4.0]] }
+
+test "the envelope changes the values by the slope, also at the end of the outline" {
+    let v = envelope(outline_line(0.0), [1.0, 5.0, 5.0, 5.0, 1.0], 0.5)
+    assert v == [1.0, 1.5, 2.0, 1.5, 1.0]
+}
+
+test "the envelope goes through the end of the outline to its start" {
+    let v = envelope(outline_line(0.0), [5.0, 5.0, 5.0, 1.0, 5.0], 0.5)
+    assert v == [1.5, 2.0, 1.5, 1.0, 1.5]
+}
+
+test "the value between two points of an outline is between their values" {
+    let (points, v): (Vec<OutlinePoint>, Vec<f64>) = (outline_line(0.0), [1.0, 1.5, 2.0, 1.5, 1.0])
+    assert value_at(points, v, 0.5) == 1.25
+}
+
+test "the value at a point of an outline is the value of that point" {
+    let (points, v): (Vec<OutlinePoint>, Vec<f64>) = (outline_line(0.0), [1.0, 1.5, 2.0, 1.5, 1.0])
+    assert value_at(points, v, 2.0) == 2.0
+}
+
+test "the value after the end of an outline is the last value" {
+    let (points, v): (Vec<OutlinePoint>, Vec<f64>) = (outline_line(0.0), [1.0, 1.5, 2.0, 1.5, 1.0])
+    assert value_at(points, v, 9.0) == 1.0
+}
+
+test "the nearest point is on the first outline if two outlines are equal" {
+    let points = outline_line(0.0)
+    assert nearest([points.clone(), points], (2.2, 1.0)) == (0, 2.0)
+}
+
+test "the nearest point is on the lower of two outlines if the place is nearer to it" {
+    assert nearest([outline_line(0.0), outline_line(5.0)], (3.1, 1.0)) == (0, 3.0)
+}
+
+test "the nearest point is on the upper of two outlines if the place is nearer to it" {
+    assert nearest([outline_line(0.0), outline_line(5.0)], (3.1, 4.0)) == (1, 3.0)
+}

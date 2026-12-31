@@ -8,11 +8,17 @@ priv fn occ_mesh(c: Ctx, a: u32) -> Mesh needs { Occt } fails { Error } {
     raw.tidy()
 }
 
-test "the mesh of a cylinder is closed, and its volume is a little too small" {
+test "the mesh of an exact cylinder is closed" {
+    provide { Kernel.Exact } {
+        let m = cylinder(h: 10.0, d: 20.0)?.mesh()?
+        assert m.is_closed()
+    }
+}
+
+test "the mesh of an exact cylinder is smaller than the cylinder by less than 0.01 mm on its side" {
     provide { Kernel.Exact } {
         let m = cylinder(h: 10.0, d: 20.0)?.mesh()?
         let lost = 1000.0 * std.f64.PI - m.volume()
-        assert m.is_closed()
         assert lost > 0.0 && lost < 10.0 * 2.0 * std.f64.PI * 10.0 * 0.01
     }
 }

@@ -21,30 +21,102 @@ priv fn turned(m: Mesh) -> Mesh {
 /// The solid of a binary STL file.
 pub fn load_stl(bytes: Vec<u8>) -> Solid needs { Kernel } fails { Error } { Kernel.of_mesh(read_stl(bytes)?)? }
 
-priv fn check_from_mesh() needs { Kernel } fails { Error } {
-    let a = from_mesh(block_mesh(2.0, 3.0, 4.0))?
-    assert near(a.volume()?, 24.0) && !a.is_exact()?
-    assert near(from_mesh(turned(block_mesh(2.0, 3.0, 4.0)))?.volume()?, 24.0)
-    assert from_mesh(Mesh { points: [], triangles: [] })?.is_empty()?
-    let open = block_mesh(2.0, 3.0, 4.0)
-    open.triangles.truncate(30)
-    assert (try from_mesh(open)) is .Err(_)
+test "the mesh of a block becomes a solid with the same volume in the exact kernel" {
+    provide { Kernel.Exact } { assert near(from_mesh(block_mesh(2.0, 3.0, 4.0))?.volume()?, 24.0) }
 }
 
-test "a mesh becomes a solid, and its triangles look outside" {
-    provide { Kernel.Exact } { check_from_mesh()? }
-    provide { Kernel.Mesh } { check_from_mesh()? }
+test "the mesh of a block becomes a solid with the same volume in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(from_mesh(block_mesh(2.0, 3.0, 4.0))?.volume()?, 24.0) }
 }
 
-priv fn check_stl() needs { Kernel } fails { Error } {
+test "a solid from a mesh is not exact in the exact kernel" {
+    provide { Kernel.Exact } { assert !from_mesh(block_mesh(2.0, 3.0, 4.0))?.is_exact()? }
+}
+
+test "a solid from a mesh is not exact in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !from_mesh(block_mesh(2.0, 3.0, 4.0))?.is_exact()? }
+}
+
+test "from_mesh turns the triangles that look inside in the exact kernel" {
+    provide { Kernel.Exact } { assert near(from_mesh(turned(block_mesh(2.0, 3.0, 4.0)))?.volume()?, 24.0) }
+}
+
+test "from_mesh turns the triangles that look inside in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(from_mesh(turned(block_mesh(2.0, 3.0, 4.0)))?.volume()?, 24.0) }
+}
+
+test "a mesh with no triangles becomes an empty solid in the exact kernel" {
+    provide { Kernel.Exact } { assert from_mesh(Mesh { points: [], triangles: [] })?.is_empty()? }
+}
+
+test "a mesh with no triangles becomes an empty solid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert from_mesh(Mesh { points: [], triangles: [] })?.is_empty()? }
+}
+
+test "a mesh with a hole in its surface is an error in the exact kernel" {
+    provide { Kernel.Exact } {
+        let open = block_mesh(2.0, 3.0, 4.0)
+        open.triangles.truncate(30)
+        assert refused_because(try from_mesh(open)) == "mesh: the mesh is not a closed manifold"
+    }
+}
+
+test "a mesh with a hole in its surface is an error in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let open = block_mesh(2.0, 3.0, 4.0)
+        open.triangles.truncate(30)
+        assert refused_because(try from_mesh(open)) == "mesh: the mesh is not a closed manifold"
+    }
+}
+
+/// A ball with a cut, and the solid from its STL file.
+priv fn stl_and_back() -> (Solid, Solid) needs { Kernel } fails { Error } {
     let a = sphere(r: 3.0)?.cut(cube(9.0, 9.0, 9.0)?)?
-    let b = load_stl(a.stl()?)?
-    // an STL file has numbers of 32 bits
-    assert std.f64.abs(a.mesh()?.volume() - b.volume()?) < 1e-4 && b.num_tri()? == a.num_tri()? && b.decompose()?.len() == 1
-    assert (try load_stl([1, 2, 3])) is .Err(_)
+    (a, load_stl(a.stl()?)?)
 }
 
-test "an STL file gives the solid back" {
-    provide { Kernel.Exact } { check_stl()? }
-    provide { Kernel.Mesh } { check_stl()? }
+test "a solid from an STL file has the volume of the mesh in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = stl_and_back()?
+        // an STL file has numbers of 32 bits
+        assert std.f64.abs(a.mesh()?.volume() - b.volume()?) < 1e-4
+    }
+}
+
+test "a solid from an STL file has the volume of the mesh in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = stl_and_back()?
+        // an STL file has numbers of 32 bits
+        assert std.f64.abs(a.mesh()?.volume() - b.volume()?) < 1e-4
+    }
+}
+
+test "a solid from an STL file has the same number of triangles in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = stl_and_back()?
+        assert b.num_tri()? == a.num_tri()?
+    }
+}
+
+test "a solid from an STL file has the same number of triangles in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = stl_and_back()?
+        assert b.num_tri()? == a.num_tri()?
+    }
+}
+
+test "a solid from an STL file is one body in the exact kernel" {
+    provide { Kernel.Exact } { assert stl_and_back()?.1.decompose()?.len() == 1 }
+}
+
+test "a solid from an STL file is one body in the mesh kernel" {
+    provide { Kernel.Mesh } { assert stl_and_back()?.1.decompose()?.len() == 1 }
+}
+
+test "bytes that are not an STL file are not a solid in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try load_stl([1, 2, 3])) == "read_stl: the file is too short for an STL file" }
+}
+
+test "bytes that are not an STL file are not a solid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try load_stl([1, 2, 3])) == "read_stl: the file is too short for an STL file" }
 }

@@ -15,10 +15,17 @@ priv fn disc_area(r: f64, segments: f64 = 64.0) -> f64 needs { Engine } {
     if Engine.is_exact() { std.f64.PI * r * r } else { segments / 2.0 * r * r * std.f64.sin(2.0 * std.f64.PI / segments) }
 }
 
-test "each side of a box must agree" {
-    assert near(1.0, 1.0000009) && !near(1.0, 1.0000011)
-    let b = Bounds { x0: 1.0, y0: 2.0, z0: 3.0, x1: 4.0, y1: 5.0, z1: 6.0 }
-    assert is_box(b, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+test "near accepts a difference of 0.9 millionths" { assert near(1.0, 1.0000009) }
+
+test "near refuses a difference of 1.1 millionths" { assert !near(1.0, 1.0000011) }
+
+/// A box with the smallest corner (1, 2, 3) and the largest corner (4, 5, 6).
+priv fn testing_box() -> Bounds { Bounds { x0: 1.0, y0: 2.0, z0: 3.0, x1: 4.0, y1: 5.0, z1: 6.0 } }
+
+test "is_box accepts a box with the same 6 sides" { assert is_box(testing_box(), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]) }
+
+test "is_box refuses a box if one of the 6 sides is different" {
+    let b = testing_box()
     for i in 0..6 {
         let other: [f64; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
         other[i] += 0.1
@@ -26,7 +33,14 @@ test "each side of a box must agree" {
     }
 }
 
-test "the area of a disc" {
+test "disc_area is the area of a true disc in the exact kernel" {
     provide { Engine.Occt } { assert near(disc_area(2.0), 4.0 * std.f64.PI) }
+}
+
+test "disc_area is the area of a polygon with the given number of sides in the mesh kernel" {
     provide { Engine.Manifold } { assert near(disc_area(2.0, 4.0), 8.0) }
+}
+
+test "disc_area is the area of a polygon with 64 sides in the mesh kernel if the caller gives no number" {
+    provide { Engine.Manifold } { assert near(disc_area(2.0), 128.0 * std.f64.sin(std.f64.PI / 32.0)) }
 }

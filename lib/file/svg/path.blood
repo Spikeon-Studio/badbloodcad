@@ -1,0 +1,99 @@
+/// The outlines of a path in an SVG file.
+namespace badbloodcad
+
+/// The outlines of the attribute `d` of a path.
+priv fn path_polygons(d: str, place: svg.Transform, options: Svg) -> Vec<Vec<(f64, f64)>> fails { Error } {
+    // the package stops at an error and does not tell it. If it reads the command at the end, there was no error
+    let text = "$d M987654.25 -0.125"
+    let read = svg.path_buf_new(16)
+    svg.parse_path_d(std.bytes.of_str(text), svg.Span { start: 0, end: text.len() }, mut read)
+    let is_complete = read.cmds.len() > 0 && match read.cmds[read.cmds.len() - 1] {
+        .Move { x, y } => x == 987654.25 && y == -0.125,
+        _ => false,
+    }
+    if !is_complete { fail svg_error("the path '${if d.len() > 60 { "${d[..60]}…" } else { d.clone() }}' is not correct") }
+    let p = PolyPath { segments: options.segments }
+    for c in read.cmds {
+        match c {
+            .Move { x, y } => {
+                if !options.close_paths { p.open = [] }
+                p.move_to(moved_point(place, x, y))
+            }
+            .Line { x, y } => p.line_to(moved_point(place, x, y)),
+            .Quad { cx, cy, x, y } => p.curve_to([moved_point(place, cx, cy), moved_point(place, x, y)]),
+            .Cubic { c1x, c1y, c2x, c2y, x, y } => p.curve_to([moved_point(place, c1x, c1y), moved_point(place, c2x, c2y), moved_point(place, x, y)]),
+            .Close => p.close(),
+        }
+    }
+    p.polygons.clone()
+}
+
+priv fn moved_point(t: svg.Transform, x: f64, y: f64) -> (f64, f64) {
+    let p = t.apply(x, y)
+    (p.x, p.y)
+}
+
+test "an SVG path without commands has no outline" { assert read_svg("<path d=''/>")?.is_empty() }
+
+test "an SVG path without the attribute d has no outline" { assert read_svg("<path/>")?.is_empty() }
+
+test "svg_polygons closes an open SVG path if the caller does not give close_paths" {
+    assert read_svg("<path d='M0 0H9V9'/>")? == [[(0.0, 0.0), (9.0, 0.0), (9.0, 9.0)]]
+}
+
+test "svg_polygons gives only the closed outlines of an SVG path if close_paths is false" {
+    let text = "<svg><path d='M0 0H9V9M20 0h1v1z'/></svg>"
+    assert svg_polygons(std.bytes.of_str(text), close_paths: false)? == [[(20.0, 0.0), (21.0, 0.0), (21.0, 1.0)]]
+}
+
+/// The outline of a quadratic curve, its mirror, and two lines. A curve has 4 segments.
+priv fn svg_wave() -> Vec<(f64, f64)> fails { Error } { read_svg("<path d='M0 0 Q5 5 10 0 T20 0 L20 -9 Z'/>")?[0].clone() }
+
+test "an SVG path with two curves of 4 segments and a line has 10 points" {
+    let v = svg_wave()?
+    assert v.len() == 10
+}
+
+test "the middle of a quadratic curve in an SVG path is at half the height of its control point" {
+    let v = svg_wave()?
+    assert v[2] == (5.0, 2.5)
+}
+
+test "the command T in an SVG path gives the mirror of the curve before it" {
+    let v = svg_wave()?
+    assert size_of(minus(v[6], (15.0, -2.5))) < 1e-9
+}
+
+test "the middle of a cubic curve in an SVG path is at 3/4 of the height of its control points" {
+    assert read_svg("<path d='M0 0 C0 8 8 8 8 0 Z'/>")?[0][2] == (4.0, 6.0)
+}
+
+test "a curve in an SVG path has 8 segments if the caller gives no segments" {
+    assert svg_polygons(std.bytes.of_str("<svg><path d='M0 0 Q5 5 10 0 Z'/></svg>"))?[0].len() == 9
+}
+
+/// The outline of the upper half of a circle with the radius 5 around (5, 0). The y axis goes down.
+priv fn svg_half_circle() -> Vec<(f64, f64)> fails { Error } { read_svg("<path d='M0 0 A5 5 0 0 1 10 0 Z'/>")?[0].clone() }
+
+test "the points of an arc in an SVG path are not more than 0.04 % of its radius from the circle" {
+    let v = svg_half_circle()?
+    assert v.all({ p => std.f64.abs(size_of(minus(p, (5.0, 0.0))) - 5.0) < 0.002 })
+}
+
+test "an arc in an SVG path goes through the top of the circle" {
+    let v = svg_half_circle()?
+    assert v.any({ p => p.1 < -4.99 })
+}
+
+test "an SVG path with half of a point is an error" {
+    assert refused_because(try read_svg("<path d='M0 0 L5'/>")) == "svg: the path 'M0 0 L5' is not correct"
+}
+
+test "an SVG path with an unknown command is an error" {
+    assert refused_because(try read_svg("<path d='M0 0 X5 5'/>")) == "svg: the path 'M0 0 X5 5' is not correct"
+}
+
+test "the error for a long SVG path has only the first 60 characters of the path" {
+    let t = svg.tf_identity()
+    assert refused_because(try path_polygons("L${"5 5 ".repeat(30)}q", t, Svg {})).contains("5 5…' is not correct")
+}

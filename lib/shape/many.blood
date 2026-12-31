@@ -1,6 +1,13 @@
 /// Booleans of many shapes.
 namespace badbloodcad
 
+/// Join many shapes.
+pub fn union_shapes(items: Vec<Shape>) -> Shape needs { Kernel } fails { Error } {
+    let out = Kernel.flat_empty()?
+    for s in items { out = Kernel.flat_boolean(out, s, .Add)? }
+    out
+}
+
 /// Remove all the cutters from `base`.
 pub fn difference_shapes(base: Shape, cutters: Vec<Shape>) -> Shape needs { Kernel } fails { Error } {
     let out = base
@@ -16,18 +23,138 @@ pub fn intersection_shapes(items: Vec<Shape>) -> Shape needs { Kernel } fails { 
     out
 }
 
-priv fn check_many_shapes() needs { Kernel, Engine } fails { Error } {
-    let a = square(4.0, 4.0)?
-    let (b, c) = (a.translate(x: 1.0)?, a.translate(y: 3.0)?)
-    let left = difference_shapes(a, [b, c])?
-    assert near(left.area()?, 3.0) && left.is_exact()? == Engine.is_exact()
-    assert difference_shapes(a, [])? == a && difference_shapes(a, [a])?.is_empty()?
-    let all = intersection_shapes([a, b, c])?
-    assert near(all.area()?, 3.0) && all.is_exact()? == Engine.is_exact()
-    assert intersection_shapes([a])? == a && intersection_shapes([])?.is_empty()? && intersection_shapes([a, a.translate(x: 9.0)?, b])?.is_empty()?
+test "union_shapes joins shapes with an overlap and shapes that are apart in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = square(2.0, 2.0)?
+        assert near(union_shapes([a, a.translate(x: 1.0)?, a.translate(x: 10.0)?])?.area()?, 10.0)
+    }
 }
 
-test "remove many shapes, and the common part of many shapes" {
-    provide { Kernel.Exact } { check_many_shapes()? }
-    provide { Kernel.Mesh } { check_many_shapes()? }
+test "union_shapes joins shapes with an overlap and shapes that are apart in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = square(2.0, 2.0)?
+        assert near(union_shapes([a, a.translate(x: 1.0)?, a.translate(x: 10.0)?])?.area()?, 10.0)
+    }
+}
+
+test "union_shapes of no shapes is empty in the exact kernel" {
+    provide { Kernel.Exact } { assert union_shapes([])?.is_empty()? }
+}
+
+test "union_shapes of no shapes is empty in the mesh kernel" {
+    provide { Kernel.Mesh } { assert union_shapes([])?.is_empty()? }
+}
+
+/// A square of 4 x 4 mm, the same square 1 mm to the right, and the same square 3 mm up.
+priv fn many_squares() -> Vec<Shape> needs { Kernel } fails { Error } {
+    let a = square(4.0, 4.0)?
+    [a, a.translate(x: 1.0)?, a.translate(y: 3.0)?]
+}
+
+test "difference_shapes removes each cutter from the base in the exact kernel" {
+    provide { Kernel.Exact } {
+        let v = many_squares()?
+        assert near(difference_shapes(v[0], [v[1], v[2]])?.area()?, 3.0)
+    }
+}
+
+test "difference_shapes removes each cutter from the base in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let v = many_squares()?
+        assert near(difference_shapes(v[0], [v[1], v[2]])?.area()?, 3.0)
+    }
+}
+
+test "difference_shapes gives an exact shape in the exact kernel" {
+    provide { Kernel.Exact } {
+        let v = many_squares()?
+        assert difference_shapes(v[0], [v[1], v[2]])?.is_exact()?
+    }
+}
+
+test "difference_shapes gives a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let v = many_squares()?
+        assert !difference_shapes(v[0], [v[1], v[2]])?.is_exact()?
+    }
+}
+
+test "difference_shapes with no cutters gives the base in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = square(4.0, 4.0)?
+        assert difference_shapes(a, [])? == a
+    }
+}
+
+test "difference_shapes with no cutters gives the base in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = square(4.0, 4.0)?
+        assert difference_shapes(a, [])? == a
+    }
+}
+
+test "difference_shapes of a shape and the same shape is empty in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = square(4.0, 4.0)?
+        assert difference_shapes(a, [a])?.is_empty()?
+    }
+}
+
+test "difference_shapes of a shape and the same shape is empty in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = square(4.0, 4.0)?
+        assert difference_shapes(a, [a])?.is_empty()?
+    }
+}
+
+test "intersection_shapes gives the common part of three shapes in the exact kernel" {
+    provide { Kernel.Exact } { assert near(intersection_shapes(many_squares()?)?.area()?, 3.0) }
+}
+
+test "intersection_shapes gives the common part of three shapes in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(intersection_shapes(many_squares()?)?.area()?, 3.0) }
+}
+
+test "intersection_shapes gives an exact shape in the exact kernel" {
+    provide { Kernel.Exact } { assert intersection_shapes(many_squares()?)?.is_exact()? }
+}
+
+test "intersection_shapes gives a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !intersection_shapes(many_squares()?)?.is_exact()? }
+}
+
+test "intersection_shapes of one shape gives that shape in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = square(4.0, 4.0)?
+        assert intersection_shapes([a])? == a
+    }
+}
+
+test "intersection_shapes of one shape gives that shape in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = square(4.0, 4.0)?
+        assert intersection_shapes([a])? == a
+    }
+}
+
+test "intersection_shapes of no shapes is empty in the exact kernel" {
+    provide { Kernel.Exact } { assert intersection_shapes([])?.is_empty()? }
+}
+
+test "intersection_shapes of no shapes is empty in the mesh kernel" {
+    provide { Kernel.Mesh } { assert intersection_shapes([])?.is_empty()? }
+}
+
+test "intersection_shapes is empty if two of three shapes have no common part in the exact kernel" {
+    provide { Kernel.Exact } {
+        let v = many_squares()?
+        assert intersection_shapes([v[0], v[0].translate(x: 9.0)?, v[1]])?.is_empty()?
+    }
+}
+
+test "intersection_shapes is empty if two of three shapes have no common part in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let v = many_squares()?
+        assert intersection_shapes([v[0], v[0].translate(x: 9.0)?, v[1]])?.is_empty()?
+    }
 }

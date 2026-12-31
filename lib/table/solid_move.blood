@@ -51,7 +51,10 @@ priv fn is_moved_box(b: Bounds) -> bool {
     near(b.x0, 0.0) && near(b.x1, 3.0) && near(b.y0, 0.0) && near(b.y1, 2.0) && near(b.z0, -6.0) && near(b.z1, -5.0)
 }
 
-test "a move, a rotation, and orient give the same box in the two kernels" {
+test "a move, a rotation, and orient give the box that a person calculates in the exact kernel" {
     provide { Kernel.Exact } { assert is_moved_box(moved_box()?) }
+}
+
+test "a move, a rotation, and orient give the box that a person calculates in the mesh kernel" {
     provide { Kernel.Mesh } { assert is_moved_box(moved_box()?) }
 }

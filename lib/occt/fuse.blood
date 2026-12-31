@@ -8,7 +8,7 @@ priv fn occ_fuse_all(c: Ctx, op: str, ids: Vec<u32>) -> u32 needs { Occt } fails
     if ids.is_empty() { fail Error { op: op.clone(), message: "there are no solids" } }
     let all = ids[0]
     for k in 1..ids.len() {
-        let .Some(next) = fused(c, op, all, ids[k])? else {
+        let .Some(next) = fused(c, all, ids[k])? else {
             fail Error { op: op.clone(), message: "OCCT can not join part ${k + 1} of ${ids.len()} to the parts before it" }
         }
         all = next
@@ -18,7 +18,7 @@ priv fn occ_fuse_all(c: Ctx, op: str, ids: Vec<u32>) -> u32 needs { Occt } fails
     all
 }
 
-priv fn fused(c: Ctx, op: str, a: u32, b: u32) -> Option<u32> needs { Occt } fails { Error } {
+priv fn fused(c: Ctx, a: u32, b: u32) -> Option<u32> needs { Occt } fails { Error } {
     let low = occ_volume(c, a)? - 1e-3
     let high = low + occ_volume(c, b)? + 2e-3
     for fuzzy in [0.0f64, 1e-6, 1e-5, 1e-4] {
@@ -35,21 +35,59 @@ priv fn fused(c: Ctx, op: str, a: u32, b: u32) -> Option<u32> needs { Occt } fai
     .None
 }
 
-test "blocks in a row become one block" {
+/// 5 blocks of 2 x 3 x 4 mm side by side along x.
+priv fn fuse_row(c: Ctx) -> Vec<u32> needs { Occt } fails { Error } {
+    let ids: Vec<u32> = []
+    for i in 0..5 {
+        let block: u32 = 0
+        let moved: u32 = 0
+        must(c, "cube", Occt.block(c, 2.0, 3.0, 4.0, mut block))?
+        must(c, "translate", Occt.translate(c, block, 2.0 * i.to_f64(), 0.0, 0.0, mut moved))?
+        ids.push(moved)
+    }
+    ids
+}
+
+test "the union of 5 blocks in a row has the volume of the 5 blocks" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
-        let ids: Vec<u32> = []
-        for i in 0..5 {
-            let block: u32 = 0
-            let moved: u32 = 0
-            must(c, "cube", Occt.block(c, 2.0, 3.0, 4.0, mut block))?
-            must(c, "translate", Occt.translate(c, block, 2.0 * i.to_f64(), 0.0, 0.0, mut moved))?
-            ids.push(moved)
-        }
-        let all = occ_fuse_all(c, "fuse_all", ids)?
-        assert near(occ_volume(c, all)?, 120.0) && occ_count(c, all, SOLIDS)? == 1 && occ_count(c, all, FACES)? == 6
+        let all = occ_fuse_all(c, "fuse_all", fuse_row(c)?)?
+        assert near(occ_volume(c, all)?, 120.0)
+    }
+}
+
+test "the union of 5 blocks in a row is one body" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let all = occ_fuse_all(c, "fuse_all", fuse_row(c)?)?
+        assert occ_count(c, all, SOLIDS)? == 1
+    }
+}
+
+test "the union of 5 blocks in a row has only the 6 faces of one block" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let all = occ_fuse_all(c, "fuse_all", fuse_row(c)?)?
+        assert occ_count(c, all, FACES)? == 6
+    }
+}
+
+test "the union of one solid is the same solid" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        let ids = fuse_row(c)?
         assert occ_fuse_all(c, "fuse_all", [ids[0]])? == ids[0]
+    }
+}
+
+test "the union of no solids is an error with the name of the operation" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
         assert refused_because(try occ_fuse_all(c, "fuse_all", [])) == "fuse_all: there are no solids"
     }
 }

@@ -47,21 +47,50 @@ priv fn part_before(rule: str, axis: str) -> f64 {
     0.5
 }
 
-test "a transform" {
+test "an SVG transform with two steps does the last step first" {
     let p = svg_transform("translate(5) scale(2,-1)")?.apply(1.0, 1.0)
-    assert p.x == 7.0 && p.y == -1.0 && svg_transform("")?.apply(3.0, 4.0).y == 4.0
-    assert svg_transform("rotate(90)")?.apply(1.0, 0.0).y == 1.0
+    assert p.x == 7.0 && p.y == -1.0
+}
+
+test "an empty SVG transform does not move a point" { assert svg_transform("")?.apply(3.0, 4.0).y == 4.0 }
+
+test "an SVG rotation of 90 degrees turns +x to +y" { assert svg_transform("rotate(90)")?.apply(1.0, 0.0).y == 1.0 }
+
+test "an SVG translation of 0 does not move a point and is not an error" {
     let same = svg_transform("translate(0 0)")?.apply(3.0, 4.0)
     assert same.x == 3.0 && same.y == 4.0
+}
+
+test "an SVG transform with an unknown name is an error" {
     assert refused_because(try svg_transform("turn(4)")) == "svg: the transform 'turn(4)' is not correct"
 }
 
-test "a length" {
+test "an SVG length of 25.4 mm is 96 pixels" {
     let assert .Some(mm) = svg_length("25.4mm")?
-    assert near(mm, 96.0) && svg_length("3")? == .Some(3.0) && svg_length(" 3 px")? == .Some(3.0) && svg_length("1in")? == .Some(96.0)
-    // each of these lengths is one inch
-    for text in ["2.54cm", "72pt", "6pc", "96px"] { assert near(svg_length(text)? ?? 0.0, 96.0) }
-    assert svg_length("")? is .None && svg_length("100%")? is .None
+    assert near(mm, 96.0)
+}
+
+test "an SVG length without a unit is in pixels" { assert svg_length("3")? == .Some(3.0) }
+
+test "an SVG length can have spaces around it and before its unit" { assert svg_length(" 3 px")? == .Some(3.0) }
+
+test "an SVG length of 1 inch is 96 pixels" { assert svg_length("1in")? == .Some(96.0) }
+
+test "an SVG length of 2.54 cm is 96 pixels" { assert near(svg_length("2.54cm")? ?? 0.0, 96.0) }
+
+test "an SVG length of 72 points is 96 pixels" { assert near(svg_length("72pt")? ?? 0.0, 96.0) }
+
+test "an SVG length of 6 picas is 96 pixels" { assert near(svg_length("6pc")? ?? 0.0, 96.0) }
+
+test "an SVG length of 96 px is 96 pixels" { assert near(svg_length("96px")? ?? 0.0, 96.0) }
+
+test "an empty SVG length is no length" { assert svg_length("")? is .None }
+
+test "an SVG length in percent is no length" { assert svg_length("100%")? is .None }
+
+test "the SVG length 'auto' is no length" { assert svg_length("auto")? is .None }
+
+test "an SVG length with an unknown unit is an error" {
     assert refused_because(try svg_length("4 parrots")) == "svg: '4 parrots' is not a length"
 }
 
@@ -73,18 +102,53 @@ priv fn box_points(width: str, height: str, rule: str) -> [f64; 4] fails { Error
     [a.x, a.y, b.x, b.y]
 }
 
-test "the viewBox of a picture" {
-    // the Python version gives the first three rows
+test "a viewBox is in the middle of a picture that is too high, as in the Python version" {
     assert box_points("20", "40", "")? == [-10.0, 0.0, 10.0, 20.0]
+}
+
+test "a viewBox with the rule 'none' fills the width and the height, as in the Python version" {
     assert box_points("20", "40", "none")? == [-10.0, -20.0, 10.0, 20.0]
+}
+
+test "a viewBox with different numbers for x and y moves a point by each number, as in the Python version" {
     let e = SvgNode { name: "svg", attributes: [("viewBox", "1 2 10 10"), ("preserveAspectRatio", "none")] }
     let p = view_box(e, "20", "40")?.apply(3.0, 4.0)
     assert (p.x, p.y) == (4.0, 8.0)
+}
+
+test "a viewBox without a width and a height has one pixel for each unit" {
     assert box_points("", "", "")? == [-5.0, -5.0, 5.0, 5.0]
-    assert box_points("20", "40", "xMidYMin")? == [-10.0, -10.0, 10.0, 10.0] && box_points("20", "40", "xMidYMax meet")? == [-10.0, 10.0, 10.0, 30.0]
-    assert box_points("20", "40", "xMinYMid slice")? == [-20.0, -20.0, 20.0, 20.0] && box_points("", "20", "")? == [-10.0, -10.0, 10.0, 10.0]
-    assert part_before("xMaxYMin", "xM") == 1.0 && part_before("xMaxYMin", "YM") == 0.0
+}
+
+test "a viewBox with the rule YMin is at the top of the picture" {
+    assert box_points("20", "40", "xMidYMin")? == [-10.0, -10.0, 10.0, 10.0]
+}
+
+test "a viewBox with the rule YMax is at the bottom of the picture" {
+    assert box_points("20", "40", "xMidYMax meet")? == [-10.0, 10.0, 10.0, 30.0]
+}
+
+test "a viewBox with the rule 'slice' has the larger scale of the two directions" {
+    assert box_points("20", "40", "xMinYMid slice")? == [-20.0, -20.0, 20.0, 20.0]
+}
+
+test "a viewBox with only a height has the same scale for the width" {
+    assert box_points("", "20", "")? == [-10.0, -10.0, 10.0, 10.0]
+}
+
+test "a viewBox with only a width has the same scale for the height" {
+    assert box_points("20", "", "")? == [-10.0, -10.0, 10.0, 10.0]
+}
+
+test "the rule xMax puts all the free length before the picture" { assert part_before("xMaxYMin", "xM") == 1.0 }
+
+test "the rule YMin puts no free length before the picture" { assert part_before("xMaxYMin", "YM") == 0.0 }
+
+test "a viewBox with the width 0 is an error" {
     let e = SvgNode { name: "svg", attributes: [("viewBox", "0 0 0 5")] }
     assert refused_because(try view_box(e, "", "")) == "svg: the viewBox '0 0 0 5' is not correct"
+}
+
+test "an SVG element without a viewBox does not move a point" {
     assert view_box(SvgNode { name: "svg" }, "5", "5")?.apply(3.0, 4.0).x == 3.0
 }

@@ -46,74 +46,91 @@ priv fn add_loops(mut t: Table, p: Loops, epsilon: f64) -> Shape needs { Manifol
     add_flat(mut t, without_slivers(simple))
 }
 
-/// A loop that is narrower than this has no area in the model. The view of a mesh can have such loops, because two
-/// edges that are at the same place do not have the same numbers.
-const SLIVER: f64 = 1e-6
+/// A plate of 10 x 10 x 2 mm with a post of 4 x 4 mm that goes up to 9 mm.
+priv fn viewed_plate() -> Solid needs { Kernel } fails { Error } { cube(10.0, 10.0, 2.0)?.add(cube(4.0, 4.0, 9.0)?)? }
 
-priv fn is_sliver(points: Vec<(f64, f64)>) -> bool {
-    let around: f64 = 0.0
-    for i in 0..points.len() {
-        let (a, b) = (points[i], points[(i + 1) % points.len()])
-        around += std.f64.hypot(b.0 - a.0, b.1 - a.1)
-    }
-    2.0 * std.f64.abs(signed_area(points)) <= SLIVER * around
+test "the view of a plate with a post is the plate in the exact kernel" {
+    provide { Kernel.Exact } { assert near(viewed_plate()?.project()?.area()?, 100.0) }
 }
 
-/// The same shape without the loops that have no area. The function owns `s`.
-priv fn without_slivers(s: FlatMan) -> FlatMan needs { Manifold } {
-    let loops = loops_of(s)
-    if !loops.any({ l => is_sliver(l) }) { return s }
-    Manifold.flat_free(s)
-    flat_from([l.clone() for l in loops if !is_sliver(l)], POSITIVE)
+test "the view of a plate with a post is the plate in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(viewed_plate()?.project()?.area()?, 100.0) }
 }
 
-/// The areas of the view and of 3 cuts of a block that has a post on it.
-priv fn view_areas() -> Vec<f64> needs { Kernel } fails { Error } {
-    let s = cube(10.0, 10.0, 2.0)?.add(cube(4.0, 4.0, 9.0)?)?
-    [s.project()?.area()?, s.slice(1.0)?.area()?, s.slice(5.0)?.area()?, s.slice(20.0)?.area()?]
+test "a cut of a plate below its top has the area of the plate in the exact kernel" {
+    provide { Kernel.Exact } { assert near(viewed_plate()?.slice(1.0)?.area()?, 100.0) }
 }
 
-test "the view and the cuts are the same in the two kernels" {
-    let want: Vec<f64> = [100.0, 100.0, 16.0, 0.0]
-    let exact = provide { Kernel.Exact } { view_areas()? }
-    let mesh = provide { Kernel.Mesh } { view_areas()? }
-    for i in 0..4 { assert near(exact[i], want[i]) && near(mesh[i], want[i]) }
+test "a cut of a plate below its top has the area of the plate in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(viewed_plate()?.slice(1.0)?.area()?, 100.0) }
 }
 
-test "a cut of an exact solid is exact, and a view is not" {
-    provide { Kernel.Exact } {
-        let s = sphere(r: 5.0)?
-        assert s.slice(3.0)?.is_exact()? && near(s.slice(3.0)?.area()?, 16.0 * std.f64.PI)
-        assert !s.project()?.is_exact()?
-    }
+test "a cut above a plate has the area of its post in the exact kernel" {
+    provide { Kernel.Exact } { assert near(viewed_plate()?.slice(5.0)?.area()?, 16.0) }
 }
 
-test "a view has no loops without an area" {
-    let thin: Vec<(f64, f64)> = [(20.0, 0.0), (20.1, 0.0), (20.1, 5e-7)]
-    let block: Vec<(f64, f64)> = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
-    let hole: Vec<(f64, f64)> = [(2.0, 2.0), (2.0, 2.001), (3.0, 2.001), (3.0, 2.0)]
-    assert is_sliver(thin) && !is_sliver(block) && !is_sliver(hole)
-    provide { Manifold } {
-        let s = flat_from([block, hole, thin], POSITIVE)
-        assert loops_of(s).len() == 3
-        let clean = without_slivers(s)
-        assert loops_of(clean).len() == 2 && near(Manifold.flat_area(clean), 99.999)
-        // a shape with no slivers does not change
-        let same = without_slivers(clean)
-        assert loops_of(same).len() == 2
-        Manifold.flat_free(same)
-    }
+test "a cut above a plate has the area of its post in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(viewed_plate()?.slice(5.0)?.area()?, 16.0) }
 }
 
-priv fn check_sizes() needs { Kernel } fails { Error } {
-    // a ball has only one face
-    let a = sphere(r: 2.0)?
-    assert !a.is_empty()? && a.volume()? > 33.0 && is_box(a.bounds()?, [-2.0, -2.0, -2.0, 2.0, 2.0, 2.0])
-    let none = a.cut(cube(9.0, 9.0, 9.0, center: true)?)?
-    assert none.is_empty()? && near(none.volume()?, 0.0) && (try none.bounds()) is .Err(_)
+test "a cut above a plate and its post has no area in the exact kernel" {
+    provide { Kernel.Exact } { assert near(viewed_plate()?.slice(20.0)?.area()?, 0.0) }
 }
 
-test "the size of a ball, and of a result with no volume" {
-    provide { Kernel.Exact } { check_sizes()? }
-    provide { Kernel.Mesh } { check_sizes()? }
+test "a cut above a plate and its post has no area in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(viewed_plate()?.slice(20.0)?.area()?, 0.0) }
+}
+
+test "a cut of an exact ball is exact" { provide { Kernel.Exact } { assert sphere(r: 5.0)?.slice(3.0)?.is_exact()? } }
+
+test "a cut of an exact ball is a true disc" {
+    provide { Kernel.Exact } { assert near(sphere(r: 5.0)?.slice(3.0)?.area()?, 16.0 * std.f64.PI) }
+}
+
+test "the view of an exact ball is not exact" { provide { Kernel.Exact } { assert !sphere(r: 5.0)?.project()?.is_exact()? } }
+
+test "a ball, which has only one face, is not empty in the exact kernel" {
+    provide { Kernel.Exact } { assert !sphere(r: 2.0)?.is_empty()? }
+}
+
+test "a ball, which has only one face, is not empty in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !sphere(r: 2.0)?.is_empty()? }
+}
+
+test "a ball of 2 mm has a volume of more than 33 mm3 in the exact kernel" {
+    provide { Kernel.Exact } { assert sphere(r: 2.0)?.volume()? > 33.0 }
+}
+
+test "a ball of 2 mm has a volume of more than 33 mm3 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert sphere(r: 2.0)?.volume()? > 33.0 }
+}
+
+test "a ball of the kernel has its center at (0, 0, 0) in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(sphere(r: 2.0)?.bounds()?, [-2.0, -2.0, -2.0, 2.0, 2.0, 2.0]) }
+}
+
+test "a ball of the kernel has its center at (0, 0, 0) in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(sphere(r: 2.0)?.bounds()?, [-2.0, -2.0, -2.0, 2.0, 2.0, 2.0]) }
+}
+
+/// A ball that a block removes.
+priv fn measured_no_ball() -> Solid needs { Kernel } fails { Error } { sphere(r: 2.0)?.cut(cube(9.0, 9.0, 9.0, center: true)?)? }
+
+test "a ball that a block removes is empty in the exact kernel" { provide { Kernel.Exact } { assert measured_no_ball()?.is_empty()? } }
+test "a ball that a block removes is empty in the mesh kernel" { provide { Kernel.Mesh } { assert measured_no_ball()?.is_empty()? } }
+
+test "a result with no material has the volume 0 in the exact kernel" {
+    provide { Kernel.Exact } { assert near(measured_no_ball()?.volume()?, 0.0) }
+}
+
+test "a result with no material has the volume 0 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(measured_no_ball()?.volume()?, 0.0) }
+}
+
+test "a result with no material has no box in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try measured_no_ball()?.bounds()) == "bounds: the solid is empty" }
+}
+
+test "a result with no material has no box in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try measured_no_ball()?.bounds()) == "bounds: the solid is empty" }
 }

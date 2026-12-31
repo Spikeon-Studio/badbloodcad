@@ -31,90 +31,126 @@ pub fn sweep(shape: Shape, path: Vec<(f64, f64, f64)>, options: Sweep = Sweep {}
     Kernel.of_mesh(sweep_mesh(loops, Kernel.triangles(loops), p, f, options))?
 }
 
-/// The outlines at each point of the path, and the triangles between them. `ends` has the triangles of the flat shape.
-priv fn sweep_mesh(loops: Vec<Vec<(f64, f64)>>, ends: Vec<u64>, path: Vec<(f64, f64, f64)>, f: Frames, options: Sweep) -> Mesh {
-    let points: Vec<f64> = []
-    let triangles: Vec<u64> = []
-    let n = path.len()
-    let ring = loops.fold(0, { sum, l => sum + l.len() })
-    for i in 0..n {
-        let angle = f.part[i] * (options.twist * std.f64.PI / 180.0 - f.error)
-        let (c, s) = (std.f64.cos(angle), std.f64.sin(angle))
-        let y = cross(f.along[i], f.x[i])
-        let u = plus3(times3(f.x[i], c), times3(y, s))
-        let v = minus3(times3(y, c), times3(f.x[i], s))
-        for l in loops {
-            for q in l {
-                let at = plus3(path[i], plus3(times3(u, q.0), times3(v, q.1)))
-                push_all(mut points, [at.0, at.1, at.2])
-            }
-        }
-    }
-    for i in 0..if options.closed { n } else { n - 1 } {
-        let first = i * ring
-        let next = (i + 1) % n * ring
-        let from: u64 = 0
-        for l in loops {
-            for k in 0..l.len() {
-                let (a, b) = (from + k, from + (k + 1) % l.len())
-                push_all(mut triangles, [first + a, first + b, next + a, first + b, next + b, next + a])
-            }
-            from += l.len()
-        }
-    }
-    if !options.closed {
-        let last = (n - 1) * ring
-        for k in 0..ends.len() / 3 {
-            push_all(mut triangles, [ends[3 * k], ends[3 * k + 2], ends[3 * k + 1]])
-            push_all(mut triangles, [last + ends[3 * k], last + ends[3 * k + 1], last + ends[3 * k + 2]])
-        }
-    }
-    Mesh { points, triangles }
-}
-
 /// Points on a circle with the radius r around the z axis.
 priv fn hoop(r: f64, n: u64) -> Vec<(f64, f64, f64)> { [(p.0, p.1, 0.0) for p in on_circle(r, 0.0, 360.0 - 360.0 / n.to_f64(), n - 1)] }
 
-priv fn check_sweep() needs { Kernel, Engine } fails { Error } {
-    let tube = square(4.0, 4.0, center: true)?.cut(square(2.0, 2.0, center: true)?)?
-    let straight = sweep(tube, [(1.0, 0.0, 0.0), (1.0, 5.0, 0.0), (1.0, 9.0, 0.0)])?
-    assert straight.is_exact()? == Engine.is_exact() && near(straight.volume()?, 108.0)
-    assert is_box(straight.bounds()?, [-1.0, 0.0, -2.0, 3.0, 9.0, 2.0]) && straight.mesh()?.is_closed()
-    // a ring: the area of the shape, multiplied by the length of the path of its center
-    let ring = sweep(tube, hoop(10.0, 72), closed: true)?
-    assert std.f64.abs(ring.volume()? - 12.0 * 20.0 * std.f64.PI) < 2.0 && ring.mesh()?.is_closed()
-    assert ring.genus()? == 1
-    // x of the shape is y of the world
-    let bar = sweep(square(3.0, 1.0)?, [(0.0, 0.0, 0.0), (0.0, 0.0, 2.0)], x_axis: .Some((0.0, 1.0, 0.0)))?
-    assert is_box(bar.bounds()?, [-1.0, 0.0, 0.0, 0.0, 3.0, 2.0])
-    // a twist of 180 degrees along a straight path keeps the area of the ends. The volume is more than 60, because each
-    // side has two triangles for a step of 4.5 degrees
-    let up: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.5 * i.to_f64()) for i in 0..41]
-    let turned = sweep(square(3.0, 1.0, center: true)?, up, twist: 180.0)?
-    assert !turned.is_exact()? && std.f64.abs(turned.volume()? - 62.55365) < 1e-5 && near(turned.slice(20.0 - 1e-9)?.area()?, 3.0)
+/// A square tube of 4 mm with a wall of 1 mm, along this path.
+priv fn sweep_tube(path: Vec<(f64, f64, f64)>, closed: bool) -> Solid needs { Kernel } fails { Error } {
+    sweep(square(4.0, 4.0, center: true)?.cut(square(2.0, 2.0, center: true)?)?, path, closed: closed)?
 }
 
-test "a tube along a line, a ring, and a twist" {
-    provide { Kernel.Exact } { check_sweep()? }
-    provide { Kernel.Mesh } { check_sweep()? }
+/// This tube along a line of 9 mm.
+priv fn sweep_line() -> Solid needs { Kernel } fails { Error } { sweep_tube([(1.0, 0.0, 0.0), (1.0, 5.0, 0.0), (1.0, 9.0, 0.0)], false)? }
+
+test "a tube along a line is exact in the exact kernel" { provide { Kernel.Exact } { assert sweep_line()?.is_exact()? } }
+test "a tube along a line is a mesh in the mesh kernel" { provide { Kernel.Mesh } { assert !sweep_line()?.is_exact()? } }
+
+test "a tube along a line has the volume of its area and its length in the exact kernel" {
+    provide { Kernel.Exact } { assert near(sweep_line()?.volume()?, 108.0) }
 }
 
-test "a path with lines has round corners in the exact kernel" {
+test "a tube along a line has the volume of its area and its length in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(sweep_line()?.volume()?, 108.0) }
+}
+
+test "the (0, 0) of a tube is on its path in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(sweep_line()?.bounds()?, [-1.0, 0.0, -2.0, 3.0, 9.0, 2.0]) }
+}
+
+test "the (0, 0) of a tube is on its path in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(sweep_line()?.bounds()?, [-1.0, 0.0, -2.0, 3.0, 9.0, 2.0]) }
+}
+
+test "a tube along a line has a closed mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert sweep_line()?.mesh()?.is_closed() }
+}
+
+test "a tube along a line has a closed mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert sweep_line()?.mesh()?.is_closed() }
+}
+
+test "a tube along a ring has the volume of its area and the length of its path in the exact kernel" {
+    provide { Kernel.Exact } { assert std.f64.abs(sweep_tube(hoop(10.0, 72), true)?.volume()? - 12.0 * 20.0 * std.f64.PI) < 2.0 }
+}
+
+test "a tube along a ring has the volume of its area and the length of its path in the mesh kernel" {
+    provide { Kernel.Mesh } { assert std.f64.abs(sweep_tube(hoop(10.0, 72), true)?.volume()? - 12.0 * 20.0 * std.f64.PI) < 2.0 }
+}
+
+test "a tube along a ring has a closed mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert sweep_tube(hoop(10.0, 72), true)?.mesh()?.is_closed() }
+}
+
+test "a tube along a ring has a closed mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert sweep_tube(hoop(10.0, 72), true)?.mesh()?.is_closed() }
+}
+
+test "a tube along a ring has no end faces in the exact kernel" {
+    provide { Kernel.Exact } { assert sweep_tube(hoop(10.0, 72), true)?.genus()? == 1 }
+}
+
+test "a tube along a ring has no end faces in the mesh kernel" {
+    provide { Kernel.Mesh } { assert sweep_tube(hoop(10.0, 72), true)?.genus()? == 1 }
+}
+
+test "x_axis turns the shape at the start of the path in the exact kernel" {
     provide { Kernel.Exact } {
-        let path: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (10.0, 10.0, 0.0)]
-        let s = sweep(circle(r: 1.0)?, path, smooth: false)?
-        // the two rods, without the part that they have in common, and a quarter of a ball
-        assert s.is_exact()? && std.f64.abs(s.volume()? - std.f64.PI * (20.0 + 1.0 / 3.0) + 4.0 / 3.0) < 1e-3
-        assert near(s.bounds()?.x1, 11.0)
+        let bar = sweep(square(3.0, 1.0)?, [(0.0, 0.0, 0.0), (0.0, 0.0, 2.0)], x_axis: .Some((0.0, 1.0, 0.0)))?
+        assert is_box(bar.bounds()?, [-1.0, 0.0, 0.0, 0.0, 3.0, 2.0])
     }
 }
 
-test "a wrong path is an error" {
+test "x_axis turns the shape at the start of the path in the mesh kernel" {
     provide { Kernel.Mesh } {
-        let a = square(1.0, 1.0)?
-        assert refused_because(try sweep(a, [(0.0, 0.0, 0.0)])) == "sweep: the path has too few points"
-        let two: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)]
-        assert refused_because(try sweep(a, two, closed: true)) == "sweep: the path has too few points"
-        assert sweep(empty_shape()?, [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)])?.is_empty()?
+        let bar = sweep(square(3.0, 1.0)?, [(0.0, 0.0, 0.0), (0.0, 0.0, 2.0)], x_axis: .Some((0.0, 1.0, 0.0)))?
+        assert is_box(bar.bounds()?, [-1.0, 0.0, 0.0, 0.0, 3.0, 2.0])
     }
+}
+
+test "the x axis of a shape goes along x if the path starts along z in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(sweep(square(3.0, 1.0)?, [(0.0, 0.0, 0.0), (0.0, 0.0, 2.0)])?.bounds()?, [0.0, 0.0, 0.0, 3.0, 1.0, 2.0]) }
+}
+
+test "the x axis of a shape goes along x if the path starts along z in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(sweep(square(3.0, 1.0)?, [(0.0, 0.0, 0.0), (0.0, 0.0, 2.0)])?.bounds()?, [0.0, 0.0, 0.0, 3.0, 1.0, 2.0]) }
+}
+
+/// A rod with a radius of 1 mm along a path with one corner.
+priv fn sweep_corner(options: Sweep) -> Solid needs { Kernel } fails { Error } {
+    sweep(circle(r: 1.0)?, [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (10.0, 10.0, 0.0)], options)?
+}
+
+test "a rod along lines is exact" { provide { Kernel.Exact } { assert sweep_corner(Sweep { smooth: false })?.is_exact()? } }
+
+test "a rod along lines has a round corner" {
+    provide { Kernel.Exact } {
+        // the two rods, without the part that they have in common, and a quarter of a ball
+        assert std.f64.abs(sweep_corner(Sweep { smooth: false })?.volume()? - std.f64.PI * (20.0 + 1.0 / 3.0) + 4.0 / 3.0) < 1e-3
+    }
+}
+
+test "a rod along lines does not leave the lines" {
+    provide { Kernel.Exact } { assert near(sweep_corner(Sweep { smooth: false })?.bounds()?.x1, 11.0) }
+}
+
+test "the path of an exact rod is a smooth curve if the caller does not set smooth" {
+    provide { Kernel.Exact } {
+        // the curve goes through the corner, and then more than 1 mm to the outside
+        assert sweep_corner(Sweep {})?.bounds()?.x1 > 12.0
+    }
+}
+
+test "a sweep needs a path with two points" {
+    provide { Kernel.Mesh } { assert refused_because(try sweep(square(1.0, 1.0)?, [(0.0, 0.0, 0.0)])) == "sweep: the path has too few points" }
+}
+
+test "a closed sweep needs a path with three different points" {
+    provide { Kernel.Mesh } {
+        let two: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)]
+        assert refused_because(try sweep(square(1.0, 1.0)?, two, closed: true)) == "sweep: the path has too few points"
+    }
+}
+
+test "a sweep of an empty shape is empty" {
+    provide { Kernel.Mesh } { assert sweep(empty_shape()?, [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)])?.is_empty()? }
 }

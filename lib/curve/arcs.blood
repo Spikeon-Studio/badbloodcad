@@ -1,69 +1,12 @@
 /// Arcs through many points that stand for a smooth curve.
 namespace badbloodcad
 
-priv struct Run {
-    priv points: Vec<(f64, f64)>
-    /// The middle of each line between two points, and how far it can be from an arc.
-    priv middles: Vec<(f64, f64)>
-    priv allowed: Vec<f64>
-    priv tolerance: f64
-    /// The first point is also the last point, and the curve is smooth there.
-    priv seam: bool
-}
-
 /// Arcs that go through the points from `first` to `last`.
 @derive(Copy)
 priv struct Piece {
     priv arc: Tangent
     priv first: u64
     priv last: u64
-}
-
-priv fn median(v: Vec<f64>) -> f64 {
-    let s = v.clone()
-    s.sort_by({ a, b => std.Ord.cmp(a, b) })
-    let n = s.len()
-    if n % 2 == 1 { s[n / 2] } else { (s[n / 2 - 1] + s[n / 2]) / 2.0 }
-}
-
-/// The curve between two points is not on the line between them. The angles at the two ends give the distance.
-/// A line that is 3 times as long as the usual line is a true line.
-priv fn run_of(points: Vec<(f64, f64)>, tolerance: f64, seam: bool) -> Run {
-    let n = points.len()
-    let steps = [minus(points[i + 1], points[i]) for i in 0..n - 1]
-    let lengths = [size_of(s) for s in steps]
-    let turns: Vec<f64> = Vec.filled(n, 0.0)
-    for i in 1..n - 1 { turns[i] = angle_between(steps[i - 1], steps[i]) }
-    if seam {
-        turns[0] = angle_between(steps[n - 2], steps[0])
-        turns[n - 1] = turns[0]
-    }
-    let usual = median(lengths)
-    let allowed = [if lengths[i] > 3.0 * usual { tolerance } else {
-        tolerance + 1.5 * lengths[i] * (turns[i] + turns[i + 1]) / 16.0
-    } for i in 0..n - 1]
-    let middles = [times(plus(points[i], points[i + 1]), 0.5) for i in 0..n - 1]
-    Run { points: points.clone(), middles, allowed, tolerance, seam }
-}
-
-/// The direction of the curve at the point k: that of the circle through this point and points near it.
-priv fn direction(r: Run, k: u64) -> (f64, f64) {
-    let q = r.points
-    let last = q.len() - 1
-    let w: u64 = if q.len() > 6 { 2 } else { 1 }
-    let at_seam = r.seam && (k == 0 || k == last)
-    if !r.seam && k < w {
-        return if q.len() > 2 { direction_at(q[k], q[std.num.min(k + w, last)], q[std.num.min(k + 2 * w, last)]) } else {
-            direction_at(q[0], q[0], q[1])
-        }
-    }
-    if !r.seam && k + w > last {
-        return times(direction_at(q[k], q[k - w], if k > 2 * w { q[k - 2 * w] } else { q[0] }), -1.0)
-    }
-    let i = if at_seam { q[last - w] } else if k > w { q[k - w] } else { q[0] }
-    let j = if at_seam { q[w] } else { q[std.num.min(k + w, last)] }
-    let d = direction_at(q[k], j, i)
-    if dot(d, minus(j, i)) < 0.0 { times(d, -1.0) } else { d }
 }
 
 /// True if the points and the middles between the points `first` and `last` are near one of the arcs.
@@ -133,83 +76,88 @@ priv fn arcs_through(points: Vec<(f64, f64)>, tolerance: f64, seam: bool) -> Vec
     [p.arc for p in joined_arcs(r, out)]
 }
 
-/// The pieces, with one arc for each run of arcs on the same circle.
-priv fn joined_arcs(r: Run, pieces: Vec<Piece>) -> Vec<Piece> {
-    let out: Vec<Piece> = []
-    for p in pieces {
-        if !out.is_empty() {
-            let before = out[out.len() - 1]
-            let arc = Tangent { a: before.arc.a, along: before.arc.along, b: p.arc.b }
-            let (first, last) = (std.num.min(before.first, p.first), std.num.max(before.last, p.last))
-            if same_circle(before.arc, p.arc) && arcs_fit(r, [arc], first, last) {
-                out[out.len() - 1] = Piece { arc, first, last }
-                continue
-            }
-        }
-        out.push(p)
-    }
-    out
-}
-
-/// True if b continues a on the same circle or on the same line, with a difference of less than 0.005 mm.
-priv fn same_circle(a: Tangent, b: Tangent) -> bool {
-    let v = minus(b.b, a.a)
-    if size_of(v) <= 1e-9 { return false }
-    match (circle_of(a), circle_of(b)) {
-        (.None, .None) => std.f64.abs(left_of(minus(a.b, a.a), v)) < 0.005 * size_of(v),
-        (.Some((c, r)), .Some((d, s))) => {
-            let whole = Tangent { a: a.a, along: a.along, b: b.b }
-            std.f64.abs(std.f64.abs(r) - std.f64.abs(s)) < 0.005 && size_of(minus(c, d)) < 0.005 && circle_of(whole).is_some()
-        },
-        _ => false,
-    }
-}
-
 /// Points on a circle around (0, 0).
 priv fn on_circle(r: f64, from: f64, to: f64, n: u64) -> Vec<(f64, f64)> {
     let angles = [(from + (to - from) * i.to_f64() / n.to_f64()) * std.f64.PI / 180.0 for i in 0..n + 1]
     [(r * std.f64.cos(a), r * std.f64.sin(a)) for a in angles]
 }
 
-test "the points of an arc give one arc" {
-    let v = arcs_through(on_circle(10.0, 0.0, 120.0, 40), 0.005, false)
+/// The arcs through 41 points on 120 degrees of a circle with the radius 10.
+priv fn arcs_of_part_circle() -> Vec<Tangent> { arcs_through(on_circle(10.0, 0.0, 120.0, 40), 0.005, false) }
+
+test "the points of a part of a circle give one arc" {
+    let v = arcs_of_part_circle()
     assert v.len() == 1
+}
+
+test "the arc through the points of a part of a circle has the center and the radius of the circle" {
+    let v = arcs_of_part_circle()
     let assert .Some((c, r)) = circle_of(v[0])
     assert size_of(c) < 1e-6 && near(r, 10.0)
 }
 
-test "the points of a circle give two half circles or more, and the ends touch" {
-    let v = arcs_through(on_circle(10.0, 0.0, 360.0, 90), 0.005, true)
+/// The arcs through 90 points on a full circle with the radius 10. The first point is there again at the end.
+priv fn arcs_of_circle() -> Vec<Tangent> { arcs_through(on_circle(10.0, 0.0, 360.0, 90), 0.005, true) }
+
+test "the points of a full circle give 2 to 4 arcs" {
+    let v = arcs_of_circle()
     assert v.len() >= 2 && v.len() <= 4
+}
+
+test "each arc through the points of a full circle has the center and the radius of the circle" {
+    let v = arcs_of_circle()
     for t in v {
         let assert .Some((c, r)) = circle_of(t)
         assert size_of(c) < 1e-6 && near(r, 10.0)
     }
+}
+
+test "the last arc through the points of a full circle ends at the start of the first arc" {
+    let v = arcs_of_circle()
     assert size_of(minus(v[v.len() - 1].b, v[0].a)) < 1e-9
 }
 
-test "the points of a parabola give arcs that are near them" {
-    let points: Vec<(f64, f64)> = [(0.2 * i.to_f64(), 0.004 * i.to_f64() * i.to_f64()) for i in 0..60]
-    let v = arcs_through(points, 0.005, false)
+/// The arcs through the points of an ellipse with the radii 20 and 10. The points start at 30 degrees.
+priv fn arcs_of_ellipse(seam: bool) -> Vec<Tangent> {
+    arcs_through([(2.0 * p.0, p.1) for p in on_circle(10.0, 30.0, 390.0, 60)], 0.005, seam)
+}
+
+/// The angle between the end of the last arc and the start of the first arc.
+priv fn arcs_corner(v: Vec<Tangent>) -> f64 { angle_between(end_direction(v[v.len() - 1]), v[0].along) }
+
+test "the arcs through a closed curve with a seam have no corner at the seam" {
+    assert arcs_corner(arcs_of_ellipse(true)) < 1e-6
+}
+
+test "the arcs through a closed curve without a seam have a small corner where the points start" {
+    let angle = arcs_corner(arcs_of_ellipse(false))
+    assert angle > 1e-4 && angle < 0.05
+}
+
+/// 60 points of the parabola y = 0.1 * x * x.
+priv fn arcs_parabola() -> Vec<(f64, f64)> { [(0.2 * i.to_f64(), 0.004 * i.to_f64() * i.to_f64()) for i in 0..60] }
+
+test "the points of a parabola give 3 to 19 arcs" {
+    let v = arcs_through(arcs_parabola(), 0.005, false)
     assert v.len() > 2 && v.len() < 20
-    for i in 1..v.len() {
-        // an arc starts where the arc before it ends, in the same direction
-        assert v[i].a == v[i - 1].b && angle_between(end_direction(v[i - 1]), v[i].along) < 1e-6
-    }
+}
+
+test "the points of a parabola give 2 arcs if the tolerance is 1 mm" {
+    assert arcs_through(arcs_parabola(), 1.0, false).len() == 2
+}
+
+test "each arc through the points of a parabola starts where the arc before it ends" {
+    let v = arcs_through(arcs_parabola(), 0.005, false)
+    for i in 1..v.len() { assert v[i].a == v[i - 1].b }
+}
+
+test "each arc through the points of a parabola starts in the direction in which the arc before it ends" {
+    let v = arcs_through(arcs_parabola(), 0.005, false)
+    for i in 1..v.len() { assert angle_between(end_direction(v[i - 1]), v[i].along) < 1e-6 }
+}
+
+test "each point of a parabola is not more than the tolerance from the arcs" {
+    let points = arcs_parabola()
+    let v = arcs_through(points, 0.005, false)
     for p in points { assert away_from(v, p) <= 0.005 }
-}
-
-test "the median, and a run with a long line" {
-    assert median([3.0, 1.0, 2.0]) == 2.0 && median([4.0, 1.0, 2.0, 3.0]) == 2.5
-    let r = run_of([(0.0, 0.0), (1.0, 0.0), (2.0, 0.1), (3.0, 0.3), (9.0, 0.3)], 0.01, false)
-    assert r.allowed[3] == 0.01 && r.allowed[1] > 0.01 && r.middles[0] == (0.5, 0.0)
-}
-
-test "two arcs are on the same circle, or they are not" {
-    let next = Tangent { a: (0.0, 2.0), along: (-1.0, 0.0), b: (-2.0, 0.0) }
-    let line = Tangent { a: (0.0, 2.0), along: (-1.0, 0.0), b: (-2.0, 2.0) }
-    assert same_circle(quarter(), next) && !same_circle(quarter(), line)
-    assert same_circle(line, Tangent { a: (-2.0, 2.0), along: (-1.0, 0.0), b: (-3.0, 2.0) })
-    // a full circle has no direction from its start to its end
-    assert !same_circle(next, Tangent { a: (-2.0, 0.0), along: (0.0, -1.0), b: (0.0, 2.0) })
 }

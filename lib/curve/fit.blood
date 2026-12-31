@@ -85,31 +85,100 @@ priv fn is_spike(p: Vec<(f64, f64)>, i: u64) -> bool {
     equal || turn_at(p, i) > 179.0 * std.f64.PI / 180.0
 }
 
-test "a square stays four lines, and a circle becomes arcs" {
+test "fit_polyline makes four lines from the points of a square" {
     let square: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 0.0)]
     let v = fit_polyline(square, closed: true)
     assert v.len() == 4 && v.all({ c => c is .Line(_, _) })
+}
+
+test "fit_polyline makes not more than 4 arcs from the points of a circle" {
     let circle = fit_polyline(on_circle(5.0, 0.0, 360.0, 60), closed: true)
     assert circle.len() <= 4 && circle.all({ c => c is .Through(_, _, _) })
 }
 
-test "a corner between two arcs stays a corner" {
-    // a lens: two arcs of 90 degrees
+/// The points of a lens: two arcs of 90 degrees with two corners of 90 degrees.
+priv fn fit_lens() -> Vec<(f64, f64)> {
     let low = on_circle(5.0, 225.0, 315.0, 30)
     let shift = -2.0 * low[0].1
     let lens = low.clone()
     for p in on_circle(5.0, 45.0, 135.0, 30) { lens.push((p.0, p.1 - shift)) }
-    let v = fit_polyline(lens, closed: true)
+    lens
+}
+
+test "fit_polyline keeps the corners of a lens and makes one arc for each side" {
+    let v = fit_polyline(fit_lens(), closed: true)
     assert v.len() == 2 && v.all({ c => c is .Through(_, _, _) })
-    // with a large limit there is no corner, and the curve goes around the two ends
+}
+
+test "fit_polyline makes a curve around the ends of a lens if the limit for a corner is 170 degrees" {
+    let lens = fit_lens()
     assert fit_polyline(lens, closed: true, corner: 170.0).len() > 2
 }
 
-test "an open line keeps its ends, and equal points and spikes go away" {
-    let v = fit_polyline([(0.0, 0.0), (0.0, 0.0), (3.0, 0.0), (9.0, 0.0), (5.0, 0.0), (5.0, 2.0)])
-    // the spike at (9, 0) has no area
+/// The lines through 6 points. The first two points are equal, and the line turns back on itself at (9, 0).
+priv fn fit_spike() -> Vec<Curve> { fit_polyline([(0.0, 0.0), (0.0, 0.0), (3.0, 0.0), (9.0, 0.0), (5.0, 0.0), (5.0, 2.0)]) }
+
+test "fit_polyline makes no line for an equal point and for a spike" {
+    let v = fit_spike()
     assert v.len() == 3
+}
+
+test "fit_polyline keeps the ends of an open line" {
+    let v = fit_spike()
     let r = records([v])?
     assert r.values == [0.0, 0.0, 3.0, 0.0, 3.0, 0.0, 5.0, 0.0, 5.0, 0.0, 5.0, 2.0]
-    assert fit_polyline([(1.0, 1.0)]).is_empty() && fit_polyline([]).is_empty()
+}
+
+test "fit_polyline makes no curves from one point" { assert fit_polyline([(1.0, 1.0)]).is_empty() }
+
+test "fit_polyline makes no curves from no points" { assert fit_polyline([]).is_empty() }
+
+test "fit_polyline makes two lines from three points if the caller gives no min_points" {
+    let v = fit_polyline(on_circle(5.0, 0.0, 20.0, 2))
+    assert v.len() == 2 && v.all({ c => c is .Line(_, _) })
+}
+
+test "fit_polyline makes one arc from three points of a circle if min_points is 3" {
+    let v = fit_polyline(on_circle(5.0, 0.0, 20.0, 2), min_points: 3)
+    assert v.len() == 1 && v[0] is .Through(_, _, _)
+}
+
+test "fit_polyline makes 10 lines from 11 points if min_points is 12" {
+    let v = fit_polyline(on_circle(5.0, 0.0, 60.0, 10), min_points: 12)
+    assert v.len() == 10 && v.all({ c => c is .Line(_, _) })
+}
+
+test "fit_polyline makes more than 2 arcs from a parabola if the caller gives no tolerance" {
+    assert fit_polyline(arcs_parabola()).len() > 2
+}
+
+test "fit_polyline makes 2 arcs from a parabola if the tolerance is 1 mm" {
+    assert fit_polyline(arcs_parabola(), tolerance: 1.0).len() == 2
+}
+
+test "smooth_runs makes a run for each line if there are fewer points than min_points" {
+    assert [r.points.len() for r in smooth_runs(on_circle(5.0, 0.0, 20.0, 2), Fit {})] == [2, 2]
+}
+
+test "smooth_runs makes one run if there are as many points as min_points" {
+    assert [r.points.len() for r in smooth_runs(on_circle(5.0, 0.0, 20.0, 2), Fit { min_points: 3 })] == [3]
+}
+
+test "without_equal removes the last point of a closed line if it is equal to the first point" {
+    assert without_equal([(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 0.0)], true) == [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)]
+}
+
+test "without_equal keeps the last point of an open line if it is equal to the first point" {
+    assert without_equal([(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 0.0)], false).len() == 4
+}
+
+/// The points of a rectangle of 5 x 2. The first point is a spike.
+priv fn fit_first_spike() -> Vec<(f64, f64)> { [(9.0, 0.0), (5.0, 0.0), (5.0, 2.0), (0.0, 2.0), (0.0, 0.0)] }
+
+test "without_spikes removes a spike at the first point of a closed line" {
+    assert without_spikes(fit_first_spike(), true) == [(5.0, 0.0), (5.0, 2.0), (0.0, 2.0), (0.0, 0.0)]
+}
+
+test "without_spikes keeps the first point of an open line" {
+    assert without_spikes(fit_first_spike(), false) == fit_first_spike()
 }

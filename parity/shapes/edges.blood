@@ -91,18 +91,25 @@ priv fn edge_numbers() -> Vec<f64> needs { badbloodcad.Kernel } fails { badblood
 }
 
 test "the fillets, the chamfers, and the exact lofts agree with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } {
-        edge_solids({ name, move made => check_made(name, made)? })?
-        check_numbers("edges", edge_numbers()?)?
-    }
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { edge_solids({ name, move made => check_made(name, made)? })? }
 }
 
-priv fn check_places() needs { badbloodcad.Kernel, badbloodcad.Engine, std.sys.Fs, std.test.Asserts } fails { badbloodcad.Error, std.sys.IoError, std.json.Bad, std.Malformed } {
-    place_solids({ name, move made => check_made(name, made)? })?
-    place_shapes({ name, move made => check_flat_made(name, made)? })?
+test "the lengths and the numbers of the edges agree with Python" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { check_numbers("edges", edge_numbers()?)? }
 }
 
-test "the transforms and the extrusions agree with Python" {
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { check_places()? }
-    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { check_places()? }
+test "the transforms and the extrusions of solids agree with Python in the exact kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { place_solids({ name, move made => check_made(name, made)? })? }
+}
+
+test "the transforms and the extrusions of solids agree with Python in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { place_solids({ name, move made => check_made(name, made)? })? }
+}
+
+test "the transforms of flat shapes agree with Python in the exact kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Exact } { place_shapes({ name, move made => check_flat_made(name, made)? })? }
+}
+
+test "the transforms of flat shapes agree with Python in the mesh kernel" {
+    provide { std.sys.SystemFs, badbloodcad.Kernel.Mesh } { place_shapes({ name, move made => check_flat_made(name, made)? })? }
 }

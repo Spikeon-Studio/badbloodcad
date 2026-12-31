@@ -80,19 +80,83 @@ priv fn dxf_text(entities: Vec<str>) -> Vec<u8> {
     std.slice.to_vec(std.bytes.of_str(out))
 }
 
-test "the entities and their values" {
-    let v = dxf_entities(dxf_text(["LINE 8 cut 10 1.5 20 -2 11 3e1 21 4", "SPLINE 70 1 40 0 40 1", "POINT"])[..])?
-    assert v.len() == 3 && v[0].kind == "LINE" && v[2].codes.is_empty()
-    assert v[0].point("10", "20")? == (1.5, -2.0) && v[0].number("11")? == 30.0 && v[0].get("8") == .Some("cut") && v[0].get("9") is .None
-    assert v[1].numbers("40")? == [0.0, 1.0] && v[1].is_closed() && !v[0].is_closed()
+/// The first entity of a file with this entity, for the tests.
+priv fn dxf_entity(text: str) -> DxfEntity fails { Error } { dxf_entities(dxf_text([text.clone()])[..])?[0].clone() }
+
+/// A line, a closed spline, and a point with no pairs.
+priv fn dxf_three_entities() -> Vec<DxfEntity> fails { Error } {
+    dxf_entities(dxf_text(["LINE 8 cut 10 1.5 20 -2 11 3e1 21 4", "SPLINE 70 1 40 0 40 1", "POINT"])[..])?
+}
+
+test "a DXF file with three entities gives three entities" {
+    let v = dxf_three_entities()?
+    assert v.len() == 3
+}
+
+test "a DXF entity has the type from its group code 0" {
+    let v = dxf_three_entities()?
+    assert v[0].kind == "LINE"
+}
+
+test "a DXF entity without pairs has no codes" {
+    let v = dxf_three_entities()?
+    assert v[2].codes.is_empty()
+}
+
+test "a DXF point has its x and its y from two group codes" {
+    let v = dxf_three_entities()?
+    assert v[0].point("10", "20")? == (1.5, -2.0)
+}
+
+test "a DXF number can have an exponent" {
+    let v = dxf_three_entities()?
+    assert v[0].number("11")? == 30.0
+}
+
+test "a DXF entity gives the text of a group code" {
+    let v = dxf_three_entities()?
+    assert v[0].get("8") == .Some("cut")
+}
+
+test "a DXF entity gives no text for a group code that it does not have" {
+    let v = dxf_three_entities()?
+    assert v[0].get("9") is .None
+}
+
+test "a DXF entity gives all the numbers of a group code in their order" {
+    let v = dxf_three_entities()?
+    assert v[1].numbers("40")? == [0.0, 1.0]
+}
+
+test "a DXF entity with the flag 1 is closed" {
+    let v = dxf_three_entities()?
+    assert v[1].is_closed()
+}
+
+test "a DXF entity without flags is not closed" {
+    let v = dxf_three_entities()?
+    assert !v[0].is_closed()
+}
+
+test "a DXF entity with only the flag 8 is not closed" { assert !dxf_entity("SPLINE 70 8")?.is_closed() }
+
+test "a DXF number that the entity does not have is an error" {
+    let v = dxf_three_entities()?
     assert refused_because(try v[0].number("40")) == "dxf: LINE has no group code 40"
+}
+
+test "a DXF text in the position of a number is an error" {
+    let v = dxf_three_entities()?
     assert refused_because(try v[0].number("8")) == "dxf: 'cut' is not a number"
-    // the lines of a file from Windows end with two characters
+}
+
+test "the DXF reader accepts a file from Windows, with two characters at the end of each line" {
     let windows = std.text.from_utf8_lossy(dxf_text(["CIRCLE 40 2"])[..]).replace("\n", "\r\n")
     assert dxf_entities(std.bytes.of_str(windows))?[0].number("40")? == 2.0
 }
 
-test "a file with no entities is an error" {
+test "a DXF file without the section ENTITIES is an error" {
     assert refused_because(try dxf_entities(std.bytes.of_str("  0\nSECTION\n  2\nHEADER\n"))) == "dxf: no ENTITIES section"
-    assert dxf_entities(dxf_text([])[..])?.is_empty()
 }
+
+test "a DXF file with an empty section ENTITIES has no entities" { assert dxf_entities(dxf_text([])[..])?.is_empty() }

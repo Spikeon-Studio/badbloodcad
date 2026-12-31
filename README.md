@@ -73,7 +73,7 @@ container/native.sh shim
 
 ## Test
 
-Each test is in the same file as its code. While you change a file, run only the tests of that file and of its direct callers:
+Each test is in the same file as its code. It examines one behavior, and its name tells the behavior. While you change a file, run only the tests of that file and of its direct callers:
 
 ```bash
 container/run.sh 'blood test lib/solid/ops.blood'
@@ -82,13 +82,13 @@ container/run.sh 'blood test lib/solid/ops.blood'
 When the work is complete, run all the checks one time:
 
 ```bash
-container/run.sh 'blood check && blood lint && blood test badbloodcad'
+container/run.sh 'blood check && blood lint && blood test badbloodcad --all-reaching'
 ```
 
 Run the tests with the memory checker:
 
 ```bash
-container/run.sh 'blood test badbloodcad --asan'
+container/run.sh 'blood test badbloodcad --all-reaching --asan'
 ```
 
 Find code that the tests do not examine:
@@ -107,6 +107,12 @@ With `NEAR=1`, the command runs only the tests of the changed file and of its di
 
 ```bash
 NEAR=1 python3 tools/gaps.py errors 60 solid/sweep.blood
+```
+
+This command gives each parameter a constant value, and lists the parameters that no test examines. The last argument selects a file or a folder:
+
+```bash
+NEAR=1 python3 tools/gaps.py parameters 9999 lib/solid/
 ```
 
 Find the functions and the parameters of badcad that badbloodcad does not have. An empty list is correct:

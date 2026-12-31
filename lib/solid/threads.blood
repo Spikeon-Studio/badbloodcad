@@ -1,0 +1,172 @@
+/// A post with a thread.
+namespace badbloodcad
+
+@derive(Copy)
+pub struct Threads {
+    pub d: f64 = 8.0
+    pub h: f64 = 8.0
+    pub pitch: f64 = 1.0
+    /// The depth of the thread, as a part of the pitch.
+    pub depth_ratio: f64 = 0.6
+    /// More than 1: a flat top and a flat bottom, as on a trapezoid.
+    pub trap_scale: f64 = 1.0
+    pub starts: u32 = 1
+    pub segments: u32 = 0
+    /// The number of layers for each turn of the thread.
+    pub pitch_segments: u32 = 8
+    pub lefty: bool = false
+}
+
+/// A post with a thread. The result is a mesh.
+pub fn threads(size: Threads = Threads {}) -> Solid needs { Kernel } fails { Error } {
+    if !(size.pitch > 0.0 && size.h > 0.0 && size.d > 0.0) || size.starts < 1 || size.pitch_segments < 1 {
+        fail Error { op: "threads", message: "the sizes must be more than 0" }
+    }
+    if 2.0 * size.depth_ratio * size.pitch >= size.d { fail Error { op: "threads", message: "the thread is deeper than the post" } }
+    let n = segments_of(size.segments).to_u64()
+    let steps = std.f64.floor(size.h / size.pitch * size.pitch_segments.to_f64()).to_u64() + 1
+    let out = Mesh { points: [], triangles: post_triangles(n, steps + 1) }
+    let hand: f64 = if size.lefty { 1.0 } else { -1.0 }
+    for k in 0..steps + 1 {
+        let z = size.h * k.to_f64() / steps.to_f64()
+        for i in 0..n {
+            let turn = i.to_f64() / n.to_f64()
+            let (r, a) = (size.d / 2.0 * thread_scale(size, turn, z), 2.0 * std.f64.PI * turn)
+            push_all(mut out.points, [hand * r * std.f64.cos(a), r * std.f64.sin(a), z])
+        }
+    }
+    from_mesh(out)?
+}
+
+test "a post with a thread is a mesh in the exact kernel" { provide { Kernel.Exact } { assert !threads()?.is_exact()? } }
+test "a post with a thread is a mesh in the mesh kernel" { provide { Kernel.Mesh } { assert !threads()?.is_exact()? } }
+
+test "a post with a thread goes from z = 0 to 8 mm if the caller gives no height in the exact kernel" {
+    provide { Kernel.Exact } {
+        let b = threads()?.bounds()?
+        assert near(b.z0, 0.0) && near(b.z1, 8.0)
+    }
+}
+
+test "a post with a thread goes from z = 0 to 8 mm if the caller gives no height in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let b = threads()?.bounds()?
+        assert near(b.z0, 0.0) && near(b.z1, 8.0)
+    }
+}
+
+test "a post with a thread has a diameter of 8 mm if the caller gives no size in the exact kernel" {
+    provide { Kernel.Exact } {
+        let b = threads()?.bounds()?
+        assert b.x1 <= 4.0 + 1e-9 && b.x1 > 3.9
+    }
+}
+
+test "a post with a thread has a diameter of 8 mm if the caller gives no size in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let b = threads()?.bounds()?
+        assert b.x1 <= 4.0 + 1e-9 && b.x1 > 3.9
+    }
+}
+
+test "the volume of a thread is between the volumes of its root and its crest in the exact kernel" {
+    provide { Kernel.Exact } {
+        let v = threads()?.volume()?
+        assert v > 8.0 * disc_area(3.4) && v < 8.0 * disc_area(4.0)
+    }
+}
+
+test "the volume of a thread is between the volumes of its root and its crest in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let v = threads()?.volume()?
+        assert v > 8.0 * disc_area(3.4) && v < 8.0 * disc_area(4.0)
+    }
+}
+
+test "a thread for the left hand has the same volume in the exact kernel" {
+    provide { Kernel.Exact } { assert near(threads(lefty: true)?.volume()?, threads()?.volume()?) }
+}
+
+test "a thread for the left hand has the same volume in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(threads(lefty: true)?.volume()?, threads()?.volume()?) }
+}
+
+test "a thread for the left hand is different from one for the right hand in the exact kernel" {
+    provide { Kernel.Exact } { assert !near(threads()?.cut(threads(lefty: true)?)?.volume()?, 0.0) }
+}
+
+test "a thread for the left hand is different from one for the right hand in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !near(threads()?.cut(threads(lefty: true)?)?.volume()?, 0.0) }
+}
+
+test "the mirror of a thread for the right hand is the thread for the left hand in the exact kernel" {
+    provide { Kernel.Exact } { assert near(threads()?.mirror(x: 1.0)?.cut(threads(lefty: true)?)?.volume()?, 0.0) }
+}
+
+test "the mirror of a thread for the right hand is the thread for the left hand in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(threads()?.mirror(x: 1.0)?.cut(threads(lefty: true)?)?.volume()?, 0.0) }
+}
+
+test "a thread with a pitch of 0 is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try threads(pitch: 0.0)) == "threads: the sizes must be more than 0" }
+}
+
+test "a thread with a pitch of 0 is an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try threads(pitch: 0.0)) == "threads: the sizes must be more than 0" }
+}
+
+test "a thread with no starts is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try threads(starts: 0)) == "threads: the sizes must be more than 0" }
+}
+
+test "a thread with no starts is an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try threads(starts: 0)) == "threads: the sizes must be more than 0" }
+}
+
+test "a thread that is deeper than the post is an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try threads(pitch: 9.0)) == "threads: the thread is deeper than the post" }
+}
+
+test "a thread that is deeper than the post is an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try threads(pitch: 9.0)) == "threads: the thread is deeper than the post" }
+}
+
+test "a post with a thread has the height h" { provide { Kernel.Mesh } { assert near(threads(h: 3.0)?.bounds()?.z1, 3.0) } }
+
+test "the crest of a thread is on the diameter d" {
+    provide { Kernel.Mesh } {
+        let b = threads(d: 12.0)?.bounds()?
+        assert b.x1 <= 6.0 + 1e-9 && b.x1 > 5.9
+    }
+}
+
+/// The smallest distance between the axis and a point of a thread.
+priv fn thread_root(size: Threads) -> f64 needs { Kernel } fails { Error } {
+    let p = threads(size)?.mesh()?.points
+    let low: f64 = size.d
+    for i in 0..p.len() / 3 { low = std.num.min(low, std.f64.hypot(p[3 * i], p[3 * i + 1])) }
+    low
+}
+
+test "the depth of a thread is 0.6 of the pitch if the caller gives no depth_ratio" {
+    provide { Kernel.Mesh } { assert near(thread_root(Threads {})?, 4.0 - 0.6) }
+}
+
+test "the depth of a thread is depth_ratio of the pitch" {
+    provide { Kernel.Mesh } { assert near(thread_root(Threads { pitch: 2.0, depth_ratio: 0.3 })?, 4.0 - 0.6) }
+}
+
+test "a post with a thread has 64 segments and 8 layers for each turn if the caller gives no numbers" {
+    provide { Kernel.Mesh } {
+        // 65 layers of 64 sides, and the two ends
+        assert threads()?.num_tri()? == 2 * 64 * 65 + 2 * 62
+    }
+}
+
+test "a post with a thread has the segments of the caller" {
+    provide { Kernel.Mesh } { assert threads(segments: 16)?.num_tri()? == 2 * 16 * 65 + 2 * 14 }
+}
+
+test "a thread has pitch_segments layers for each turn" {
+    provide { Kernel.Mesh } { assert threads(segments: 16, pitch_segments: 4)?.num_tri()? == 2 * 16 * 33 + 2 * 14 }
+}

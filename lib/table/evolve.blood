@@ -62,11 +62,48 @@ priv fn evolved(c: Ctx, face: u32, p: Parts, seconds: f64) -> Option<u32> needs 
     if std.f64.abs(k.z0 - p.low) < 1e-4 && std.f64.abs(k.z1 - p.high) < 1e-4 { .Some(good) } else { .None }
 }
 
-test "the parts of a profile, from its start and from its end" {
-    let profile: Vec<ProfilePart> = [.To(1.0, 2.0), .Through((2.0, 4.0), (5.0, -3.0))]
-    let p = profile_parts(profile, false)
+/// The parts of a profile with a line and an arc.
+priv fn evolve_parts(reversed: bool) -> Parts { profile_parts([.To(1.0, 2.0), .Through((2.0, 4.0), (5.0, -3.0))], reversed) }
+
+test "the parts of a profile start at (0, 0), and each part starts at the end of the part before it" {
+    let p = evolve_parts(false)
     assert p.arcs == [0, 1] && p.values == [0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 1.0, 2.0, 2.0, 4.0, 5.0, -3.0]
+}
+
+test "the parts of a profile have the lowest and the highest end" {
+    let p = evolve_parts(false)
     assert p.low == -3.0 && p.high == 2.0
-    let r = profile_parts(profile, true)
+}
+
+test "the reversed parts of a profile go from its end to its start" {
+    let r = evolve_parts(true)
     assert r.arcs == [1, 0] && r.values == [5.0, -3.0, 2.0, 4.0, 1.0, 2.0, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0]
+}
+
+test "a profile that goes in by 2 mm at the height 3 mm makes a roof" {
+    provide { Kernel.Exact } {
+        // the areas of the bottom, the middle, and the top are 100, 64, and 36
+        assert near(Kernel.evolve(square(10.0, 10.0)?, [.To(2.0, 3.0)], 60.0)?.volume()?, 3.0 / 6.0 * (100.0 + 4.0 * 64.0 + 36.0))
+    }
+}
+
+test "a profile goes around each face of a shape" {
+    provide { Kernel.Exact } {
+        let two = square(10.0, 10.0)?.add(square(10.0, 10.0)?.translate(x: 20.0)?)?
+        assert near(Kernel.evolve(two, [.To(2.0, 3.0)], 60.0)?.volume()?, 392.0)
+    }
+}
+
+test "a profile with no parts is an error" {
+    provide { Kernel.Exact } { assert refused_because(try Kernel.evolve(square(10.0, 10.0)?, [], 60.0)) == "evolve: give a profile or a round edge" }
+}
+
+test "a profile stops at the time limit" {
+    provide { Kernel.Exact } {
+        assert refused_because(try Kernel.evolve(square(10.0, 10.0)?, [.To(2.0, 3.0)], 0.000001)) == "evolve: OCCT gave no result in 1 s"
+    }
+}
+
+test "a profile needs an exact shape" {
+    provide { Kernel.Mesh } { assert refused_because(try Kernel.evolve(square(10.0, 10.0)?, [.To(2.0, 3.0)], 60.0)) == "evolve: the shape is not exact" }
 }

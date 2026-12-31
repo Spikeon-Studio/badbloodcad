@@ -1,0 +1,76 @@
+/// Find if a point is inside a solid.
+namespace badbloodcad
+
+/// The directions of the lines of `contains`: the 3 axes and the 4 diagonals of a cube.
+priv const D: f64 = 0.5773502691896258
+priv const RAYS: [(f64, f64, f64); 7] = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (D, D, D), (-D, D, D), (D, -D, D), (D, D, -D)]
+
+/// True if the point is inside the solid. The function draws 7 lines from the point to the outside. A line that goes
+/// through the surface an odd number of times starts inside. A line through an edge can be wrong, so the majority wins.
+pub fn Solid.contains(a: Solid, p: (f64, f64, f64)) -> bool needs { Kernel } fails { Error } {
+    if Kernel.is_empty(a)? { return false }
+    let b = Kernel.bounds(a)?
+    if p.0 < b.x0 || p.0 > b.x1 || p.1 < b.y0 || p.1 > b.y1 || p.2 < b.z0 || p.2 > b.z1 { return false }
+    let far = diagonal(b) + 1.0
+    let inside: u64 = 0
+    for d in RAYS { inside += Kernel.hits(a, p, (p.0 + d.0 * far, p.1 + d.1 * far, p.2 + d.2 * far))? % 2 }
+    inside > 3
+}
+
+test "the points in the material of a block with a hole are inside in the exact kernel" {
+    provide { Kernel.Exact } {
+        let in_block: Vec<(f64, f64, f64)> = [(1.0, 1.0, 1.0), (1.5, 5.0, 5.0), (8.0, 8.0, 9.9)]
+        let a = drilled()?
+        for p in in_block { assert a.contains(p)? }
+    }
+}
+
+test "the points in the material of a block with a hole are inside in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let in_block: Vec<(f64, f64, f64)> = [(1.0, 1.0, 1.0), (1.5, 5.0, 5.0), (8.0, 8.0, 9.9)]
+        let a = drilled()?
+        for p in in_block { assert a.contains(p)? }
+    }
+}
+
+test "a point in the hole of a block is not inside in the exact kernel" {
+    provide { Kernel.Exact } { assert !drilled()?.contains((5.0, 5.0, 5.0))? }
+}
+
+test "a point in the hole of a block is not inside in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !drilled()?.contains((5.0, 5.0, 5.0))? }
+}
+
+test "a point next to a side of a block is not inside in the exact kernel" {
+    provide { Kernel.Exact } {
+        let outside: Vec<(f64, f64, f64)> = [(-0.1, 1.0, 1.0), (1.0, 10.1, 1.0), (1.0, 1.0, -0.1)]
+        let a = drilled()?
+        for p in outside { assert !a.contains(p)? }
+    }
+}
+
+test "a point next to a side of a block is not inside in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let outside: Vec<(f64, f64, f64)> = [(-0.1, 1.0, 1.0), (1.0, 10.1, 1.0), (1.0, 1.0, -0.1)]
+        let a = drilled()?
+        for p in outside { assert !a.contains(p)? }
+    }
+}
+
+test "a point far from a block is not inside in the exact kernel" {
+    provide { Kernel.Exact } { assert !drilled()?.contains((99.0, 0.0, 0.0))? }
+}
+
+test "a point far from a block is not inside in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !drilled()?.contains((99.0, 0.0, 0.0))? }
+}
+
+test "no point is inside an empty solid in the exact kernel" {
+    provide { Kernel.Exact } { assert !empty()?.contains((0.0, 0.0, 0.0))? }
+}
+
+test "no point is inside an empty solid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !empty()?.contains((0.0, 0.0, 0.0))? }
+}
+
+test "each direction of the search from a point has the length 1" { for d in RAYS { assert near(length(d), 1.0) } }

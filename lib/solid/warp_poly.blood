@@ -16,29 +16,77 @@ pub fn Solid.warp_poly(a: Solid, degree: u32, f: ((f64, f64, f64)) -> (f64, f64,
 /// A beam that bends: the volume does not change, because each section only moves up.
 priv fn bent(p: (f64, f64, f64)) -> (f64, f64, f64) { (p.0, p.1 + 0.02 * p.0 * p.0, p.2) }
 
-test "a beam with a round hole bends, and stays exact" {
+/// A beam of 20 x 4 x 4 mm with a round hole.
+priv fn warped_beam() -> Solid needs { Kernel } fails { Error } {
+    cube(20.0, 4.0, 4.0)?.cut(cylinder(h: 6.0, d: 2.0)?.translate(x: 10.0, y: 2.0, z: -1.0)?)?
+}
+
+test "a beam with a round hole stays exact after warp_poly" {
+    provide { Kernel.Exact } { assert warped_beam()?.warp_poly(2, bent)?.is_exact()? }
+}
+
+test "a beam that bends has a closed mesh" {
+    provide { Kernel.Exact } { assert warped_beam()?.warp_poly(2, bent)?.mesh()?.is_closed() }
+}
+
+test "a beam that bends keeps its volume" {
     provide { Kernel.Exact } {
-        let beam = cube(20.0, 4.0, 4.0)?.cut(cylinder(h: 6.0, d: 2.0)?.translate(x: 10.0, y: 2.0, z: -1.0)?)?
-        let s = beam.warp_poly(2, bent)?
-        assert s.is_exact()? && s.mesh()?.is_closed() && std.f64.abs(s.volume()? - beam.volume()?) < 1e-6
-        assert std.f64.abs(s.bounds()?.y1 - 12.0) < 1e-4 && near(s.bounds()?.x1, 20.0)
-        // the middle of the lower edge is on the parabola
-        assert s.contains((10.0, 2.0 + 0.5, 2.0))? && !s.contains((10.0, 1.9, 2.0))?
-        // a ball and a cone have surfaces with weights and with a seam
-        let ball = sphere(r: 3.0)?.add(conic(h: 6.0, d1: 4.0, d2: 1.0)?)?
-        let round = ball.warp_poly(2, bent)?
-        assert round.is_exact()? && std.f64.abs(round.volume()? - ball.volume()?) < 1e-4 && round.mesh()?.is_closed()
+        let beam = warped_beam()?
+        assert std.f64.abs(beam.warp_poly(2, bent)?.volume()? - beam.volume()?) < 1e-6
     }
 }
 
-test "a map with a too high degree, and a mesh, give a mesh" {
+test "warp_poly moves only the y of a beam that bends" {
     provide { Kernel.Exact } {
-        let s = cube(4.0, 4.0, 4.0)?.warp_poly(1, bent)?
-        assert !s.is_exact()? && s.mesh()?.is_closed()
-        assert refused_because(try cube(1.0, 1.0, 1.0)?.warp_poly(0, bent)) == "warp_poly: the degree must be 1 or more"
+        let b = warped_beam()?.warp_poly(2, bent)?.bounds()?
+        assert std.f64.abs(b.y1 - 12.0) < 1e-4 && near(b.x1, 20.0)
     }
-    provide { Kernel.Mesh } {
-        let s = cube(20.0, 4.0, 4.0)?.refine_to_length(1.0)?.warp_poly(2, bent)?
-        assert near(s.volume()?, 320.0) && near(s.bounds()?.y1, 12.0)
+}
+
+test "the lower edge of a beam that bends is a parabola" {
+    provide { Kernel.Exact } {
+        let s = warped_beam()?.warp_poly(2, bent)?
+        assert s.contains((10.0, 2.0 + 0.5, 2.0))? && !s.contains((10.0, 1.9, 2.0))?
     }
+}
+
+/// A ball and a cone. Their surfaces have weights and a seam.
+priv fn warped_ball() -> Solid needs { Kernel } fails { Error } { sphere(r: 3.0)?.add(conic(h: 6.0, d1: 4.0, d2: 1.0)?)? }
+
+test "a ball with a cone stays exact after warp_poly" {
+    provide { Kernel.Exact } { assert warped_ball()?.warp_poly(2, bent)?.is_exact()? }
+}
+
+test "a ball with a cone keeps its volume after warp_poly" {
+    provide { Kernel.Exact } {
+        let ball = warped_ball()?
+        assert std.f64.abs(ball.warp_poly(2, bent)?.volume()? - ball.volume()?) < 1e-4
+    }
+}
+
+test "a ball with a cone has a closed mesh after warp_poly" {
+    provide { Kernel.Exact } { assert warped_ball()?.warp_poly(2, bent)?.mesh()?.is_closed() }
+}
+
+test "warp_poly gives a mesh if the degree of the function is higher than the degree of the caller" {
+    provide { Kernel.Exact } { assert !cube(4.0, 4.0, 4.0)?.warp_poly(1, bent)?.is_exact()? }
+}
+
+test "the mesh of warp_poly is closed if the degree of the function is too high" {
+    provide { Kernel.Exact } { assert cube(4.0, 4.0, 4.0)?.warp_poly(1, bent)?.mesh()?.is_closed() }
+}
+
+test "warp_poly with the degree 0 is an error" {
+    provide { Kernel.Exact } { assert refused_because(try cube(1.0, 1.0, 1.0)?.warp_poly(0, bent)) == "warp_poly: the degree must be 1 or more" }
+}
+
+/// A beam with short edges that bends in the mesh kernel.
+priv fn warped_mesh() -> Solid needs { Kernel } fails { Error } { cube(20.0, 4.0, 4.0)?.refine_to_length(1.0)?.warp_poly(2, bent)? }
+
+test "warp_poly of a mesh keeps the volume of a beam that bends" {
+    provide { Kernel.Mesh } { assert near(warped_mesh()?.volume()?, 320.0) }
+}
+
+test "warp_poly of a mesh moves the points of a beam that bends" {
+    provide { Kernel.Mesh } { assert near(warped_mesh()?.bounds()?.y1, 12.0) }
 }

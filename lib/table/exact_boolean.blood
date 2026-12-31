@@ -43,12 +43,17 @@ priv fn cut_with_wrong_mesh(posts: u64, op: Op) -> Option<(bool, f64)> needs { O
     out
 }
 
-test "if a tool with many bodies fails in one boolean, each body has its own boolean" {
+test "if a tool with two bodies fails in one boolean, each body has its own boolean" {
     provide { Occt, Manifold, Engine.Occt } {
         let assert .Some((exact, volume)) = cut_with_wrong_mesh(2, .Cut)?
         assert exact && near(volume, 920.0)
-        // one body can not become smaller parts, and the common part of two bodies is not the common part of each body
-        assert cut_with_wrong_mesh(1, .Cut)?.is_none()
-        assert cut_with_wrong_mesh(2, .Common)?.is_none()
     }
+}
+
+test "if a tool with one body fails in one boolean, there is no exact result" {
+    provide { Occt, Manifold, Engine.Occt } { assert cut_with_wrong_mesh(1, .Cut)?.is_none() }
+}
+
+test "the common part with a tool with two bodies does not come from each body" {
+    provide { Occt, Manifold, Engine.Occt } { assert cut_with_wrong_mesh(2, .Common)?.is_none() }
 }

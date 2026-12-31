@@ -42,28 +42,182 @@ priv fn double_cone(c: f64, segments: u32) -> Solid needs { Kernel } fails { Err
     hull_points(points)?
 }
 
-priv fn check_extrude_edges() needs { Kernel, Engine } fails { Error } {
-    let a = square(20.0, 10.0)?
-    let whole = a.extrude(6.0)?
-    // a radius on all 12 edges removes (1 - pi / 4) r2 for each mm of edge, and more at the 8 corners
-    let round = a.extrude_edges(6.0, 1.0)?
-    let want = 18.0 * 8.0 * 4.0 + 2.0 * (18.0 * 8.0 + 18.0 * 4.0 + 8.0 * 4.0) + 30.0 * std.f64.PI + 4.0 / 3.0 * std.f64.PI
-    assert std.f64.abs(round.volume()? - want) < if Engine.is_exact() { 1e-6 } else { 0.4 }
-    assert is_box(round.bounds()?, [0.0, 0.0, 0.0, 20.0, 10.0, 6.0]) && round.is_exact()? == Engine.is_exact()
-    assert near(round.cut(whole)?.volume()?, 0.0)
-    // only the top: the bottom face is as large as the shape less its corners
-    let top = a.extrude_edges(6.0, 1.0, bottom: false)?
-    assert top.volume()? > round.volume()? && near(top.slice(0.001)?.area()?, top.slice(3.0)?.area()?)
-    let sloped = a.extrude_edges(6.0, 1.0, style: .Chamfer)?
-    assert sloped.volume()? < round.volume()? && is_box(sloped.bounds()?, [0.0, 0.0, 0.0, 20.0, 10.0, 6.0])
-    // a shape with a hole, and with two parts
-    let two = a.cut(circle(d: 4.0)?.translate(x: 10.0, y: 5.0)?)?.add(square(5.0, 5.0)?.translate(x: 30.0)?)?
-    let s = two.extrude_edges(6.0, 1.0)?
-    assert s.decompose()?.len() == 2 && s.volume()? < two.area()? * 6.0 && s.volume()? > two.area()? * 5.0
-    assert (try a.extrude_edges(6.0, 3.0)) is .Err(_) && a.extrude_edges(6.0, 3.0, top: false)?.volume()? > 0.0
+/// A block of 20 x 10 x 6 mm with edges of 1 mm at its two ends.
+priv fn edged_block(style: EdgeStyle, segments: u32 = 0) -> Solid needs { Kernel } fails { Error } {
+    square(20.0, 10.0)?.extrude_edges(6.0, 1.0, style: style, segments: segments)?
 }
 
-test "round edges and sloped edges at the ends" {
-    provide { Kernel.Exact } { check_extrude_edges()? }
-    provide { Kernel.Mesh } { check_extrude_edges()? }
+/// The same block with round edges only at the top.
+priv fn edged_at_top() -> Solid needs { Kernel } fails { Error } { square(20.0, 10.0)?.extrude_edges(6.0, 1.0, bottom: false)? }
+
+/// The volume of the block with round edges. A radius on all 12 edges removes (1 - pi / 4) r2 for each mm of edge, and more
+/// at the 8 corners.
+priv fn edged_volume() -> f64 {
+    18.0 * 8.0 * 4.0 + 2.0 * (18.0 * 8.0 + 18.0 * 4.0 + 8.0 * 4.0) + 30.0 * std.f64.PI + 4.0 / 3.0 * std.f64.PI
+}
+
+test "round edges at the ends remove the area outside a quarter of a disc in the exact kernel" {
+    provide { Kernel.Exact } { assert std.f64.abs(edged_block(.Round)?.volume()? - edged_volume()) < 1e-6 }
+}
+
+test "round edges at the ends remove nearly the area outside a quarter of a disc in the mesh kernel" {
+    provide { Kernel.Mesh } { assert std.f64.abs(edged_block(.Round)?.volume()? - edged_volume()) < 0.4 }
+}
+
+test "round edges at the ends do not change the box of a block in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(edged_block(.Round)?.bounds()?, [0.0, 0.0, 0.0, 20.0, 10.0, 6.0]) }
+}
+
+test "round edges at the ends do not change the box of a block in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(edged_block(.Round)?.bounds()?, [0.0, 0.0, 0.0, 20.0, 10.0, 6.0]) }
+}
+
+test "a block with round edges at the ends is exact in the exact kernel" {
+    provide { Kernel.Exact } { assert edged_block(.Round)?.is_exact()? }
+}
+
+test "a block with round edges at the ends is a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !edged_block(.Round)?.is_exact()? }
+}
+
+test "a block with round edges at the ends is inside the block with sharp edges in the exact kernel" {
+    provide { Kernel.Exact } {
+        let whole = square(20.0, 10.0)?.extrude(6.0)?
+        assert near(edged_block(.Round)?.cut(whole)?.volume()?, 0.0)
+    }
+}
+
+test "a block with round edges at the ends is inside the block with sharp edges in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let whole = square(20.0, 10.0)?.extrude(6.0)?
+        assert near(edged_block(.Round)?.cut(whole)?.volume()?, 0.0)
+    }
+}
+
+test "round edges only at the top remove less than round edges at the two ends in the exact kernel" {
+    provide { Kernel.Exact } { assert edged_at_top()?.volume()? > edged_block(.Round)?.volume()? }
+}
+
+test "round edges only at the top remove less than round edges at the two ends in the mesh kernel" {
+    provide { Kernel.Mesh } { assert edged_at_top()?.volume()? > edged_block(.Round)?.volume()? }
+}
+
+test "without round edges at the bottom, the bottom face is as large as the middle in the exact kernel" {
+    provide { Kernel.Exact } {
+        let top = edged_at_top()?
+        assert near(top.slice(0.001)?.area()?, top.slice(3.0)?.area()?)
+    }
+}
+
+test "without round edges at the bottom, the bottom face is as large as the middle in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let top = edged_at_top()?
+        assert near(top.slice(0.001)?.area()?, top.slice(3.0)?.area()?)
+    }
+}
+
+test "sloped edges at the ends remove more than round edges in the exact kernel" {
+    provide { Kernel.Exact } { assert edged_block(.Chamfer)?.volume()? < edged_block(.Round)?.volume()? }
+}
+
+test "sloped edges at the ends remove more than round edges in the mesh kernel" {
+    provide { Kernel.Mesh } { assert edged_block(.Chamfer)?.volume()? < edged_block(.Round)?.volume()? }
+}
+
+test "sloped edges at the ends do not change the box of a block in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(edged_block(.Chamfer)?.bounds()?, [0.0, 0.0, 0.0, 20.0, 10.0, 6.0]) }
+}
+
+test "sloped edges at the ends do not change the box of a block in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(edged_block(.Chamfer)?.bounds()?, [0.0, 0.0, 0.0, 20.0, 10.0, 6.0]) }
+}
+
+/// The volume of the block with sloped edges, if the tool has 4 segments. The tool is then two pyramids with a square
+/// base. The size, the area of each view, and the volume of the tool add to the block of 18 x 8 x 4 mm.
+priv const EDGED_BY_PYRAMIDS: f64 = 576.0 + 2.0 * (18.0 * 8.0 + 18.0 * 4.0 + 8.0 * 4.0) + 2.0 * (18.0 + 8.0 + 4.0) + 4.0 / 3.0
+
+test "sloped edges with 4 segments come from two pyramids in the exact kernel" {
+    provide { Kernel.Exact } { assert near(edged_block(.Chamfer, 4)?.volume()?, EDGED_BY_PYRAMIDS) }
+}
+
+test "sloped edges with 4 segments come from two pyramids in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(edged_block(.Chamfer, 4)?.volume()?, EDGED_BY_PYRAMIDS) }
+}
+
+test "sloped edges have 64 segments if the caller gives no number in the exact kernel" {
+    provide { Kernel.Exact } {
+        let disc = 32.0 * std.f64.sin(std.f64.PI / 32.0)
+        assert near(edged_block(.Chamfer)?.volume()?, 576.0 + 496.0 + 2.0 * (18.0 + 8.0) + (4.0 + 2.0 / 3.0) * disc)
+    }
+}
+
+test "sloped edges have 64 segments if the caller gives no number in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let disc = 32.0 * std.f64.sin(std.f64.PI / 32.0)
+        assert near(edged_block(.Chamfer)?.volume()?, 576.0 + 496.0 + 2.0 * (18.0 + 8.0) + (4.0 + 2.0 / 3.0) * disc)
+    }
+}
+
+test "round edges with 4 segments come from two pyramids in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(edged_block(.Round, 4)?.volume()?, EDGED_BY_PYRAMIDS) }
+}
+
+test "round edges go around a hole and around each part of a shape in the exact kernel" {
+    provide { Kernel.Exact } {
+        let two = square(20.0, 10.0)?.cut(circle(d: 4.0, segments: 16)?.translate(x: 10.0, y: 5.0)?)?.add(square(5.0, 5.0)?.translate(x: 30.0)?)?
+        let s = two.extrude_edges(6.0, 1.0, segments: 16)?
+        assert s.decompose()?.len() == 2
+        assert s.volume()? < two.area()? * 6.0 && s.volume()? > two.area()? * 5.0
+    }
+}
+
+test "round edges go around a hole and around each part of a shape in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let two = square(20.0, 10.0)?.cut(circle(d: 4.0, segments: 16)?.translate(x: 10.0, y: 5.0)?)?.add(square(5.0, 5.0)?.translate(x: 30.0)?)?
+        let s = two.extrude_edges(6.0, 1.0, segments: 16)?
+        assert s.decompose()?.len() == 2
+        assert s.volume()? < two.area()? * 6.0 && s.volume()? > two.area()? * 5.0
+    }
+}
+
+test "edges at the two ends with half of the height as the radius are an error in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try square(20.0, 10.0)?.extrude_edges(6.0, 3.0)) == "extrude_edges: the radius must be more than 0 and less than half of the height" }
+}
+
+test "edges at the two ends with half of the height as the radius are an error in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try square(20.0, 10.0)?.extrude_edges(6.0, 3.0)) == "extrude_edges: the radius must be more than 0 and less than half of the height" }
+}
+
+test "edges with the radius 0 are an error in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert refused_because(try square(20.0, 10.0)?.extrude_edges(6.0, 0.0)) == "extrude_edges: the radius must be more than 0 and less than half of the height"
+    }
+}
+
+test "edges with the radius 0 are an error in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try square(20.0, 10.0)?.extrude_edges(6.0, 0.0)) == "extrude_edges: the radius must be more than 0 and less than half of the height"
+    }
+}
+
+test "edges at one end can not have the radius 0" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try square(20.0, 10.0)?.extrude_edges(6.0, 0.0, top: false)) == "extrude_edges: the radius must be more than 0 and less than half of the height"
+    }
+}
+
+test "edges at the two ends can have a radius that is a little less than half of the height in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(20.0, 10.0)?.extrude_edges(6.0, 2.9)?.bounds()?.z1, 6.0) }
+}
+
+test "edges at the two ends can have a radius that is a little less than half of the height in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(20.0, 10.0)?.extrude_edges(6.0, 2.9, segments: 16)?.bounds()?.z1, 6.0) }
+}
+
+test "edges at one end can have half of the height as the radius in the exact kernel" {
+    provide { Kernel.Exact } { assert square(20.0, 10.0)?.extrude_edges(6.0, 3.0, top: false)?.volume()? > 0.0 }
+}
+
+test "edges at one end can have half of the height as the radius in the mesh kernel" {
+    provide { Kernel.Mesh } { assert square(20.0, 10.0)?.extrude_edges(6.0, 3.0, top: false)?.volume()? > 0.0 }
 }

@@ -1,0 +1,78 @@
+/// Measure a flat shape, and take it apart.
+namespace badbloodcad
+
+pub fn Shape.area(a: Shape) -> f64 needs { Kernel } fails { Error } { Kernel.flat_area(a)? }
+pub fn Shape.bounds(a: Shape) -> Bounds needs { Kernel } fails { Error } { Kernel.flat_bounds(a)? }
+pub fn Shape.is_empty(a: Shape) -> bool needs { Kernel } fails { Error } { Kernel.flat_is_empty(a)? }
+pub fn Shape.is_exact(a: Shape) -> bool needs { Kernel } fails { Error } { Kernel.flat_is_exact(a)? }
+pub fn Shape.decompose(a: Shape) -> Vec<Shape> needs { Kernel } fails { Error } { Kernel.flat_decompose(a)? }
+
+/// The outlines (counterclockwise) and the holes (clockwise) as polygons.
+pub fn Shape.to_polygons(a: Shape) -> Vec<Vec<(f64, f64)>> needs { Kernel } fails { Error } { Kernel.flat_loops(a)? }
+
+/// A rectangle of 4 x 3 mm and a square of 1 x 1 mm that are apart.
+priv fn measured_faces() -> Shape needs { Kernel } fails { Error } {
+    square(4.0, 3.0)?.add(square(1.0, 1.0)?.translate(x: 9.0)?)?
+}
+
+test "a flat shape with two faces is not empty in the exact kernel" {
+    provide { Kernel.Exact } { assert !measured_faces()?.is_empty()? }
+}
+
+test "a flat shape with two faces is not empty in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !measured_faces()?.is_empty()? }
+}
+
+test "a flat shape with two faces is exact in the exact kernel" {
+    provide { Kernel.Exact } { assert measured_faces()?.is_exact()? }
+}
+
+test "a flat shape with two faces is a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !measured_faces()?.is_exact()? }
+}
+
+test "a flat shape with two faces has the box of the two faces in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(measured_faces()?.bounds()?, [0.0, 0.0, 0.0, 10.0, 3.0, 0.0]) }
+}
+
+test "a flat shape with two faces has the box of the two faces in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(measured_faces()?.bounds()?, [0.0, 0.0, 0.0, 10.0, 3.0, 0.0]) }
+}
+
+test "decompose gives each face of a flat shape in the exact kernel" {
+    provide { Kernel.Exact } { assert measured_faces()?.decompose()?.len() == 2 }
+}
+
+test "decompose gives each face of a flat shape in the mesh kernel" {
+    provide { Kernel.Mesh } { assert measured_faces()?.decompose()?.len() == 2 }
+}
+
+test "the faces from decompose have the area of the flat shape in the exact kernel" {
+    provide { Kernel.Exact } {
+        let faces = measured_faces()?.decompose()?
+        assert near(faces[0].area()? + faces[1].area()?, 13.0)
+    }
+}
+
+test "the faces from decompose have the area of the flat shape in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let faces = measured_faces()?.decompose()?
+        assert near(faces[0].area()? + faces[1].area()?, 13.0)
+    }
+}
+
+test "to_polygons gives loops with the area of the flat shape in the exact kernel" {
+    provide { Kernel.Exact } {
+        let sum: f64 = 0.0
+        for l in measured_faces()?.to_polygons()? { sum += signed_area(l) }
+        assert near(sum, 13.0)
+    }
+}
+
+test "to_polygons gives loops with the area of the flat shape in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let sum: f64 = 0.0
+        for l in measured_faces()?.to_polygons()? { sum += signed_area(l) }
+        assert near(sum, 13.0)
+    }
+}

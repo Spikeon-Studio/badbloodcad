@@ -73,38 +73,101 @@ priv fn direction_at(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> (f64, f64) 
 /// A quarter of the circle with the radius 2 around (0, 0), from (2, 0), counterclockwise.
 priv fn quarter() -> Tangent { Tangent { a: (2.0, 0.0), along: (0.0, 1.0), b: (0.0, 2.0) } }
 
-test "a quarter of a circle" {
+test "the circle of a counterclockwise arc has its center and a radius of more than 0" {
     let assert .Some((c, r)) = circle_of(quarter())
     assert size_of(c) < 1e-12 && near(r, 2.0)
+}
+
+test "the direction at the end of a quarter of a circle is square to the direction at its start" {
     let end = end_direction(quarter())
     assert near(end.0, -1.0) && near(end.1 + 1.0, 1.0)
-    assert near(arc_distance((0.0, 0.0), quarter()), 2.0) && arc_distance((std.f64.sqrt(2.0), std.f64.sqrt(2.0)), quarter()) < 1e-12
-    // a point that is not in the angle of the arc has the distance to an end
-    assert near(arc_distance((2.0, -3.0), quarter()), 3.0) && near(arc_distance((-3.0, 2.0), quarter()), 3.0)
+}
+
+test "the distance from the center of a circle to an arc of the circle is the radius" {
+    assert near(arc_distance((0.0, 0.0), quarter()), 2.0)
+}
+
+test "the distance from a point on an arc to the arc is 0" {
+    assert arc_distance((std.f64.sqrt(2.0), std.f64.sqrt(2.0)), quarter()) < 1e-12
+}
+
+test "a point before the start of an arc has the distance to the start" {
+    assert near(arc_distance((2.0, -3.0), quarter()), 3.0)
+}
+
+test "a point after the end of an arc has the distance to the end" {
+    assert near(arc_distance((-3.0, 2.0), quarter()), 3.0)
+}
+
+test "the curve of a quarter of a circle goes through the middle of the quarter" {
     let assert .Through(_, m, _) = curve_of(quarter())
     assert near(m.0, std.f64.sqrt(2.0)) && near(m.1, std.f64.sqrt(2.0))
 }
 
-test "a clockwise arc, and an arc of more than half a circle" {
-    let down = Tangent { a: (0.0, 2.0), along: (1.0, 0.0), b: (2.0, 0.0) }
+/// A quarter of the circle with the radius 2 around (0, 0), from (0, 2), clockwise.
+priv fn arc_clockwise() -> Tangent { Tangent { a: (0.0, 2.0), along: (1.0, 0.0), b: (2.0, 0.0) } }
+
+test "the circle of a clockwise arc has its center and a radius of less than 0" {
+    let down = arc_clockwise()
     let assert .Some((c, r)) = circle_of(down)
-    assert size_of(c) < 1e-12 && near(r, -2.0) && near(arc_distance((1.0, 1.0), down), 2.0 - std.f64.sqrt(2.0))
+    assert size_of(c) < 1e-12 && near(r, -2.0)
+}
+
+test "a point in the angle of a clockwise arc has the distance to the circle" {
+    let down = arc_clockwise()
+    assert near(arc_distance((1.0, 1.0), down), 2.0 - std.f64.sqrt(2.0))
+}
+
+test "the curve of a clockwise quarter of a circle goes through the middle of the quarter" {
+    let down = arc_clockwise()
     let assert .Through(_, m, _) = curve_of(down)
     assert near(m.0, std.f64.sqrt(2.0)) && near(m.1, std.f64.sqrt(2.0))
+}
+
+test "the curve of an arc of more than half a circle goes through the far side of the circle" {
     let long = Tangent { a: (2.0, 0.0), along: (0.0, 1.0), b: (0.0, -2.0) }
     let assert .Through(_, far, _) = curve_of(long)
     assert near(far.0, -std.f64.sqrt(2.0)) && near(far.1, std.f64.sqrt(2.0))
 }
 
-test "a line" {
-    let line = Tangent { a: (1.0, 1.0), along: (1.0, 0.0), b: (5.0, 1.0) }
-    assert circle_of(line).is_none() && end_direction(line) == (1.0, 0.0) && curve_of(line) is .Line(_, _)
-    assert near(arc_distance((3.0, 2.0), line), 1.0) && near(arc_distance((9.0, 4.0), line), 5.0)
+/// An arc that is a line of 4 mm, because its direction points to its end.
+priv fn arc_straight() -> Tangent { Tangent { a: (1.0, 1.0), along: (1.0, 0.0), b: (5.0, 1.0) } }
+
+test "an arc with a direction that points to its end has no circle" {
+    let line = arc_straight()
+    assert circle_of(line).is_none()
 }
 
-test "the direction of the circle through three points" {
+test "the direction at the end of a straight arc is the direction at its start" {
+    let line = arc_straight()
+    assert end_direction(line) == (1.0, 0.0)
+}
+
+test "the curve of a straight arc is a line" {
+    let line = arc_straight()
+    assert curve_of(line) is .Line(_, _)
+}
+
+test "a point next to a straight arc has the distance to the line" {
+    let line = arc_straight()
+    assert near(arc_distance((3.0, 2.0), line), 1.0)
+}
+
+test "a point after the end of a straight arc has the distance to the end" {
+    let line = arc_straight()
+    assert near(arc_distance((9.0, 4.0), line), 5.0)
+}
+
+test "the direction at the right side of a circle is +y for three counterclockwise points" {
     let d = direction_at((2.0, 0.0), (0.0, 2.0), (-2.0, 0.0))
     assert near(d.1, 1.0) && std.f64.abs(d.0) < 1e-12
+}
+
+test "the direction at the right side of a circle is -y for three clockwise points" {
     let back = direction_at((2.0, 0.0), (0.0, -2.0), (-2.0, 0.0))
-    assert near(back.1, -1.0) && direction_at((0.0, 0.0), (1.0, 0.0), (3.0, 0.0)) == (1.0, 0.0)
+    assert near(back.1, -1.0)
+}
+
+test "the direction at the first of three points on a line is the direction of the line" {
+    assert direction_at((0.0, 0.0), (1.0, 0.0), (3.0, 0.0)) == (1.0, 0.0)
 }

@@ -16,20 +16,50 @@ priv fn level_set_pass(mut t: Table, points: Vec<f64>, values: Vec<f64>, box: Bo
     .Missing(take_arrays(c).0)
 }
 
-test "the first pass asks for the points of the grid, and the next pass makes the solid" {
-    provide { Occt, Manifold, Engine.Manifold } {
-        let m = open_table()
-        defer close_table(move m)
-        let ran = std.sync.Mutex.with(m) { mut t =>
-            let box = Bounds { x0: -1.0, y0: -1.0, z0: -1.0, x1: 1.0, y1: 1.0, z1: 1.0 }
-            let grid = Grid { edge_length: 0.5 }
-            let assert .Missing(points) = level_set_pass(mut t, [], [], box, grid)?
-            assert points.len() > 3 * 27 && points.len() % 3 == 0
-            // all the points are inside, so the solid fills the box
-            let assert .Done(s) = level_set_pass(mut t, points, Vec.filled(points.len() / 3, 1.0), box, grid)?
-            assert solid_volume(mut t, s)? > 7.0
-            true
-        }
-        assert ran
+/// The box of the tests: 2 mm along each axis, with its center at (0, 0, 0).
+priv const PASS_BOX: Bounds = Bounds { x0: -1.0, y0: -1.0, z0: -1.0, x1: 1.0, y1: 1.0, z1: 1.0 }
+
+/// The points of the first pass.
+priv fn pass_points(grid: Grid) -> Vec<f64> needs { Kernel } fails { Error } {
+    let assert .Missing(points) = Kernel.level_set([], [], PASS_BOX, grid)?
+    points
+}
+
+/// The second pass for the space below the plane z = 0.1.
+priv fn pass_below(grid: Grid) -> Pass needs { Kernel } fails { Error } {
+    let points = pass_points(grid)?
+    let values: Vec<f64> = [0.1 - points[3 * i + 2] for i in 0..points.len() / 3]
+    Kernel.level_set(points, values, PASS_BOX, grid)?
+}
+
+test "the first pass of a level set asks for the points of the grid" {
+    provide { Kernel.Mesh } {
+        let points = pass_points(Grid { edge_length: 0.5 })?
+        assert points.len() > 3 * 27 && points.len() % 3 == 0
     }
+}
+
+test "the second pass of a level set fills the box if all the points are inside" {
+    provide { Kernel.Mesh } {
+        let grid = Grid { edge_length: 0.5 }
+        let points = pass_points(grid)?
+        let assert .Done(s) = Kernel.level_set(points, Vec.filled(points.len() / 3, 1.0), PASS_BOX, grid)?
+        assert s.volume()? > 7.0
+    }
+}
+
+test "a smaller edge length gives more points in the first pass of a level set" {
+    provide { Kernel.Mesh } { assert pass_points(Grid { edge_length: 0.25 })?.len() > 4 * pass_points(Grid { edge_length: 0.5 })?.len() }
+}
+
+test "a level that is higher by 0.5 moves the surface of a level set down by 0.5 mm" {
+    provide { Kernel.Mesh } {
+        let assert .Done(low) = pass_below(Grid { edge_length: 0.5, level: 0.5 })?
+        let assert .Done(high) = pass_below(Grid { edge_length: 0.5 })?
+        assert near(high.volume()? - low.volume()?, 4.0 * 0.5)
+    }
+}
+
+test "a level set with a tolerance asks for more points in the second pass" {
+    provide { Kernel.Mesh } { assert pass_below(Grid { edge_length: 0.5, tolerance: 0.001 })? is .Missing(_) }
 }

@@ -24,23 +24,6 @@ pub fn Solid.simplify(a: Solid, options: Simplify = Simplify {}) -> Solid needs 
     if Kernel.is_exact(a)? { a } else { Kernel.remesh(a, .Simplify(options.tolerance))? }
 }
 
-@derive(Copy)
-pub struct Smooth {
-    /// The number of parts of each edge.
-    pub parts: u32 = 4
-    /// An edge with a larger angle (degrees) between its two faces stays sharp.
-    pub min_sharp_angle: f64 = 52.5
-    /// How much (0 to 1) the sharp edges become round.
-    pub min_smoothness: f64 = 0.0
-}
-
-/// Make the surface of a mesh smooth: divide the edges, and move the new points to a smooth surface through the old
-/// points. The result is a mesh.
-pub fn Solid.smooth(a: Solid, options: Smooth = Smooth {}) -> Solid needs { Kernel } fails { Error } {
-    let marked = Kernel.remesh(a, .Smooth(options.min_sharp_angle, options.min_smoothness))?
-    Kernel.remesh(marked, .Refine(options.parts))?
-}
-
 /// Divide the longest edge of each triangle, until no edge is longer than `length` (mm).
 pub fn Solid.refine_to_length(a: Solid, length: f64) -> Solid needs { Kernel } fails { Error } {
     if Kernel.is_exact(a)? { return a }
@@ -82,53 +65,105 @@ priv fn divided(m: Mesh, limit: f64) -> Mesh {
     out
 }
 
-test "each edge of the divided mesh is short, and the mesh is closed" {
+test "the divided mesh of a block is closed and has the same volume" {
     let m = divided(block_mesh(2.0, 3.0, 4.0), 1.0)
     assert m.is_closed() && near(m.volume(), 24.0)
+}
+
+test "no edge of the divided mesh is longer than the limit" {
+    let m = divided(block_mesh(2.0, 3.0, 4.0), 1.0)
     for t in 0..m.triangle_count() {
         for k in 0..3 { assert side(m, m.triangles[3 * t + k], m.triangles[3 * t + (k + 1) % 3]) <= 1.0 }
     }
-    assert divided(block_mesh(2.0, 3.0, 4.0), 9.0).triangle_count() == 12
 }
 
-test "the triangles of a mesh become smaller, and then fewer" {
+test "a mesh with short edges does not become divided" { assert divided(block_mesh(2.0, 3.0, 4.0), 9.0).triangle_count() == 12 }
+
+/// A block of 4 mm.
+priv fn refine_block() -> Solid needs { Kernel } fails { Error } { cube(4.0, 4.0, 4.0)? }
+
+test "refine divides each triangle into the square of the number of parts" {
+    provide { Kernel.Mesh } { assert refine_block()?.refine(3)?.num_tri()? == 108 }
+}
+
+test "refine does not change the volume" { provide { Kernel.Mesh } { assert near(refine_block()?.refine(3)?.volume()?, 64.0) } }
+
+test "simplify removes the points that refine adds to a flat face" {
+    provide { Kernel.Mesh } { assert refine_block()?.refine(3)?.simplify()?.num_tri()? == 12 }
+}
+
+test "refine_edges divides the long edges" { provide { Kernel.Mesh } { assert refine_block()?.refine_edges(1.5)?.num_tri()? > 100 } }
+
+test "refine_edges does not change the volume" {
+    provide { Kernel.Mesh } { assert near(refine_block()?.refine_edges(1.5)?.volume()?, 64.0) }
+}
+
+test "simplify removes the points that refine_edges adds to a flat face" {
+    provide { Kernel.Mesh } { assert refine_block()?.refine_edges(1.5)?.simplify()?.num_tri()? == 12 }
+}
+
+test "refine_to_length does not change the volume" {
+    provide { Kernel.Mesh } { assert near(refine_block()?.refine_to_length(1.5)?.volume()?, 64.0) }
+}
+
+test "refine_to_length divides the long edges" {
+    provide { Kernel.Mesh } { assert refine_block()?.refine_to_length(1.5)?.num_tri()? > 100 }
+}
+
+test "refine with 0 parts is an error" { provide { Kernel.Mesh } { assert refused_because(try refine_block()?.refine(0)) == "refine: the number of parts must be 1 or more" } }
+
+test "refine_edges with a length of 0 is an error" {
+    provide { Kernel.Mesh } { assert refused_because(try refine_block()?.refine_edges(0.0)) == "refine_edges: the length must be more than 0" }
+}
+
+test "refine_to_length with a length below 0 is an error" {
+    provide { Kernel.Mesh } { assert refused_because(try refine_block()?.refine_to_length(-1.0)) == "refine_to_length: the length must be more than 0" }
+}
+
+/// A post with 256 sides.
+priv fn refine_post() -> Solid needs { Kernel } fails { Error } { cylinder(h: 4.0, r: 3.0, segments: 256)? }
+
+test "simplify with a larger tolerance makes a post with fewer sides" {
     provide { Kernel.Mesh } {
-        let a = cube(4.0, 4.0, 4.0)?
-        assert a.refine(3)?.num_tri()? == 108 && near(a.refine(3)?.volume()?, 64.0)
-        assert a.refine(3)?.simplify()?.num_tri()? == 12
-        let b = a.refine_edges(1.5)?
-        assert b.num_tri()? > 100 && near(b.volume()?, 64.0) && b.simplify()?.num_tri()? == 12
-        assert near(a.refine_to_length(1.5)?.volume()?, 64.0) && a.refine_to_length(1.5)?.num_tri()? > 100
-        assert (try a.refine(0)) is .Err(_) && (try a.refine_edges(0.0)) is .Err(_) && (try a.refine_to_length(-1.0)) is .Err(_)
-        // a larger tolerance makes a post with fewer sides
-        let post = cylinder(h: 4.0, r: 3.0, segments: 256)?
-        assert post.simplify(tolerance: 0.05)?.num_tri()? < post.num_tri()? / 2 && post.simplify()?.num_tri()? == post.num_tri()?
+        let post = refine_post()?
+        assert post.simplify(tolerance: 0.05)?.num_tri()? < post.num_tri()? / 2
     }
 }
 
-test "an exact solid has no triangles to change" {
+test "simplify keeps all the sides of a post if the caller gives no tolerance" {
+    provide { Kernel.Mesh } {
+        let post = refine_post()?
+        assert post.simplify()?.num_tri()? == post.num_tri()?
+    }
+}
+
+test "refine gives an exact solid back" {
     provide { Kernel.Exact } {
-        let a = cube(4.0, 4.0, 4.0)?
-        for s in [a.refine(3)?, a.refine_edges(1.0)?, a.refine_to_length(1.0)?, a.simplify()?] { assert s == a }
-        assert !a.as_original()?.is_exact()? && a.as_original()?.original_id()? >= 0
+        let a = refine_block()?
+        assert a.refine(3)? == a
     }
 }
 
-priv fn check_smooth() needs { Kernel } fails { Error } {
-    // a ball with few segments becomes nearly a true ball
-    let rough = sphere(r: 5.0, segments: 16)?.as_original()?
-    let round = rough.smooth()?
-    let want = 500.0 / 3.0 * std.f64.PI
-    assert !round.is_exact()? && round.num_tri()? == 16 * rough.num_tri()?
-    assert std.f64.abs(round.volume()? - want) < 0.01 * want && round.volume()? > rough.volume()?
-    // the large angle makes the edges of a block round, so the faces bend to the outside
-    let block = cube(4.0, 4.0, 4.0)?
-    assert std.f64.abs(block.smooth(min_sharp_angle: 120.0)?.volume()? - 145.982099) < 1e-3
-    assert std.f64.abs(block.smooth(min_smoothness: 0.5)?.volume()? - 103.484696) < 1e-3
-    assert block.smooth(parts: 2)?.num_tri()? == 48
+test "refine_edges gives an exact solid back" {
+    provide { Kernel.Exact } {
+        let a = refine_block()?
+        assert a.refine_edges(1.0)? == a
+    }
 }
 
-test "smooth makes a ball from few triangles round" {
-    provide { Kernel.Exact } { check_smooth()? }
-    provide { Kernel.Mesh } { check_smooth()? }
+test "refine_to_length gives an exact solid back" {
+    provide { Kernel.Exact } {
+        let a = refine_block()?
+        assert a.refine_to_length(1.0)? == a
+    }
 }
+
+test "simplify gives an exact solid back" {
+    provide { Kernel.Exact } {
+        let a = refine_block()?
+        assert a.simplify()? == a
+    }
+}
+
+test "as_original gives the mesh of an exact solid" { provide { Kernel.Exact } { assert !refine_block()?.as_original()?.is_exact()? } }
+test "as_original gives a number to a solid" { provide { Kernel.Exact } { assert refine_block()?.as_original()?.original_id()? >= 0 } }

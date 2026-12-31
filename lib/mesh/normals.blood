@@ -46,24 +46,53 @@ priv fn with_length_1(v: (f64, f64, f64)) -> (f64, f64, f64) {
     if n > 0.0 { times3(v, 1.0 / n) } else { (0.0, 0.0, 0.0) }
 }
 
-test "the directions of the sides of a block" {
+test "the normals of a mesh have one direction for each triangle" {
     let n = block_mesh(1.0, 2.0, 3.0).normals()
-    assert n.len() == 12 && n.all({ v => near(std.f64.abs(v.0) + std.f64.abs(v.1) + std.f64.abs(v.2), 1.0) })
-    let sum: (f64, f64, f64) = (0.0, 0.0, 0.0)
-    for v in n { sum = plus3(sum, v) }
-    assert length(sum) < 1e-12
-    let flat = Mesh { points: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0], triangles: [0, 1, 2] }
-    assert flat.normals() == [(0.0, 0.0, 0.0)] && flat.corner(1) == (1.0, 0.0, 0.0)
+    assert n.len() == 12
 }
 
-test "a block stays sharp, and a ball becomes smooth" {
+test "each normal of a block goes along one axis and has the length 1" {
+    let n = block_mesh(1.0, 2.0, 3.0).normals()
+    assert n.all({ v => near(std.f64.abs(v.0) + std.f64.abs(v.1) + std.f64.abs(v.2), 1.0) })
+}
+
+test "the normals of opposite sides of a block are opposite" {
+    let sum: (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for v in block_mesh(1.0, 2.0, 3.0).normals() { sum = plus3(sum, v) }
+    assert length(sum) < 1e-12
+}
+
+/// A triangle with its three points on one line.
+priv fn normals_line() -> Mesh { Mesh { points: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0], triangles: [0, 1, 2] } }
+
+test "the normal of a triangle with no area is 0" {
+    let flat = normals_line()
+    assert flat.normals() == [(0.0, 0.0, 0.0)]
+}
+
+test "a corner of a mesh is the point at that place of the list of triangles" {
+    let flat = normals_line()
+    assert flat.corner(1) == (1.0, 0.0, 0.0)
+}
+
+test "a mesh has one smooth normal for each corner of each triangle" {
+    assert block_mesh(1.0, 2.0, 3.0).smooth_normals().len() == 36
+}
+
+test "the smooth normals of a block stay sharp if the caller gives no angle" {
     let block = block_mesh(1.0, 2.0, 3.0)
     let flat = block.normals()
     let v = block.smooth_normals()
     for i in 0..v.len() { assert length(minus3(v[i], flat[i / 3])) < 1e-12 }
-    // with a limit of more than 90 degrees, the corners of the block are round
+}
+
+test "the smooth normals of a block are round at the corners if the angle is more than 90 degrees" {
+    let block = block_mesh(1.0, 2.0, 3.0)
     let round = block.smooth_normals(angle: 91.0)
     assert round.all({ n => std.f64.abs(n.0) > 0.1 && std.f64.abs(n.1) > 0.1 && std.f64.abs(n.2) > 0.1 })
+}
+
+test "the smooth normals of a ball go away from its center" {
     provide { Kernel.Mesh } {
         let ball = sphere(r: 1.0, segments: 48)?.mesh()?
         let smooth = ball.smooth_normals()

@@ -2,7 +2,7 @@
 namespace badbloodcad
 
 /// A pixel that shows no triangle.
-const NO_TRIANGLE: u32 = 0xffffffff
+priv const NO_TRIANGLE: u32 = 0xffffffff
 
 /// The number of the nearest triangle for each pixel, or `NO_TRIANGLE`. Three points make a triangle. A point has x (to the right) and
 /// y (down) in pixels, and a depth: the larger depth is in front.
@@ -42,39 +42,79 @@ priv fn pixel_range(a: f64, b: f64, c: f64, size: u64) -> (u64, u64) {
     if high <= low { (0, 0) } else { (low.to_u64(), high.to_u64()) }
 }
 
-test "the nearest triangle is in front" {
-    // a triangle for the lower left half of a 10 x 10 picture, and a small one in front of it
-    let points: Vec<(f64, f64, f64)> = [
-        (0.0, 0.0, 1.0), (0.0, 10.0, 1.0), (10.0, 10.0, 1.0), (0.0, 10.0, 2.0), (4.0, 10.0, 2.0), (0.0, 6.0, 2.0),
-    ]
+/// A triangle for the lower left half of a 10 x 10 picture, and a small one in front of it.
+priv fn raster_two_triangles() -> Vec<(f64, f64, f64)> {
+    [(0.0, 0.0, 1.0), (0.0, 10.0, 1.0), (10.0, 10.0, 1.0), (0.0, 10.0, 2.0), (4.0, 10.0, 2.0), (0.0, 6.0, 2.0)]
+}
+
+test "a pixel shows the triangle with the larger depth" {
+    let v = nearest_triangles(raster_two_triangles(), 10, 10)
+    assert v[90] == 1
+}
+
+test "a pixel at the edge of the picture shows the triangle that is there" {
+    let v = nearest_triangles(raster_two_triangles(), 10, 10)
+    assert v[99] == 0
+}
+
+test "a pixel outside all triangles shows no triangle" {
+    let v = nearest_triangles(raster_two_triangles(), 10, 10)
+    assert v[9] == NO_TRIANGLE
+}
+
+test "a pixel that is only in the larger triangle shows the larger triangle" {
+    let v = nearest_triangles(raster_two_triangles(), 10, 10)
+    assert v[30] == 0
+}
+
+test "the order of the triangles does not change the triangle that a pixel shows" {
+    let points = raster_two_triangles()
     let v = nearest_triangles(points, 10, 10)
-    assert v[90] == 1 && v[99] == 0 && v[9] == NO_TRIANGLE && v[30] == 0
-    // the order of the triangles has no effect
     let turned = [points[i] for i in [3u64, 4, 5, 0, 1, 2]]
     let w = nearest_triangles(turned, 10, 10)
     for i in 0..100 { assert w[i] == if v[i] == NO_TRIANGLE { NO_TRIANGLE } else { 1 - v[i] } }
-    // a triangle with no area shows nothing
+}
+
+test "no pixel shows a triangle with no area" {
     assert nearest_triangles([(0.0, 0.0, 1.0), (5.0, 5.0, 1.0), (9.0, 9.0, 1.0)], 10, 10).all({ i => i == NO_TRIANGLE })
 }
 
-test "two triangles that go through each other" {
-    // the depth of the first triangle is x + 2 y, and the second one is flat and fills the picture
-    let points: Vec<(f64, f64, f64)> = [(1.1, 2.0, 5.1), (8.1, 1.0, 10.1), (4.1, 9.0, 22.1), (-1.0, -1.0, 10.2), (30.0, -1.0, 10.2), (-1.0, 30.0, 10.2)]
-    let v = nearest_triangles(points, 12, 10)
-    let count: u64 = 0
+/// Two triangles that go through each other. The depth of the first triangle is x + 2 y, and the second one is flat and
+/// fills a picture of 12 x 10.
+priv fn raster_crossed() -> Vec<(f64, f64, f64)> {
+    [(1.1, 2.0, 5.1), (8.1, 1.0, 10.1), (4.1, 9.0, 22.1), (-1.0, -1.0, 10.2), (30.0, -1.0, 10.2), (-1.0, 30.0, 10.2)]
+}
+
+test "a pixel shows the first of two crossed triangles only where its depth is larger" {
+    let v = nearest_triangles(raster_crossed(), 12, 10)
     for i in 0..120 {
         let (x, y) = ((i % 12).to_f64() + 0.5, (i / 12).to_f64() + 0.5)
         // the pixel is on the inner side of each of the three lines. No center of a pixel is on a line
         let inside = x + 7.0 * y > 15.1 && 2.0 * x + y < 17.2 && 7.0 * x - 3.0 * y > 1.7
         assert v[i] == if inside && x + 2.0 * y > 10.2 { 0u32 } else { 1u32 }
-        if v[i] == 0 { count += 1 }
     }
+}
+
+test "11 to 29 pixels show the first of two crossed triangles" {
+    let v = nearest_triangles(raster_crossed(), 12, 10)
+    let count = [i for i in v if i == 0].len()
     assert count > 10 && count < 30
-    // the first point of a triangle can be each of its three points
+}
+
+test "the first point of a triangle can be each of its three points" {
+    let points = raster_crossed()
+    let v = nearest_triangles(points, 12, 10)
     for turn in [[1u64, 2, 0, 3, 4, 5], [2, 0, 1, 3, 4, 5]] { assert nearest_triangles([points[i] for i in turn], 12, 10) == v }
 }
 
-test "the pixels stay in the picture" {
-    assert pixel_range(2.5, 7.1, 4.0, 100) == (2, 8) && pixel_range(-3.0, 50.0, 2.0, 40) == (0, 40)
-    assert pixel_range(-3.0, -2.0, -5.0, 40) == (0, 0) && pixel_range(41.0, 50.0, 45.0, 40) == (0, 0)
+test "the pixels of a triangle start at its first pixel and end after its last pixel" {
+    assert pixel_range(2.5, 7.1, 4.0, 100) == (2, 8)
 }
+
+test "the pixels of a triangle that is larger than the picture are all the pixels" {
+    assert pixel_range(-3.0, 50.0, 2.0, 40) == (0, 40)
+}
+
+test "a triangle before the picture has no pixels" { assert pixel_range(-3.0, -2.0, -5.0, 40) == (0, 0) }
+
+test "a triangle after the picture has no pixels" { assert pixel_range(41.0, 50.0, 45.0, 40) == (0, 0) }

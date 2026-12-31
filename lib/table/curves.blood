@@ -26,17 +26,87 @@ priv fn curve_fits(t: Table, points: Vec<(f64, f64)>, tolerance: f64, step: f64)
     done(c, "fit_splines", Occt.spline_fits(c, xy, tolerance, step))?
 }
 
-test "a spline is near the points of a wave, but not near the points of a corner" {
-    provide { Occt, Manifold, Engine.Occt } {
-        let m = open_table()
-        defer close_table(move m)
-        let ran = std.sync.Mutex.with(m) { mut t =>
-            let wave: Vec<(f64, f64)> = [(0.2 * i.to_f64(), std.f64.sin(0.2 * i.to_f64())) for i in 0..30]
-            assert curve_fits(t, wave, 0.005, 0.2)?
-            let corner: Vec<(f64, f64)> = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (3.0, 1.0), (3.0, 2.0), (3.0, 3.0)]
-            assert !curve_fits(t, corner, 0.005, 0.2)?
-            true
-        }
-        assert ran
+test "a spline is near the points of a wave" {
+    provide { Kernel.Exact } {
+        let wave: Vec<(f64, f64)> = [(0.2 * i.to_f64(), std.f64.sin(0.2 * i.to_f64())) for i in 0..30]
+        assert Kernel.spline_fits(wave, 0.005, 0.2)?
     }
+}
+
+/// Points of 1 mm along two lines with a sharp corner.
+priv const SPLINE_CORNER: [(f64, f64); 7] = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (3.0, 1.0), (3.0, 2.0), (3.0, 3.0)]
+
+test "a spline is not near the points of a corner" {
+    provide { Kernel.Exact } { assert !Kernel.spline_fits(SPLINE_CORNER.to_vec(), 0.005, 0.2)? }
+}
+
+test "a spline can be near the points of a corner if the tolerance is large" {
+    provide { Kernel.Exact } { assert Kernel.spline_fits(SPLINE_CORNER.to_vec(), 0.2, 0.2)? }
+}
+
+test "a small step finds that a spline is bad between the points of a corner" {
+    provide { Kernel.Exact } {
+        let corner = SPLINE_CORNER.to_vec()
+        assert Kernel.spline_fits(corner, 0.05, 1.0)? && !Kernel.spline_fits(corner, 0.05, 0.2)?
+    }
+}
+
+/// The lines of a triangle with the area 6 mm2. The last line ends `gap` before the start of the first line.
+priv fn curves_triangle(gap: f64) -> Vec<Curve> { [.Line((0.0, 0.0), (4.0, 0.0)), .Line((4.0, 0.0), (0.0, 3.0)), .Line((0.0, 3.0), (0.0, gap))] }
+
+test "three curves of one group make a wire" {
+    provide { Kernel.Exact } { assert near(Kernel.curves([curves_triangle(0.0)], 0.001, false)?.area()?, 6.0) }
+}
+
+test "curves of two groups do not make a wire together" {
+    provide { Kernel.Exact } {
+        let all = curves_triangle(0.0)
+        assert Kernel.curves([[all[0].clone()], [all[1].clone(), all[2].clone()]], 0.001, false)?.is_empty()?
+    }
+}
+
+test "two curves join if the distance between their ends is less than the gap" {
+    provide { Kernel.Exact } { assert near(Kernel.curves([curves_triangle(0.1)], 0.5, false)?.area()?, 6.0) }
+}
+
+test "two curves do not join if the distance between their ends is more than the gap" {
+    provide { Kernel.Exact } { assert Kernel.curves([curves_triangle(0.1)], 0.05, false)?.is_empty()? }
+}
+
+/// The area of the shape from circles with a radius of 1 and 3 mm that do not touch.
+priv fn curves_discs(largest: bool) -> f64 needs { Kernel } fails { Error } {
+    Kernel.curves([[.Circle((0.0, 0.0), 1.0), .Circle((9.0, 0.0), 3.0)]], 0.001, largest)?.area()?
+}
+
+test "the curves of two circles make two faces" { provide { Kernel.Exact } { assert near(curves_discs(false)?, 10.0 * std.f64.PI) } }
+
+test "the curves of two circles make only the largest face if the caller wants that" {
+    provide { Kernel.Exact } { assert near(curves_discs(true)?, 9.0 * std.f64.PI) }
+}
+
+test "no curves make an empty shape" { provide { Kernel.Exact } { assert Kernel.curves([], 0.001, false)?.is_empty()? } }
+
+test "the mesh kernel makes no shape from curves" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try Kernel.curves([curves_triangle(0.0)], 0.001, false)) == "curves_shape: this function needs the exact kernel"
+    }
+}
+
+/// 72 points on a circle with a radius of 10 mm.
+priv fn curves_ring() -> Vec<(f64, f64)> { on_circle(10.0, 0.0, 355.0, 71) }
+
+test "an outline with many points of a circle becomes a true circle in the exact kernel" {
+    provide { Kernel.Exact } { assert near(Kernel.flat_smooth([curves_ring()])?.area()?, 100.0 * std.f64.PI) }
+}
+
+test "an outline with many points of a circle stays a polygon in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(Kernel.flat_smooth([curves_ring()])?.area()?, 3600.0 * std.f64.sin(std.f64.PI / 36.0)) }
+}
+
+test "an outline with two points makes no smooth shape in the exact kernel" {
+    provide { Kernel.Exact } { assert Kernel.flat_smooth([[(0.0, 0.0), (1.0, 0.0)]])?.is_empty()? }
+}
+
+test "an outline with two points makes no smooth shape in the mesh kernel" {
+    provide { Kernel.Mesh } { assert Kernel.flat_smooth([[(0.0, 0.0), (1.0, 0.0)]])?.is_empty()? }
 }

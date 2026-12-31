@@ -22,27 +22,37 @@ priv fn letters_refused(letters: str, font: Vec<u8>) -> str needs { Occt, Manifo
     std.sync.Mutex.with(m) { mut t => refused_because(try letter_numbers(t, letters, font)) }
 }
 
-test "the numbers of the characters" {
-    provide { Occt, Manifold } {
-        let m = open_table()
-        defer close_table(move m)
-        let ran = std.sync.Mutex.with(m) { mut t =>
-            let (v, em) = letter_numbers(t, "D", test_font())?
-            assert em == 1000.0 && v[0..6] == [0.0, 0.0, 0.0, 1.0, 0.0, 700.0] && letter_numbers(t, " ", test_font())?.0.is_empty()
-            // the second character starts after the width of the first one
-            let two = letter_numbers(t, "DD", test_font())?.0
-            assert two.len() == 2 * v.len() && two[v.len()..v.len() + 3] == [0.0, 800.0, 0.0]
-            true
-        }
-        assert ran
+test "the kernel gives the number of units for the size of a font" {
+    provide { Kernel.Exact } { assert Kernel.text_outline("D", test_font())?.1 == 1000.0 }
+}
+
+test "the outline of a character starts with a point and a line" {
+    provide { Kernel.Exact } { assert Kernel.text_outline("D", test_font())?.0[0..6] == [0.0, 0.0, 0.0, 1.0, 0.0, 700.0] }
+}
+
+test "a space has no outline" { provide { Kernel.Exact } { assert Kernel.text_outline(" ", test_font())?.0.is_empty() } }
+
+test "the outlines of two characters have two times the numbers of one character" {
+    provide { Kernel.Exact } { assert Kernel.text_outline("DD", test_font())?.0.len() == 2 * Kernel.text_outline("D", test_font())?.0.len() }
+}
+
+test "the outline of a second character starts after the width of the first one" {
+    provide { Kernel.Exact } {
+        let one = Kernel.text_outline("D", test_font())?.0.len()
+        assert Kernel.text_outline("DD", test_font())?.0[one..one + 3] == [0.0, 800.0, 0.0]
     }
 }
 
-test "an incorrect font and an unknown character are errors" {
-    provide { Occt, Manifold } {
-        assert letters_refused("Dé", test_font()) == "text: the font has no character U+00E9"
-        assert letters_refused("D", [1, 2, 3]).starts_with("text: the bytes are not a font (FreeType error ")
-        assert letters_refused("D", []).starts_with("text: the bytes are not a font")
-        assert letters_refused("D", test_font()) == ""
-    }
+test "a character that the font does not have is an error" {
+    provide { Occt, Manifold } { assert letters_refused("Dé", test_font()) == "text: the font has no character U+00E9" }
 }
+
+test "bytes that are not a font are an error with the number of FreeType" {
+    provide { Occt, Manifold } { assert letters_refused("D", [1, 2, 3]).starts_with("text: the bytes are not a font (FreeType error ") }
+}
+
+test "a font with no bytes is an error" {
+    provide { Occt, Manifold } { assert letters_refused("D", []).starts_with("text: the bytes are not a font") }
+}
+
+test "a character that the font has is not an error" { provide { Occt, Manifold } { assert letters_refused("D", test_font()) == "" } }

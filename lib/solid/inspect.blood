@@ -27,93 +27,86 @@ priv fn length(v: (f64, f64, f64)) -> f64 { std.f64.sqrt(v.0 * v.0 + v.1 * v.1 +
 /// The length of the diagonal of the box.
 priv fn diagonal(b: Bounds) -> f64 { length((b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0)) }
 
-priv fn both_bounds(a: Bounds, b: Bounds) -> Bounds {
-    Bounds {
-        x0: std.num.min(a.x0, b.x0), y0: std.num.min(a.y0, b.y0), z0: std.num.min(a.z0, b.z0)
-        x1: std.num.max(a.x1, b.x1), y1: std.num.max(a.y1, b.y1), z1: std.num.max(a.z1, b.z1)
-    }
-}
-
-@derive(Copy)
-pub struct Search {
-    /// The largest distance (mm) that the function looks for. 0: larger than the box of the two solids.
-    pub search_length: f64 = 0.0
-}
-
-/// The smallest distance (mm) between two solids. It is 0 if they touch.
-pub fn Solid.min_gap(a: Solid, b: Solid, options: Search = Search {}) -> f64 needs { Kernel } fails { Error } {
-    let limit = options.search_length
-    if limit > 0.0 { return Kernel.min_gap(a, b, limit)? }
-    Kernel.min_gap(a, b, diagonal(both_bounds(Kernel.bounds(a)?, Kernel.bounds(b)?)) + 1.0)?
-}
-
-/// The directions of the lines of `contains`: the 3 axes and the 4 diagonals of a cube.
-const D: f64 = 0.5773502691896258
-const RAYS: [(f64, f64, f64); 7] = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (D, D, D), (-D, D, D), (D, -D, D), (D, D, -D)]
-
-/// True if the point is inside the solid. The function draws 7 lines from the point to the outside. A line that goes
-/// through the surface an odd number of times starts inside. A line through an edge can be wrong, so the majority wins.
-pub fn Solid.contains(a: Solid, p: (f64, f64, f64)) -> bool needs { Kernel } fails { Error } {
-    if Kernel.is_empty(a)? { return false }
-    let b = Kernel.bounds(a)?
-    if p.0 < b.x0 || p.0 > b.x1 || p.1 < b.y0 || p.1 > b.y1 || p.2 < b.z0 || p.2 > b.z1 { return false }
-    let far = diagonal(b) + 1.0
-    let inside: u64 = 0
-    for d in RAYS { inside += Kernel.hits(a, p, (p.0 + d.0 * far, p.1 + d.1 * far, p.2 + d.2 * far))? % 2 }
-    inside > 3
-}
-
 /// A block of 10 mm with a square hole of 4 mm through it.
 priv fn drilled() -> Solid needs { Kernel } fails { Error } {
     cube(10.0, 10.0, 10.0)?.cut(cube(4.0, 4.0, 12.0)?.translate(x: 3.0, y: 3.0, z: -1.0)?)?
 }
 
-priv fn check_counts() needs { Kernel, Engine } fails { Error } {
-    let a = cube(1.0, 2.0, 3.0)?
-    assert near(a.surface_area()?, 22.0) && near(drilled()?.surface_area()?, 600.0 - 32.0 + 160.0)
-    assert a.num_vert()? == 8 && a.num_edge()? == 18 && a.num_tri()? == 12
-    assert a.genus()? == 0 && drilled()?.genus()? == 1 && drilled()?.add(a.translate(x: 50.0)?)?.genus()? == 0
-    assert a.precision()? > 0.0 && a.precision()? < 1e-6
-    assert near(cylinder(h: 2.0, r: 3.0)?.surface_area()?, if Engine.is_exact() { 30.0 * std.f64.PI } else { 2.0 * disc_area(3.0) + 768.0 * std.f64.sin(std.f64.PI / 64.0) })
+test "the surface of a block has the area of its 6 faces in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cube(1.0, 2.0, 3.0)?.surface_area()?, 22.0) }
 }
 
-test "the surface, the counts, and the holes" {
-    provide { Kernel.Exact } { check_counts()? }
-    provide { Kernel.Mesh } { check_counts()? }
+test "the surface of a block has the area of its 6 faces in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(cube(1.0, 2.0, 3.0)?.surface_area()?, 22.0) }
 }
 
-priv fn check_gap() needs { Kernel } fails { Error } {
-    let a = cube(2.0, 2.0, 2.0)?
-    assert near(a.min_gap(a.translate(x: 5.0)?)?, 3.0)
-    assert near(a.min_gap(a.translate(x: 5.0, y: 6.0)?)?, 5.0)
-    assert near(a.min_gap(a.translate(x: 1.0)?)?, 0.0) && near(a.min_gap(a.translate(x: 2.0)?)?, 0.0)
-    // the search stops at the limit
-    assert near(a.min_gap(a.translate(x: 5.0)?, search_length: 1.5)?, 1.5)
+test "the surface of a block with a hole includes the sides of the hole in the exact kernel" {
+    provide { Kernel.Exact } { assert near(drilled()?.surface_area()?, 600.0 - 32.0 + 160.0) }
 }
 
-test "the smallest distance between two solids" {
-    provide { Kernel.Exact } { check_gap()? }
-    provide { Kernel.Mesh } { check_gap()? }
+test "the surface of a block with a hole includes the sides of the hole in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(drilled()?.surface_area()?, 600.0 - 32.0 + 160.0) }
 }
 
-priv fn check_contains() needs { Kernel } fails { Error } {
-    let a = drilled()?
-    let in_block: Vec<(f64, f64, f64)> = [(1.0, 1.0, 1.0), (1.5, 5.0, 5.0), (8.0, 8.0, 9.9)]
-    for p in in_block { assert a.contains(p)? }
-    // in the hole, on each side of the block, and far away
-    let outside: Vec<(f64, f64, f64)> = [(5.0, 5.0, 5.0), (-0.1, 1.0, 1.0), (1.0, 10.1, 1.0), (1.0, 1.0, -0.1), (99.0, 0.0, 0.0)]
-    for p in outside { assert !a.contains(p)? }
-    assert !empty()?.contains((0.0, 0.0, 0.0))?
+test "the surface of a post is that of a true cylinder in the exact kernel" {
+    provide { Kernel.Exact } { assert near(cylinder(h: 2.0, r: 3.0)?.surface_area()?, 30.0 * std.f64.PI) }
 }
 
-test "a point is inside the solid, or it is not" {
-    provide { Kernel.Exact } { check_contains()? }
-    provide { Kernel.Mesh } { check_contains()? }
+test "the surface of a post is that of a prism with 64 sides in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(cylinder(h: 2.0, r: 3.0)?.surface_area()?, 2.0 * disc_area(3.0) + 768.0 * std.f64.sin(std.f64.PI / 64.0)) }
 }
 
-test "the box around two boxes, and its diagonal" {
-    let b = both_bounds(Bounds { x0: 0.0, y0: 5.0, z0: 0.0, x1: 1.0, y1: 6.0, z1: 1.0 }, Bounds { x0: -2.0, y0: 7.0, z0: 0.5, x1: 0.0, y1: 8.0, z1: 6.0 })
-    assert is_box(b, [-2.0, 5.0, 0.0, 1.0, 8.0, 6.0])
+test "the mesh of a block has 8 points in the exact kernel" {
+    provide { Kernel.Exact } { assert cube(1.0, 2.0, 3.0)?.num_vert()? == 8 }
+}
+
+test "the mesh of a block has 8 points in the mesh kernel" {
+    provide { Kernel.Mesh } { assert cube(1.0, 2.0, 3.0)?.num_vert()? == 8 }
+}
+
+test "the mesh of a block has 18 edges in the exact kernel" {
+    provide { Kernel.Exact } { assert cube(1.0, 2.0, 3.0)?.num_edge()? == 18 }
+}
+
+test "the mesh of a block has 18 edges in the mesh kernel" {
+    provide { Kernel.Mesh } { assert cube(1.0, 2.0, 3.0)?.num_edge()? == 18 }
+}
+
+test "the mesh of a block has 12 triangles in the exact kernel" {
+    provide { Kernel.Exact } { assert cube(1.0, 2.0, 3.0)?.num_tri()? == 12 }
+}
+
+test "the mesh of a block has 12 triangles in the mesh kernel" {
+    provide { Kernel.Mesh } { assert cube(1.0, 2.0, 3.0)?.num_tri()? == 12 }
+}
+
+test "a block has the genus 0 in the exact kernel" { provide { Kernel.Exact } { assert cube(1.0, 2.0, 3.0)?.genus()? == 0 } }
+test "a block has the genus 0 in the mesh kernel" { provide { Kernel.Mesh } { assert cube(1.0, 2.0, 3.0)?.genus()? == 0 } }
+test "a block with a hole has the genus 1 in the exact kernel" { provide { Kernel.Exact } { assert drilled()?.genus()? == 1 } }
+test "a block with a hole has the genus 1 in the mesh kernel" { provide { Kernel.Mesh } { assert drilled()?.genus()? == 1 } }
+
+test "each body more makes the genus smaller by 1 in the exact kernel" {
+    provide { Kernel.Exact } { assert drilled()?.add(cube(1.0, 2.0, 3.0)?.translate(x: 50.0)?)?.genus()? == 0 }
+}
+
+test "each body more makes the genus smaller by 1 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert drilled()?.add(cube(1.0, 2.0, 3.0)?.translate(x: 50.0)?)?.genus()? == 0 }
+}
+
+test "the tolerance of the mesh of a block is more than 0 and very small in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 2.0, 3.0)?
+        assert a.precision()? > 0.0 && a.precision()? < 1e-6
+    }
+}
+
+test "the tolerance of the mesh of a block is more than 0 and very small in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = cube(1.0, 2.0, 3.0)?
+        assert a.precision()? > 0.0 && a.precision()? < 1e-6
+    }
+}
+
+test "the diagonal of a box goes from corner to corner" {
     assert near(diagonal(Bounds { x0: 1.0, y0: 1.0, z0: 1.0, x1: 2.0, y1: 3.0, z1: 3.0 }), 3.0)
-    for d in RAYS { assert near(length(d), 1.0) }
 }

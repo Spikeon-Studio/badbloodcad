@@ -28,11 +28,22 @@ pub fn stl_bytes(m: Mesh) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move b)
 }
 
-test "the STL file of a block" {
-    let b = stl_bytes(block_mesh(1.0, 1.0, 1.0))
+/// The STL file of a block with 12 triangles.
+priv fn stl_block() -> Vec<u8> { stl_bytes(block_mesh(1.0, 1.0, 1.0)) }
+
+test "an STL file has 84 bytes and 50 bytes for each triangle" {
+    let b = stl_block()
     assert b.len() == 84 + 50 * 12
+}
+
+test "an STL file has the number of the triangles after its first 80 bytes" {
+    let b = stl_block()
     assert b[80] == 12 && b[81] == 0
-    // the first triangle is at the bottom: its normal is (0, 0, -1), and -1 is 0xBF800000
+}
+
+test "the first triangle in the STL file of a block has the normal (0, 0, -1)" {
+    let b = stl_block()
+    // the triangle is at the bottom, and -1 is 0xBF800000
     assert b[84..96] == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0xBF]
 }
 
@@ -43,16 +54,33 @@ priv fn number_at(b: Vec<u8>, at: u64) -> f64 {
     std.f32.from_bits(bits).to_f64()
 }
 
-test "a triangle has its normal, its 3 points, and no color" {
-    // the sides (3, 0, -1) and (0, 2, -1) are square to (2, 3, 6), which has the length 7
-    let sloped = Mesh { points: [1.0, 2.0, 5.0, 4.0, 2.0, 4.0, 1.0, 4.0, 4.0], triangles: [0, 1, 2] }
-    let b = stl_bytes(sloped)
-    assert b.len() == 134 && b[0..80] == Vec<u8>.filled(80, 0)[0..80] && b[132] == 0 && b[133] == 0
+/// The STL file of one triangle. Its sides (3, 0, -1) and (0, 2, -1) are square to (2, 3, 6), which has the length 7.
+priv fn stl_sloped() -> Vec<u8> {
+    stl_bytes(Mesh { points: [1.0, 2.0, 5.0, 4.0, 2.0, 4.0, 1.0, 4.0, 4.0], triangles: [0, 1, 2] })
+}
+
+test "an STL file with one triangle has 134 bytes" {
+    let b = stl_sloped()
+    assert b.len() == 134
+}
+
+test "the first 80 bytes of an STL file are 0" {
+    let b = stl_sloped()
+    assert b[0..80] == Vec<u8>.filled(80, 0)[0..80]
+}
+
+test "a triangle in an STL file has no color" {
+    let b = stl_sloped()
+    assert b[132] == 0 && b[133] == 0
+}
+
+test "a triangle in an STL file has its normal with the length 1 and then its 3 points" {
+    let b = stl_sloped()
     let want: Vec<f64> = [2.0 / 7.0, 3.0 / 7.0, 6.0 / 7.0, 1.0, 2.0, 5.0, 4.0, 2.0, 4.0, 1.0, 4.0, 4.0]
     for i in 0..12 { assert near(number_at(b, 84 + 4 * i), want[i]) }
 }
 
-test "a triangle with no area has the normal (0, 0, 0)" {
+test "a triangle with no area has the normal (0, 0, 0) in an STL file" {
     let b = stl_bytes(Mesh { points: [1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0], triangles: [0, 1, 2] })
     for i in 0..3 { assert number_at(b, 84 + 4 * i) == 0.0 }
 }

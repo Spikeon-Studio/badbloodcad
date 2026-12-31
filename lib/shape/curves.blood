@@ -14,20 +14,40 @@ pub fn curves_shape(curves: Vec<Curve>, options: Joined = Joined {}) -> Shape ne
     Kernel.curves([curves.clone()], options.join, options.largest)?
 }
 
-test "lines and arcs in any order make a slot with a hole" {
+/// The lines and the arcs of a slot with a round hole, in no special order.
+priv fn curves_slot() -> Vec<Curve> {
+    [
+        .Arc((10.0, 0.0), 3.0, 270.0, 90.0), .Line((0.0, 3.0), (10.0, 3.0)), .Circle((0.0, 0.0), 1.0),
+        .Line((10.0, -3.0), (0.0, -3.0)), .Through((0.0, 3.0), (-3.0, 0.0), (0.0, -3.0)),
+    ]
+}
+
+test "curves_shape makes an exact shape from lines and arcs" {
+    provide { Kernel.Exact } { assert curves_shape(curves_slot())?.is_exact()? }
+}
+
+test "curves_shape joins curves in any order, and a circle inside the outline is a hole" {
     provide { Kernel.Exact } {
-        let slot: Vec<Curve> = [
-            .Arc((10.0, 0.0), 3.0, 270.0, 90.0), .Line((0.0, 3.0), (10.0, 3.0)), .Circle((0.0, 0.0), 1.0),
-            .Line((10.0, -3.0), (0.0, -3.0)), .Through((0.0, 3.0), (-3.0, 0.0), (0.0, -3.0)),
-        ]
-        let s = curves_shape(slot)?
-        assert s.is_exact()? && near(s.area()?, 60.0 + 9.0 * std.f64.PI - std.f64.PI)
+        let s = curves_shape(curves_slot())?
+        assert near(s.area()?, 60.0 + 9.0 * std.f64.PI - std.f64.PI)
+    }
+}
+
+test "curves_shape puts each curve at its place" {
+    provide { Kernel.Exact } {
+        let s = curves_shape(curves_slot())?
         assert is_box(s.bounds()?, [-3.0, -3.0, 0.0, 13.0, 3.0, 0.0])
+    }
+}
+
+test "curves_shape has no hole if the caller asks for only the largest outline" {
+    provide { Kernel.Exact } {
+        let slot = curves_slot()
         assert near(curves_shape(slot, largest: true)?.area()?, 60.0 + 9.0 * std.f64.PI)
     }
 }
 
-test "a spline with weights is a true circle" {
+test "curves_shape makes a true quarter of a disc from a spline with weights" {
     provide { Kernel.Exact } {
         let w = std.f64.sqrt(0.5)
         let quarter = Spline {
@@ -41,22 +61,47 @@ test "a spline with weights is a true circle" {
     }
 }
 
-test "smooth curves through points" {
+test "curves_shape makes half a disc from a smooth curve near 41 points" {
     provide { Kernel.Exact } {
         let points = on_circle(6.0, 0.0, 180.0, 40)
         let line: Curve = .Line((-6.0, 0.0), (6.0, 0.0))
-        let half = curves_shape([.Smooth(points.clone(), 0.001), line.clone()])?
+        let half = curves_shape([.Smooth(points, 0.001), line])?
         assert std.f64.abs(half.area()? - 18.0 * std.f64.PI) < 0.02
+    }
+}
+
+test "curves_shape makes half a disc from a smooth curve through 41 points" {
+    provide { Kernel.Exact } {
+        let points = on_circle(6.0, 0.0, 180.0, 40)
+        let line: Curve = .Line((-6.0, 0.0), (6.0, 0.0))
         assert std.f64.abs(curves_shape([.Points(points, false), line])?.area()? - 18.0 * std.f64.PI) < 1e-6
     }
 }
 
-test "a gap, an open outline, and no curves" {
+/// Three sides of a triangle, with a gap of 0.01 mm between the last side and the first side.
+priv fn curves_with_gap() -> Vec<Curve> {
+    [.Line((0.0, 0.0), (4.0, 0.0)), .Line((4.0, 0.0), (4.0, 4.0)), .Line((4.0, 4.0), (0.0, 0.01))]
+}
+
+test "curves_shape is empty if the outline has a gap of 0.01 mm and the caller gives no gap" {
     provide { Kernel.Exact } {
-        let v: Vec<Curve> = [.Line((0.0, 0.0), (4.0, 0.0)), .Line((4.0, 0.0), (4.0, 4.0)), .Line((4.0, 4.0), (0.0, 0.01))]
-        assert curves_shape(v)?.is_empty()? && std.f64.abs(curves_shape(v, join: 0.05)?.area()? - 8.0) < 0.1
-        assert curves_shape([])?.is_empty()?
+        let v = curves_with_gap()
+        assert curves_shape(v)?.is_empty()?
     }
+}
+
+test "curves_shape closes a gap of 0.01 mm if the caller permits 0.05 mm" {
+    provide { Kernel.Exact } {
+        let v = curves_with_gap()
+        assert std.f64.abs(curves_shape(v, join: 0.05)?.area()? - 8.0) < 0.1
+    }
+}
+
+test "curves_shape with no curves is empty" {
+    provide { Kernel.Exact } { assert curves_shape([])?.is_empty()? }
+}
+
+test "curves_shape needs the exact kernel" {
     provide { Kernel.Mesh } {
         assert refused_because(try curves_shape([.Circle((0.0, 0.0), 1.0)])) == "curves_shape: this function needs the exact kernel"
     }

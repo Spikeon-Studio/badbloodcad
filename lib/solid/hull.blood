@@ -1,4 +1,4 @@
-/// Convex solids around other solids, and the sum of two solids.
+/// Convex solids around other solids and around points.
 namespace badbloodcad
 
 /// The smallest convex solid that holds all the solids. The result is a mesh.
@@ -7,75 +7,72 @@ pub fn hull(items: Vec<Solid>) -> Solid needs { Kernel } fails { Error } { Kerne
 /// The smallest convex solid that holds all the points. It is exact in the exact kernel.
 pub fn hull_points(points: Vec<(f64, f64, f64)>) -> Solid needs { Kernel } fails { Error } { Kernel.hull_points(points)? }
 
-/// The space of `b` when its (0, 0, 0) is at each point of `a`. With a `sphere` that did not move, the solid becomes
-/// larger with round edges, and the result of an exact solid is exact. With other solids the result is a mesh.
-pub fn Solid.minkowski_sum(a: Solid, b: Solid) -> Solid needs { Kernel } fails { Error } { Kernel.minkowski(a, b, true)? }
-
-/// The points p for which p - q is in `a` for each point q of `b`. With a `sphere`, the solid becomes smaller.
-pub fn Solid.minkowski_difference(a: Solid, b: Solid) -> Solid needs { Kernel } fails { Error } { Kernel.minkowski(a, b, false)? }
-
-priv fn check_hull() needs { Kernel, Engine } fails { Error } {
+/// The hull of two cubes of 2 mm that do not touch.
+priv fn hull_of_cubes() -> Solid needs { Kernel } fails { Error } {
     let a = cube(2.0, 2.0, 2.0)?
-    let s = hull([a, a.translate(x: 8.0)?])?
-    assert !s.is_exact()? && near(s.volume()?, 40.0) && is_box(s.bounds()?, [0.0, 0.0, 0.0, 10.0, 2.0, 2.0])
-    let b = hull_points([(0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (4.0, 4.0, 0.0), (0.0, 4.0, 0.0), (2.0, 2.0, 1.0), (2.0, 2.0, 6.0)])?
-    assert b.is_exact()? == Engine.is_exact() && near(b.volume()?, 32.0)
-    assert (try hull_points([(0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (0.0, 4.0, 0.0), (1.0, 1.0, 0.0)])) is .Err(_)
+    hull([a, a.translate(x: 8.0)?])?
 }
 
-test "the hull of two blocks, and of points" {
-    provide { Kernel.Exact } { check_hull()? }
-    provide { Kernel.Mesh } { check_hull()? }
+test "the hull of two solids is a mesh in the exact kernel" { provide { Kernel.Exact } { assert !hull_of_cubes()?.is_exact()? } }
+test "the hull of two solids is a mesh in the mesh kernel" { provide { Kernel.Mesh } { assert !hull_of_cubes()?.is_exact()? } }
+
+test "the hull of two cubes fills the space between them in the exact kernel" {
+    provide { Kernel.Exact } { assert near(hull_of_cubes()?.volume()?, 40.0) }
 }
 
-test "the hull of the corners of a block has 6 faces and 12 edges" {
-    provide { Kernel.Exact } {
-        let corners: Vec<(f64, f64, f64)> = []
-        for i in 0..8 { corners.push(((i % 2).to_f64() * 3.0, (i / 2 % 2).to_f64() * 4.0, (i / 4).to_f64() * 5.0)) }
-        let s = hull_points(corners)?
-        assert s.edges()?.len() == 12 && near(s.volume()?, 60.0) && near(s.surface_area()?, 94.0)
-        assert std.text.from_utf8(s.step()?)?.starts_with("ISO-10303-21;")
-    }
+test "the hull of two cubes fills the space between them in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(hull_of_cubes()?.volume()?, 40.0) }
 }
 
-/// The volume of a block of 10 x 8 x 6 mm that is larger by r, with round edges.
-priv fn grown_block(r: f64) -> f64 {
-    480.0 + 376.0 * r + 24.0 * std.f64.PI * r * r + 4.0 / 3.0 * std.f64.PI * r * r * r
+test "the hull of two cubes has the box of the two cubes in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(hull_of_cubes()?.bounds()?, [0.0, 0.0, 0.0, 10.0, 2.0, 2.0]) }
 }
 
-priv fn check_minkowski() needs { Kernel, Engine } fails { Error } {
-    let a = cube(10.0, 8.0, 6.0)?
-    let ball = sphere(r: 1.0)?
-    let large = a.minkowski_sum(ball)?
-    let small = a.minkowski_difference(ball)?
-    let limit: f64 = if Engine.is_exact() { 1e-6 } else { 0.5 }
-    assert std.f64.abs(large.volume()? - grown_block(1.0)) < limit && near(small.volume()?, 192.0)
-    for s in [large, small] { assert s.is_exact()? == Engine.is_exact() }
-    assert is_box(large.bounds()?, [-1.0, -1.0, -1.0, 11.0, 9.0, 7.0]) && is_box(small.bounds()?, [1.0, 1.0, 1.0, 9.0, 7.0, 5.0])
-    // two bodies: they become one if the ball is large
-    let two = a.add(a.translate(x: 13.0)?)?
-    assert std.f64.abs(two.minkowski_sum(ball)?.volume()? - 2.0 * grown_block(1.0)) < 2.0 * limit
-    assert two.minkowski_sum(ball)?.decompose()?.len() == 2 && two.minkowski_sum(sphere(r: 2.0)?)?.decompose()?.len() == 1
-    assert near(two.minkowski_difference(ball)?.volume()?, 384.0)
-    // two blocks: the sizes are added. The result is a mesh
-    let sum = a.minkowski_sum(cube(1.0, 2.0, 3.0)?)?
-    assert !sum.is_exact()? && near(sum.volume()?, 990.0)
-    assert near(a.minkowski_difference(cube(1.0, 2.0, 3.0)?)?.volume()?, 162.0)
-    // a ball that moved is not at (0, 0, 0)
-    let away = a.minkowski_sum(cube(1.0, 1.0, 1.0)?.translate(x: 20.0)?)?
-    assert is_box(away.bounds()?, [20.0, 0.0, 0.0, 31.0, 9.0, 7.0]) && near(away.volume()?, 11.0 * 9.0 * 7.0)
-    let back = away.minkowski_difference(cube(1.0, 1.0, 1.0)?.translate(x: 20.0)?)?
-    assert is_box(back.bounds()?, [41.0, 1.0, 1.0, 51.0, 9.0, 7.0])
-    assert !a.minkowski_sum(ball.translate(x: 20.0)?)?.is_exact()?
-    // a corner is not convex. For a convex solid, its hull has the same difference
-    let corner = cube(2.0, 2.0, 2.0)?.cut(cube(9.0, 1.0, 9.0)?.translate(x: 1.0, z: -1.0)?)?
-    assert near(a.minkowski_difference(corner)?.volume()?, 8.0 * 6.0 * 4.0)
-    // the sum with a hole: the hole becomes smaller
-    let ring = a.cut(cube(4.0, 4.0, 9.0)?.translate(x: 3.0, y: 2.0, z: -1.0)?)?
-    assert near(ring.minkowski_sum(cube(1.0, 1.0, 1.0)?)?.volume()?, 11.0 * 9.0 * 7.0 - 3.0 * 3.0 * 7.0)
+test "the hull of two cubes has the box of the two cubes in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(hull_of_cubes()?.bounds()?, [0.0, 0.0, 0.0, 10.0, 2.0, 2.0]) }
 }
 
-test "a sum with a ball, and with a block" {
-    provide { Kernel.Exact } { check_minkowski()? }
-    provide { Kernel.Mesh } { check_minkowski()? }
+/// The hull of the corners of a pyramid and of one point inside it.
+priv fn hull_of_pyramid() -> Solid needs { Kernel } fails { Error } {
+    hull_points([(0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (4.0, 4.0, 0.0), (0.0, 4.0, 0.0), (2.0, 2.0, 1.0), (2.0, 2.0, 6.0)])?
+}
+
+test "the hull of points in space is exact in the exact kernel" { provide { Kernel.Exact } { assert hull_of_pyramid()?.is_exact()? } }
+test "the hull of points in space is a mesh in the mesh kernel" { provide { Kernel.Mesh } { assert !hull_of_pyramid()?.is_exact()? } }
+
+test "the hull of the corners of a pyramid has the volume of the pyramid in the exact kernel" {
+    provide { Kernel.Exact } { assert near(hull_of_pyramid()?.volume()?, 32.0) }
+}
+
+test "the hull of the corners of a pyramid has the volume of the pyramid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(hull_of_pyramid()?.volume()?, 32.0) }
+}
+
+test "points in one plane have no hull in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try hull_points([(0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (0.0, 4.0, 0.0), (1.0, 1.0, 0.0)])) == "hull_points: the points are in one plane" }
+}
+
+test "points in one plane have no hull in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try hull_points([(0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (0.0, 4.0, 0.0), (1.0, 1.0, 0.0)])) == "hull_points: the points are in one plane" }
+}
+
+/// The hull of the 8 corners of a block of 3 x 4 x 5 mm.
+priv fn hull_of_corners() -> Solid needs { Kernel } fails { Error } {
+    let corners: Vec<(f64, f64, f64)> = []
+    for i in 0..8 { corners.push(((i % 2).to_f64() * 3.0, (i / 2 % 2).to_f64() * 4.0, (i / 4).to_f64() * 5.0)) }
+    hull_points(corners)?
+}
+
+test "the hull of the corners of a block has 12 edges" { provide { Kernel.Exact } { assert hull_of_corners()?.edges()?.len() == 12 } }
+
+test "the hull of the corners of a block has the volume of the block" {
+    provide { Kernel.Exact } { assert near(hull_of_corners()?.volume()?, 60.0) }
+}
+
+test "the hull of the corners of a block has the surface of 6 faces" {
+    provide { Kernel.Exact } { assert near(hull_of_corners()?.surface_area()?, 94.0) }
+}
+
+test "the exact hull of points goes to a STEP file" {
+    provide { Kernel.Exact } { assert std.text.from_utf8(hull_of_corners()?.step()?)?.starts_with("ISO-10303-21;") }
 }

@@ -1,0 +1,195 @@
+/// The sum and the difference of two solids: a solid that becomes larger or smaller.
+namespace badbloodcad
+
+/// The space of `b` when its (0, 0, 0) is at each point of `a`. With a `sphere` that did not move, the solid becomes
+/// larger with round edges, and the result of an exact solid is exact. With other solids the result is a mesh.
+pub fn Solid.minkowski_sum(a: Solid, b: Solid) -> Solid needs { Kernel } fails { Error } { Kernel.minkowski(a, b, true)? }
+
+/// The points p for which p - q is in `a` for each point q of `b`. With a `sphere`, the solid becomes smaller.
+pub fn Solid.minkowski_difference(a: Solid, b: Solid) -> Solid needs { Kernel } fails { Error } { Kernel.minkowski(a, b, false)? }
+
+/// The volume of a block of 10 x 8 x 6 mm that is larger by r, with round edges.
+priv fn grown_block(r: f64) -> f64 {
+    480.0 + 376.0 * r + 24.0 * std.f64.PI * r * r + 4.0 / 3.0 * std.f64.PI * r * r * r
+}
+
+/// A block of 10 x 8 x 6 mm.
+priv fn grown_from() -> Solid needs { Kernel } fails { Error } { cube(10.0, 8.0, 6.0)? }
+
+/// Two of these blocks with a gap of 3 mm.
+priv fn grown_from_two() -> Solid needs { Kernel } fails { Error } { grown_from()?.add(grown_from()?.translate(x: 13.0)?)? }
+
+test "the sum of a block and a ball has round edges in the exact kernel" {
+    provide { Kernel.Exact } { assert std.f64.abs(grown_from()?.minkowski_sum(sphere(r: 1.0)?)?.volume()? - grown_block(1.0)) < 1e-6 }
+}
+
+test "the sum of a block and a ball has nearly round edges in the mesh kernel" {
+    provide { Kernel.Mesh } { assert std.f64.abs(grown_from()?.minkowski_sum(sphere(r: 1.0)?)?.volume()? - grown_block(1.0)) < 0.5 }
+}
+
+test "the sum of a block and a ball is larger by the radius on each side in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(grown_from()?.minkowski_sum(sphere(r: 1.0)?)?.bounds()?, [-1.0, -1.0, -1.0, 11.0, 9.0, 7.0]) }
+}
+
+test "the sum of a block and a ball is larger by the radius on each side in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(grown_from()?.minkowski_sum(sphere(r: 1.0)?)?.bounds()?, [-1.0, -1.0, -1.0, 11.0, 9.0, 7.0]) }
+}
+
+test "the sum of a block and a ball is exact in the exact kernel" {
+    provide { Kernel.Exact } { assert grown_from()?.minkowski_sum(sphere(r: 1.0)?)?.is_exact()? }
+}
+
+test "the sum of a block and a ball is a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !grown_from()?.minkowski_sum(sphere(r: 1.0)?)?.is_exact()? }
+}
+
+test "the difference of a block and a ball is a smaller block in the exact kernel" {
+    provide { Kernel.Exact } { assert near(grown_from()?.minkowski_difference(sphere(r: 1.0)?)?.volume()?, 192.0) }
+}
+
+test "the difference of a block and a ball is a smaller block in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(grown_from()?.minkowski_difference(sphere(r: 1.0)?)?.volume()?, 192.0) }
+}
+
+test "the difference of a block and a ball is smaller by the radius on each side in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(grown_from()?.minkowski_difference(sphere(r: 1.0)?)?.bounds()?, [1.0, 1.0, 1.0, 9.0, 7.0, 5.0]) }
+}
+
+test "the difference of a block and a ball is smaller by the radius on each side in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(grown_from()?.minkowski_difference(sphere(r: 1.0)?)?.bounds()?, [1.0, 1.0, 1.0, 9.0, 7.0, 5.0]) }
+}
+
+test "the difference of a block and a ball is exact in the exact kernel" {
+    provide { Kernel.Exact } { assert grown_from()?.minkowski_difference(sphere(r: 1.0)?)?.is_exact()? }
+}
+
+test "the difference of a block and a ball is a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !grown_from()?.minkowski_difference(sphere(r: 1.0)?)?.is_exact()? }
+}
+
+test "the sum of two blocks and a small ball is two larger blocks in the exact kernel" {
+    provide { Kernel.Exact } {
+        let s = grown_from_two()?.minkowski_sum(sphere(r: 1.0)?)?
+        assert std.f64.abs(s.volume()? - 2.0 * grown_block(1.0)) < 2e-6
+        assert s.decompose()?.len() == 2
+    }
+}
+
+test "the sum of two blocks and a small ball is two larger blocks in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let s = grown_from_two()?.minkowski_sum(sphere(r: 1.0)?)?
+        assert std.f64.abs(s.volume()? - 2.0 * grown_block(1.0)) < 1.0
+        assert s.decompose()?.len() == 2
+    }
+}
+
+test "the sum of two blocks and a large ball is one body in the exact kernel" {
+    provide { Kernel.Exact } { assert grown_from_two()?.minkowski_sum(sphere(r: 2.0)?)?.decompose()?.len() == 1 }
+}
+
+test "the sum of two blocks and a large ball is one body in the mesh kernel" {
+    provide { Kernel.Mesh } { assert grown_from_two()?.minkowski_sum(sphere(r: 2.0)?)?.decompose()?.len() == 1 }
+}
+
+test "the difference of two blocks and a ball is two smaller blocks in the exact kernel" {
+    provide { Kernel.Exact } { assert near(grown_from_two()?.minkowski_difference(sphere(r: 1.0)?)?.volume()?, 384.0) }
+}
+
+test "the difference of two blocks and a ball is two smaller blocks in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(grown_from_two()?.minkowski_difference(sphere(r: 1.0)?)?.volume()?, 384.0) }
+}
+
+test "the sum of two blocks adds their sizes in the exact kernel" {
+    provide { Kernel.Exact } { assert near(grown_from()?.minkowski_sum(cube(1.0, 2.0, 3.0)?)?.volume()?, 990.0) }
+}
+
+test "the sum of two blocks adds their sizes in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(grown_from()?.minkowski_sum(cube(1.0, 2.0, 3.0)?)?.volume()?, 990.0) }
+}
+
+test "the sum of two blocks is a mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert !grown_from()?.minkowski_sum(cube(1.0, 2.0, 3.0)?)?.is_exact()? }
+}
+
+test "the sum of two blocks is a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !grown_from()?.minkowski_sum(cube(1.0, 2.0, 3.0)?)?.is_exact()? }
+}
+
+test "the difference of two blocks subtracts their sizes in the exact kernel" {
+    provide { Kernel.Exact } { assert near(grown_from()?.minkowski_difference(cube(1.0, 2.0, 3.0)?)?.volume()?, 162.0) }
+}
+
+test "the difference of two blocks subtracts their sizes in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(grown_from()?.minkowski_difference(cube(1.0, 2.0, 3.0)?)?.volume()?, 162.0) }
+}
+
+/// The sum of the block and a cube of 1 mm that starts at x = 20.
+priv fn grown_away() -> Solid needs { Kernel } fails { Error } {
+    grown_from()?.minkowski_sum(cube(1.0, 1.0, 1.0)?.translate(x: 20.0)?)?
+}
+
+test "the sum moves by the place of the second solid in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(grown_away()?.bounds()?, [20.0, 0.0, 0.0, 31.0, 9.0, 7.0]) }
+}
+
+test "the sum moves by the place of the second solid in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(grown_away()?.bounds()?, [20.0, 0.0, 0.0, 31.0, 9.0, 7.0]) }
+}
+
+test "the place of the second solid does not change the volume of the sum in the exact kernel" {
+    provide { Kernel.Exact } { assert near(grown_away()?.volume()?, 11.0 * 9.0 * 7.0) }
+}
+
+test "the place of the second solid does not change the volume of the sum in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(grown_away()?.volume()?, 11.0 * 9.0 * 7.0) }
+}
+
+test "the difference moves by the place of the second solid in the exact kernel" {
+    provide { Kernel.Exact } {
+        let back = grown_away()?.minkowski_difference(cube(1.0, 1.0, 1.0)?.translate(x: 20.0)?)?
+        assert is_box(back.bounds()?, [41.0, 1.0, 1.0, 51.0, 9.0, 7.0])
+    }
+}
+
+test "the difference moves by the place of the second solid in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let back = grown_away()?.minkowski_difference(cube(1.0, 1.0, 1.0)?.translate(x: 20.0)?)?
+        assert is_box(back.bounds()?, [41.0, 1.0, 1.0, 51.0, 9.0, 7.0])
+    }
+}
+
+test "the sum with a ball that moved is a mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert !grown_from()?.minkowski_sum(sphere(r: 1.0)?.translate(x: 20.0)?)?.is_exact()? }
+}
+
+test "the sum with a ball that moved is a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !grown_from()?.minkowski_sum(sphere(r: 1.0)?.translate(x: 20.0)?)?.is_exact()? }
+}
+
+test "the difference of a block and a corner is that of the hull of the corner in the exact kernel" {
+    provide { Kernel.Exact } {
+        let corner = cube(2.0, 2.0, 2.0)?.cut(cube(9.0, 1.0, 9.0)?.translate(x: 1.0, z: -1.0)?)?
+        assert near(grown_from()?.minkowski_difference(corner)?.volume()?, 8.0 * 6.0 * 4.0)
+    }
+}
+
+test "the difference of a block and a corner is that of the hull of the corner in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let corner = cube(2.0, 2.0, 2.0)?.cut(cube(9.0, 1.0, 9.0)?.translate(x: 1.0, z: -1.0)?)?
+        assert near(grown_from()?.minkowski_difference(corner)?.volume()?, 8.0 * 6.0 * 4.0)
+    }
+}
+
+test "a sum makes the hole of a solid smaller in the exact kernel" {
+    provide { Kernel.Exact } {
+        let ring = grown_from()?.cut(cube(4.0, 4.0, 9.0)?.translate(x: 3.0, y: 2.0, z: -1.0)?)?
+        assert near(ring.minkowski_sum(cube(1.0, 1.0, 1.0)?)?.volume()?, 11.0 * 9.0 * 7.0 - 3.0 * 3.0 * 7.0)
+    }
+}
+
+test "a sum makes the hole of a solid smaller in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let ring = grown_from()?.cut(cube(4.0, 4.0, 9.0)?.translate(x: 3.0, y: 2.0, z: -1.0)?)?
+        assert near(ring.minkowski_sum(cube(1.0, 1.0, 1.0)?)?.volume()?, 11.0 * 9.0 * 7.0 - 3.0 * 3.0 * 7.0)
+    }
+}

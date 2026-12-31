@@ -55,35 +55,96 @@ priv fn corner_arc(a: (f64, f64, f64), p: (f64, f64, f64), b: (f64, f64, f64)) -
     CornerArc { cut, start, center: plus(start, times((-along.1, along.0), side)), angle }
 }
 
-test "a square with one round corner" {
-    let v = round_corners([(0.0, 0.0, 0.0), (10.0, 0.0, 3.0), (10.0, 10.0, 0.0), (0.0, 10.0, 0.0)], segments: 8)?
-    // the corner of 90 degrees gets 2 lines
-    assert v.len() == 6 && size_of(minus(v[1], (7.0, 0.0))) < 1e-12 && size_of(minus(v[3], (10.0, 3.0))) < 1e-12
-    assert near(size_of(minus(v[2], (7.0, 3.0))), 3.0)
-    // the same corner clockwise
-    let w = round_corners([(0.0, 0.0, 0.0), (0.0, 10.0, 0.0), (10.0, 10.0, 0.0), (10.0, 0.0, 3.0)], segments: 8)?
-    assert w.len() == 6 && size_of(minus(w[3], (10.0, 3.0))) < 1e-12 && size_of(minus(w[4], v[2])) < 1e-12
+/// A counterclockwise square of 10 mm. The corner at (10, 0) has the radius 3 and gets 2 lines.
+priv fn round_corners_square() -> Vec<(f64, f64)> fails { Error } {
+    round_corners([(0.0, 0.0, 0.0), (10.0, 0.0, 3.0), (10.0, 10.0, 0.0), (0.0, 10.0, 0.0)], segments: 8)?
 }
 
-test "a triangle with oblique sides" {
-    let points: Vec<(f64, f64, f64)> = [(1.0, 2.0, 1.5), (9.0, 3.0, 1.5), (4.0, 10.0, 1.5)]
-    let v = round_corners(points, segments: 3600)?
+test "round_corners gives a corner of 90 degrees 3 points if a full circle has 8 segments" {
+    let v = round_corners_square()?
+    assert v.len() == 6
+}
+
+test "the arc of round_corners starts and ends at the distance of the radius from a corner of 90 degrees" {
+    let v = round_corners_square()?
+    assert size_of(minus(v[1], (7.0, 0.0))) < 1e-12 && size_of(minus(v[3], (10.0, 3.0))) < 1e-12
+}
+
+test "the middle of the arc of round_corners has the distance of the radius to the center" {
+    let v = round_corners_square()?
+    assert near(size_of(minus(v[2], (7.0, 3.0))), 3.0)
+}
+
+/// The same square as `round_corners_square`, clockwise.
+priv fn round_corners_clockwise() -> Vec<(f64, f64)> fails { Error } {
+    round_corners([(0.0, 0.0, 0.0), (0.0, 10.0, 0.0), (10.0, 10.0, 0.0), (10.0, 0.0, 3.0)], segments: 8)?
+}
+
+test "round_corners gives a clockwise corner of 90 degrees 3 points if a full circle has 8 segments" {
+    let w = round_corners_clockwise()?
+    assert w.len() == 6
+}
+
+test "the arc of round_corners at a clockwise corner starts at the distance of the radius" {
+    let w = round_corners_clockwise()?
+    assert size_of(minus(w[3], (10.0, 3.0))) < 1e-12
+}
+
+test "the arc of round_corners at a clockwise corner has the same middle as at a counterclockwise corner" {
+    let (v, w) = (round_corners_square()?, round_corners_clockwise()?)
+    assert size_of(minus(w[4], v[2])) < 1e-12
+}
+
+/// The corners of a counterclockwise triangle with oblique sides and an area of 30.5. Each corner has the radius 1.5.
+priv fn round_corners_triangle() -> Vec<(f64, f64, f64)> { [(1.0, 2.0, 1.5), (9.0, 3.0, 1.5), (4.0, 10.0, 1.5)] }
+
+/// The area of the triangle with round corners.
+priv fn round_corners_triangle_area() -> f64 {
     // each corner loses its area outside the arc. Together, the three arcs are a full circle
     let half = (std.f64.sqrt(65.0) + std.f64.sqrt(74.0) + std.f64.sqrt(73.0)) / 2.0
-    let want = 30.5 - 1.5 * 1.5 * (half * half / 30.5 - std.f64.PI)
+    30.5 - 1.5 * 1.5 * (half * half / 30.5 - std.f64.PI)
+}
+
+test "a counterclockwise triangle from round_corners loses only the area outside its arcs" {
+    let v = round_corners(round_corners_triangle(), segments: 3600)?
+    let want = round_corners_triangle_area()
     assert std.f64.abs(signed_area(v) - want) < 1e-4
+}
+
+test "a clockwise triangle from round_corners loses only the area outside its arcs" {
+    let points = round_corners_triangle()
     points.reverse()
+    let want = round_corners_triangle_area()
     assert std.f64.abs(signed_area(round_corners(points, segments: 3600)?) + want) < 1e-4
 }
 
-test "a straight corner stays, and a radius that is too large is an error" {
+test "round_corners keeps the point of a straight corner with a radius" {
     let line = round_corners([(0.0, 0.0, 0.0), (5.0, 0.0, 2.0), (10.0, 0.0, 0.0), (5.0, 5.0, 0.0)])?
     assert line.len() == 4 && line[1] == (5.0, 0.0)
-    // two arcs can use all of a line
-    let disc = round_corners([(0.0, 0.0, 2.0), (4.0, 0.0, 2.0), (4.0, 4.0, 2.0), (0.0, 4.0, 2.0)])?
-    assert disc.len() == 4 * 7 && disc.all({ p => near(size_of(minus(p, (2.0, 2.0))), 2.0) })
+}
+
+/// A square of 4 mm that becomes a disc, because each corner has the radius 2.
+priv fn round_corners_disc() -> Vec<(f64, f64)> fails { Error } {
+    round_corners([(0.0, 0.0, 2.0), (4.0, 0.0, 2.0), (4.0, 4.0, 2.0), (0.0, 4.0, 2.0)])?
+}
+
+test "round_corners gives a corner of 90 degrees 7 points if the caller gives no segments" {
+    let disc = round_corners_disc()?
+    assert disc.len() == 4 * 7
+}
+
+test "two arcs of round_corners can use all of a side" {
+    let disc = round_corners_disc()?
+    assert disc.all({ p => near(size_of(minus(p, (2.0, 2.0))), 2.0) })
+}
+
+test "round_corners refuses two arcs that need 5 mm of a side of 4 mm" {
     let text = refused_because(try round_corners([(0.0, 0.0, 0.0), (4.0, 0.0, 3.0), (4.0, 4.0, 2.0), (0.0, 4.0, 0.0)]))
     assert text == "round_corners: the radius at point 1 or at the point after it is too large"
-    assert refused_because(try round_corners([(0.0, 0.0, 2.0), (4.0, 0.0, 2.001), (4.0, 9.0, 0.0), (0.0, 9.0, 0.0)])) != ""
-    assert round_corners([])?.is_empty()
 }
+
+test "round_corners refuses two arcs that need 0.001 mm more than a side" {
+    assert refused_because(try round_corners([(0.0, 0.0, 2.0), (4.0, 0.0, 2.001), (4.0, 9.0, 0.0), (0.0, 9.0, 0.0)])) != ""
+}
+
+test "round_corners gives no points for no corners" { assert round_corners([])?.is_empty() }

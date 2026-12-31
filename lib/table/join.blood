@@ -63,3 +63,86 @@ priv fn shape_sweep(mut t: Table, a: Shape, start: [f64; 12], path: Vec<(f64, f6
     if !made || !is_valid(c, id)? || !(occ_volume(c, id)? > 0.0) || !occ_mesh(c, id)?.is_closed() { return .None }
     .Some(add_exact(mut t, id))
 }
+
+/// The matrix that moves a shape by x and y.
+priv fn join_place(x: f64, y: f64) -> [f64; 12] { [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, 0.0] }
+
+/// A square of 1 mm at its place along a path. A sweep that the kernel can not make is an error.
+priv fn join_sweep(start: [f64; 12], path: Vec<(f64, f64, f64)>, closed: bool, smooth: bool) -> Solid needs { Kernel } fails { Error } {
+    let .Some(s) = Kernel.sweep(square(1.0, 1.0)?, start, path, closed, smooth)? else { fail Error { op: "sweep", message: "no solid" } }
+    s
+}
+
+test "the kernel sweeps a shape along a line" {
+    provide { Kernel.Exact } {
+        assert is_box(join_sweep(join_place(0.0, 0.0), [(0.0, 0.0, 0.0), (0.0, 0.0, 5.0)], false, false)?.bounds()?, [0.0, 0.0, 0.0, 1.0, 1.0, 5.0])
+    }
+}
+
+test "the start of a sweep is the place of its shape" {
+    provide { Kernel.Exact } {
+        assert is_box(join_sweep(join_place(3.0, 4.0), [(3.0, 4.0, 0.0), (3.0, 4.0, 5.0)], false, false)?.bounds()?, [3.0, 4.0, 0.0, 4.0, 5.0, 5.0])
+    }
+}
+
+/// A path with a point that is not on the line between its ends.
+priv const JOIN_PATH: [(f64, f64, f64); 3] = [(0.0, 0.0, 0.0), (0.0, 0.0, 10.0), (0.0, 10.0, 10.0)]
+
+test "a smooth sweep goes higher than the points of its path" {
+    provide { Kernel.Exact } {
+        let smooth = join_sweep(join_place(0.0, 0.0), JOIN_PATH.to_vec(), false, true)?
+        let lines = join_sweep(join_place(0.0, 0.0), JOIN_PATH.to_vec(), false, false)?
+        assert smooth.bounds()?.z1 > lines.bounds()?.z1 + 0.5
+    }
+}
+
+test "a sweep along a closed path has no ends" {
+    provide { Kernel.Exact } {
+        // x of the shape stays x, and y of the shape goes to z
+        let ring = join_sweep([1.0, 0.0, 0.0, 10.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0], hoop(10.0, 72), true, false)?
+        assert ring.genus()? == 1
+    }
+}
+
+test "the mesh kernel makes no sweep with OCCT" {
+    provide { Kernel.Mesh } { assert Kernel.sweep(square(1.0, 1.0)?, join_place(0.0, 0.0), [(0.0, 0.0, 0.0), (0.0, 0.0, 5.0)], false, false)?.is_none() }
+}
+
+test "the kernel joins solids that touch" {
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 1.0, 1.0)?
+        let .Some(s) = Kernel.join_touching([a, a.translate(x: 1.0)?])? else { fail Error { op: "join_touching", message: "no solid" } }
+        assert near(s.volume()?, 2.0)
+    }
+}
+
+test "the kernel makes one solid from solids that overlap" {
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert near(Kernel.fuse_all([a, a.translate(x: 0.5)?])?.volume()?, 1.5)
+    }
+}
+
+test "the kernel does not join a mesh to a solid that it touches" {
+    provide { Kernel.Mesh } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert Kernel.join_touching([a, a.translate(x: 1.0)?])?.is_none()
+    }
+}
+
+test "the kernel does not join an empty list of solids" { provide { Kernel.Exact } { assert Kernel.join_touching([])?.is_none() } }
+
+test "the kernel does not join solids that overlap" {
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert Kernel.join_touching([a, a.translate(x: 0.5)?])?.is_none()
+    }
+}
+
+test "a ball that moves on a shape needs a radius above 0" {
+    provide { Kernel.Exact } { assert refused_because(try Kernel.ball_sweep(circle(r: 5.0)?, 0.0)) == "ball_sweep: the radius must be more than 0" }
+}
+
+test "a ball that moves on a shape needs an exact shape" {
+    provide { Kernel.Mesh } { assert refused_because(try Kernel.ball_sweep(circle(r: 5.0)?, 1.0)) == "ball_sweep: the shape is not exact" }
+}

@@ -1,0 +1,92 @@
+/// The mesh of a shape that moves along a path, with a twist.
+namespace badbloodcad
+
+/// The outlines at each point of the path, and the triangles between them. `ends` has the triangles of the flat shape.
+priv fn sweep_mesh(loops: Vec<Vec<(f64, f64)>>, ends: Vec<u64>, path: Vec<(f64, f64, f64)>, f: Frames, options: Sweep) -> Mesh {
+    let points: Vec<f64> = []
+    let triangles: Vec<u64> = []
+    let n = path.len()
+    let ring = loops.fold(0, { sum, l => sum + l.len() })
+    for i in 0..n {
+        let angle = f.part[i] * (options.twist * std.f64.PI / 180.0 - f.error)
+        let (c, s) = (std.f64.cos(angle), std.f64.sin(angle))
+        let y = cross(f.along[i], f.x[i])
+        let u = plus3(times3(f.x[i], c), times3(y, s))
+        let v = minus3(times3(y, c), times3(f.x[i], s))
+        for l in loops {
+            for q in l {
+                let at = plus3(path[i], plus3(times3(u, q.0), times3(v, q.1)))
+                push_all(mut points, [at.0, at.1, at.2])
+            }
+        }
+    }
+    for i in 0..if options.closed { n } else { n - 1 } {
+        let first = i * ring
+        let next = (i + 1) % n * ring
+        let from: u64 = 0
+        for l in loops {
+            for k in 0..l.len() {
+                let (a, b) = (from + k, from + (k + 1) % l.len())
+                push_all(mut triangles, [first + a, first + b, next + a, first + b, next + b, next + a])
+            }
+            from += l.len()
+        }
+    }
+    if !options.closed {
+        let last = (n - 1) * ring
+        for k in 0..ends.len() / 3 {
+            push_all(mut triangles, [ends[3 * k], ends[3 * k + 2], ends[3 * k + 1]])
+            push_all(mut triangles, [last + ends[3 * k], last + ends[3 * k + 1], last + ends[3 * k + 2]])
+        }
+    }
+    Mesh { points, triangles }
+}
+
+/// A bar of 3 x 1 mm that turns by 180 degrees along a straight path of 20 mm.
+priv fn sweep_twisted() -> Solid needs { Kernel } fails { Error } {
+    let up: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.5 * i.to_f64()) for i in 0..41]
+    sweep(square(3.0, 1.0, center: true)?, up, twist: 180.0)?
+}
+
+test "a bar along a closed path is a ring with no ends in the mesh kernel" {
+    provide { Kernel.Mesh } { assert sweep(square(3.0, 1.0, center: true)?, hoop(10.0, 72), closed: true)?.genus()? == 1 }
+}
+
+test "a bar with a twist is a mesh in the exact kernel" { provide { Kernel.Exact } { assert !sweep_twisted()?.is_exact()? } }
+test "a bar with a twist is a mesh in the mesh kernel" { provide { Kernel.Mesh } { assert !sweep_twisted()?.is_exact()? } }
+
+test "a bar with a twist has nearly the volume of a straight bar in the exact kernel" {
+    provide { Kernel.Exact } {
+        // the volume is more than 60, because each side has two triangles for a step of 4.5 degrees
+        assert std.f64.abs(sweep_twisted()?.volume()? - 62.55365) < 1e-5
+    }
+}
+
+test "a bar with a twist has nearly the volume of a straight bar in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        // the volume is more than 60, because each side has two triangles for a step of 4.5 degrees
+        assert std.f64.abs(sweep_twisted()?.volume()? - 62.55365) < 1e-5
+    }
+}
+
+test "a twist keeps the area of the end of a bar in the exact kernel" {
+    provide { Kernel.Exact } { assert near(sweep_twisted()?.slice(20.0 - 1e-9)?.area()?, 3.0) }
+}
+
+test "a twist keeps the area of the end of a bar in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(sweep_twisted()?.slice(20.0 - 1e-9)?.area()?, 3.0) }
+}
+
+test "a twist of 90 degrees turns the x axis of the shape to its y axis in the exact kernel" {
+    provide { Kernel.Exact } {
+        let turned = sweep(square(3.0, 1.0)?, [(0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, 2.0)], twist: 90.0)?
+        assert std.f64.abs(turned.slice(2.0 - 1e-9)?.bounds()?.y1 - 3.0) < 1e-6
+    }
+}
+
+test "a twist of 90 degrees turns the x axis of the shape to its y axis in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let turned = sweep(square(3.0, 1.0)?, [(0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, 2.0)], twist: 90.0)?
+        assert std.f64.abs(turned.slice(2.0 - 1e-9)?.bounds()?.y1 - 3.0) < 1e-6
+    }
+}

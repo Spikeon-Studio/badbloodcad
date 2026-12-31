@@ -1,4 +1,4 @@
-/// The boolean, the offset, and the parts of a flat shape.
+/// The boolean and the parts of a flat shape.
 namespace badbloodcad
 
 priv fn shape_boolean(mut t: Table, a: Shape, b: Shape, op: Op) -> Shape needs { Occt, Manifold } fails { Error } {
@@ -21,22 +21,6 @@ priv fn shape_boolean(mut t: Table, a: Shape, b: Shape, op: Op) -> Shape needs {
     add_flat(mut t, s)
 }
 
-/// OCCT makes no square corners, so an offset with them is a mesh.
-priv fn shape_offset(mut t: Table, a: Shape, delta: f64, by: OffsetOptions) -> Shape needs { Occt, Manifold } fails { Error } {
-    if shape_at(t, a)?.occ is .Some(id) && by.join != .Square {
-        let grown = occ_offset(ctx_of(t)?, id, delta, by.join)?
-        return add_faces(mut t, grown)
-    }
-    let kind: i32 = match by.join { .Square => 0, .Round => 1, .Miter => 2 }
-    let s = flat_at(mut t, a)?
-    add_flat(mut t, Manifold.flat_offset(Manifold.flat_alloc(), s, delta, kind, by.miter_limit, segments_of(by.segments)))
-}
-
-priv fn shape_simplify(mut t: Table, a: Shape, epsilon: f64) -> Shape needs { Occt, Manifold } fails { Error } {
-    let s = flat_at(mut t, a)?
-    add_flat(mut t, Manifold.flat_simplify(Manifold.flat_alloc(), s, epsilon))
-}
-
 priv fn shape_decompose(mut t: Table, a: Shape) -> Vec<Shape> needs { Occt, Manifold } fails { Error } {
     let out: Vec<Shape> = []
     if shape_at(t, a)?.occ is .Some(id) {
@@ -49,36 +33,138 @@ priv fn shape_decompose(mut t: Table, a: Shape) -> Vec<Shape> needs { Occt, Mani
     out
 }
 
-/// The area of two squares that touch, of the first square less a part, and of a small shape after an offset.
-priv fn shape_areas() -> Vec<f64> needs { Kernel } fails { Error } {
+/// A square of 4 mm, and a copy that starts at this x.
+priv fn flat_pair(x: f64) -> (Shape, Shape) needs { Kernel } fails { Error } {
     let a = square(4.0, 4.0)?
-    let b = a.translate(x: 4.0)?
-    let far = a.translate(x: 20.0)?
-    [
-        a.add(b)?.area()?,
-        a.cut(a.translate(x: 3.0)?)?.area()?,
-        a.common(a.translate(x: 3.0)?)?.area()?,
-        a.offset(1.0)?.area()?,
-        a.offset(-3.0)?.area()?,
-        a.add(b)?.add(far)?.decompose()?.len().to_f64(),
-    ]
+    (a, a.translate(x: x)?)
 }
 
-test "the operations on flat shapes are the same in the two kernels" {
-    let want: Vec<f64> = [32.0, 12.0, 4.0, 36.0, 0.0, 2.0]
-    let exact = provide { Kernel.Exact } { shape_areas()? }
-    let mesh = provide { Kernel.Mesh } { shape_areas()? }
-    for i in 0..6 { assert near(exact[i], want[i]) && near(mesh[i], want[i]) }
+test "the sum of two squares that touch has the area of the two squares in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = flat_pair(4.0)?
+        assert near(a.add(b)?.area()?, 32.0)
+    }
 }
 
-priv fn check_with_empty() needs { Kernel, Engine } fails { Error } {
-    let a = square(2.0, 3.0)?
-    let e = empty_shape()?
-    for s in [a.add(e)?, e.add(a)?, a.cut(e)?] { assert near(s.area()?, 6.0) && s.is_exact()? == Engine.is_exact() }
-    for s in [e.cut(a)?, a.common(e)?, e.common(a)?] { assert s.is_empty()? }
+test "the sum of two squares that touch has the area of the two squares in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = flat_pair(4.0)?
+        assert near(a.add(b)?.area()?, 32.0)
+    }
 }
 
-test "an empty shape changes nothing, and the common part with it is empty" {
-    provide { Kernel.Exact } { check_with_empty()? }
-    provide { Kernel.Mesh } { check_with_empty()? }
+test "a square after a cut loses the part that the other square has in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = flat_pair(3.0)?
+        assert near(a.cut(b)?.area()?, 12.0)
+    }
+}
+
+test "a square after a cut loses the part that the other square has in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = flat_pair(3.0)?
+        assert near(a.cut(b)?.area()?, 12.0)
+    }
+}
+
+test "the common part of two squares has only the part that the two have in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = flat_pair(3.0)?
+        assert near(a.common(b)?.area()?, 4.0)
+    }
+}
+
+test "the common part of two squares has only the part that the two have in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = flat_pair(3.0)?
+        assert near(a.common(b)?.area()?, 4.0)
+    }
+}
+
+test "an offset of the kernel by 1 mm makes a square larger on each side in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(4.0, 4.0)?.offset(1.0)?.area()?, 36.0) }
+}
+
+test "an offset of the kernel by 1 mm makes a square larger on each side in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(4.0, 4.0)?.offset(1.0)?.area()?, 36.0) }
+}
+
+test "an offset to the inside that is larger than half of a square leaves nothing in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(4.0, 4.0)?.offset(-3.0)?.area()?, 0.0) }
+}
+
+test "an offset to the inside that is larger than half of a square leaves nothing in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(4.0, 4.0)?.offset(-3.0)?.area()?, 0.0) }
+}
+
+test "two squares that touch are one part, and a square that is far is a second part in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = flat_pair(4.0)?
+        assert a.add(b)?.add(a.translate(x: 20.0)?)?.decompose()?.len() == 2
+    }
+}
+
+test "two squares that touch are one part, and a square that is far is a second part in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = flat_pair(4.0)?
+        assert a.add(b)?.add(a.translate(x: 20.0)?)?.decompose()?.len() == 2
+    }
+}
+
+test "the sum of a square and an empty shape is the square in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, e) = (square(2.0, 3.0)?, empty_shape()?)
+        assert near(a.add(e)?.area()?, 6.0) && near(e.add(a)?.area()?, 6.0)
+    }
+}
+
+test "the sum of a square and an empty shape is the square in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, e) = (square(2.0, 3.0)?, empty_shape()?)
+        assert near(a.add(e)?.area()?, 6.0) && near(e.add(a)?.area()?, 6.0)
+    }
+}
+
+test "a cut with an empty shape changes nothing in the exact kernel" {
+    provide { Kernel.Exact } { assert near(square(2.0, 3.0)?.cut(empty_shape()?)?.area()?, 6.0) }
+}
+
+test "a cut with an empty shape changes nothing in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(square(2.0, 3.0)?.cut(empty_shape()?)?.area()?, 6.0) }
+}
+
+test "an empty shape does not make an exact shape a mesh" {
+    provide { Kernel.Exact } {
+        let (a, e) = (square(2.0, 3.0)?, empty_shape()?)
+        for s in [a.add(e)?, e.add(a)?, a.cut(e)?] { assert s.is_exact()? }
+    }
+}
+
+test "an empty shape does not make a polygon exact in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, e) = (square(2.0, 3.0)?, empty_shape()?)
+        for s in [a.add(e)?, e.add(a)?, a.cut(e)?] { assert !s.is_exact()? }
+    }
+}
+
+test "a cut from an empty shape is empty in the exact kernel" {
+    provide { Kernel.Exact } { assert empty_shape()?.cut(square(2.0, 3.0)?)?.is_empty()? }
+}
+
+test "a cut from an empty shape is empty in the mesh kernel" {
+    provide { Kernel.Mesh } { assert empty_shape()?.cut(square(2.0, 3.0)?)?.is_empty()? }
+}
+
+test "the common part with an empty shape is empty in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, e) = (square(2.0, 3.0)?, empty_shape()?)
+        assert a.common(e)?.is_empty()? && e.common(a)?.is_empty()?
+    }
+}
+
+test "the common part with an empty shape is empty in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, e) = (square(2.0, 3.0)?, empty_shape()?)
+        assert a.common(e)?.is_empty()? && e.common(a)?.is_empty()?
+    }
 }

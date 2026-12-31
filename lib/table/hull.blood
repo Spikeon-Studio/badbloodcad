@@ -94,18 +94,68 @@ priv fn mesh_minkowski(a: Man, b: Man, grow: bool) -> Man needs { Manifold } {
     out
 }
 
-test "only a ball that did not move has a radius" {
-    provide { Occt, Manifold, Engine.Occt } {
-        let m = open_table()
-        defer close_table(move m)
-        let ran = std.sync.Mutex.with(m) { mut t =>
-            let block = solid_block(mut t, 1.0, 1.0, 1.0)?
-            let ball = solid_ball(mut t, 3.0, 0)?
-            let away = solid_translate(mut t, ball, 1.0, 0.0, 0.0)?
-            assert ball_radius(t, ball) == .Some(3.0)
-            assert ball_radius(t, block) == .None && ball_radius(t, away) == .None
-            true
-        }
-        assert ran
+/// The radii that the table has for a block, a ball, and a ball that moved.
+priv fn hull_radii() -> [Option<f64>; 3] needs { Occt, Manifold, Engine } fails { Error } {
+    let m = open_table()
+    defer close_table(move m)
+    std.sync.Mutex.with(m) { mut t =>
+        let ball = solid_ball(mut t, 3.0, 0)?
+        let (block, away) = (solid_block(mut t, 1.0, 1.0, 1.0)?, solid_translate(mut t, ball, 1.0, 0.0, 0.0)?)
+        [ball_radius(t, block), ball_radius(t, ball), ball_radius(t, away)]
+    }
+}
+
+test "the table knows the radius of a ball that did not move" { provide { Occt, Manifold, Engine.Occt } { assert hull_radii()?[1] == .Some(3.0) } }
+test "the table has no radius for a block" { provide { Occt, Manifold, Engine.Occt } { assert hull_radii()?[0] == .None } }
+test "the table has no radius for a ball that moved" { provide { Occt, Manifold, Engine.Occt } { assert hull_radii()?[2] == .None } }
+
+test "the kernel makes the hull of all the solids in a list in the exact kernel" {
+    provide { Kernel.Exact } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert near(Kernel.hull([a, a.translate(x: 2.0)?, a.translate(x: 5.0)?])?.volume()?, 6.0)
+    }
+}
+
+test "the kernel makes the hull of all the solids in a list in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = cube(1.0, 1.0, 1.0)?
+        assert near(Kernel.hull([a, a.translate(x: 2.0)?, a.translate(x: 5.0)?])?.volume()?, 6.0)
+    }
+}
+
+test "the kernel makes a pyramid from the hull of its corners in the exact kernel" {
+    provide { Kernel.Exact } {
+        let corners: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (3.0, 0.0, 0.0), (0.0, 3.0, 0.0), (0.0, 0.0, 2.0)]
+        assert near(Kernel.hull_points(corners)?.volume()?, 3.0)
+    }
+}
+
+test "the kernel makes a pyramid from the hull of its corners in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let corners: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (3.0, 0.0, 0.0), (0.0, 3.0, 0.0), (0.0, 0.0, 2.0)]
+        assert near(Kernel.hull_points(corners)?.volume()?, 3.0)
+    }
+}
+
+test "grow makes a cube larger by the size of a small cube, and without it the cube becomes smaller in the exact kernel" {
+    provide { Kernel.Exact } {
+        let (a, b) = (cube(4.0, 4.0, 4.0)?, cube(2.0, 2.0, 2.0)?)
+        assert near(Kernel.minkowski(a, b, true)?.volume()?, 216.0) && near(Kernel.minkowski(a, b, false)?.volume()?, 8.0)
+    }
+}
+
+test "grow makes a cube larger by the size of a small cube, and without it the cube becomes smaller in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let (a, b) = (cube(4.0, 4.0, 4.0)?, cube(2.0, 2.0, 2.0)?)
+        assert near(Kernel.minkowski(a, b, true)?.volume()?, 216.0) && near(Kernel.minkowski(a, b, false)?.volume()?, 8.0)
+    }
+}
+
+test "grow makes an exact cube larger by the radius of a ball, and without it the cube becomes smaller" {
+    provide { Kernel.Exact } {
+        let (a, ball) = (cube(4.0, 4.0, 4.0)?, sphere(r: 1.0)?)
+        // the cube, its 6 faces, its 12 edges, and its 8 corners
+        let large = 64.0 + 96.0 + 12.0 * std.f64.PI + 4.0 / 3.0 * std.f64.PI
+        assert near(Kernel.minkowski(a, ball, true)?.volume()?, large) && near(Kernel.minkowski(a, ball, false)?.volume()?, 8.0)
     }
 }

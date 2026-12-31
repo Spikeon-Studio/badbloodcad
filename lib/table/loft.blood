@@ -2,9 +2,9 @@
 namespace badbloodcad
 
 // How OCCT finds the pairs of edges of two outlines (`Match` in shim/loft.hpp).
-const AS_THEY_ARE: i32 = 0
-const BY_OCCT: i32 = 1
-const BY_CORNERS: i32 = 2
+priv const AS_THEY_ARE: i32 = 0
+priv const BY_OCCT: i32 = 1
+priv const BY_CORNERS: i32 = 2
 
 priv fn exact_loft(mut t: Table, rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, pairs: i32) -> Solid needs { Occt } fails { Error } {
     let points: Vec<f64> = []
@@ -53,37 +53,61 @@ priv fn loft_ruled(mut t: Table, rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>)
     exact_loft(mut t, rings, heights, AS_THEY_ARE)?
 }
 
-/// The result if it is valid, or a repaired copy of it.
-priv fn valid_or_repaired(c: Ctx, op: str, id: u32) -> u32 needs { Occt } fails { Error } {
-    if is_valid(c, id)? { return id }
-    let .Some(fixed) = repaired(c, id)? else { fail Error { op: op.clone(), message: "the result is not a valid solid" } }
-    fixed
+/// A square of 4 mm. The number is the corner that is the first point.
+priv fn loft_square(first: u64) -> Vec<(f64, f64)> {
+    let p: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+    [p[(first + i) % 4] for i in 0..4]
 }
 
-priv fn loft_shapes(mut t: Table, shapes: Vec<Shape>, heights: Vec<f64>, how: LoftFaces) -> Solid needs { Engine, Occt } fails { Error } {
-    needs_exact("loft_faces")?
-    let ids: Vec<u32> = []
-    for s in shapes {
-        let .Some(id) = shape_at(t, s)?.occ else { fail Error { op: "loft_faces", message: "a shape is not exact" } }
-        ids.push(id)
-    }
-    // two insets of one outline can have a different number of edges
-    let pairs: i32 = if how.same_edges { AS_THEY_ARE } else if ids.len() == 2 || how.by_corners { BY_CORNERS } else { BY_OCCT }
-    let c = ctx_of(t)?
-    let id: u32 = 0
-    let r: i32 = if how.ruled { 1 } else { 0 }
-    must(c, "loft_faces", Occt.loft_shapes(c, ids, heights, r, pairs, how.limit, mut id))?
-    let good = valid_or_repaired(c, "loft_faces", id)?
-    add_exact(mut t, good)
-}
-
-test "the mesh of a loft is closed, and its triangles look outside" {
-    let low: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+/// The mesh of a loft from this square through two outlines with 5 points.
+priv fn loft_of_five() -> Mesh needs { Manifold } {
     let high: Vec<(f64, f64)> = [(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (2.0, 3.5), (1.0, 3.0)]
+    loft_mesh([loft_square(0), high.clone(), high], [0.0, 3.0, 5.0], .Arc)
+}
+
+test "the mesh of a loft is closed" { provide { Manifold } { assert loft_of_five().is_closed() } }
+
+test "the triangles of the mesh of a loft look to the outside" {
     provide { Manifold } {
-        let m = loft_mesh([low.clone(), high.clone(), high], [0.0, 3.0, 5.0], .Arc)
         // the top has the area 4.5
-        assert m.is_closed() && m.volume() > 9.0 + 27.0 && m.volume() < 9.0 + 48.0
-        assert near(loft_mesh([low.clone(), low], [0.0, 3.0], .Shortest).volume(), 48.0)
+        let m = loft_of_five()
+        assert m.volume() > 9.0 + 27.0 && m.volume() < 9.0 + 48.0
+    }
+}
+
+test "the mesh of a loft between two equal squares is a prism" {
+    provide { Manifold } { assert near(loft_mesh([loft_square(0), loft_square(0)], [0.0, 3.0], .Shortest).volume(), 48.0) }
+}
+
+/// The volume of a loft of the kernel from a square of 6 mm to a thin triangle.
+priv fn loft_by(stitch: Stitch) -> f64 needs { Kernel } fails { Error } {
+    Kernel.loft([[(0.0, 0.0), (6.0, 0.0), (6.0, 6.0), (0.0, 6.0)], [(0.0, 0.0), (6.0, 0.0), (0.0, 1.0)]], [0.0, 6.0], stitch)?.volume()?
+}
+
+test "the stitch sets the sides of a loft in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(loft_by(.Arc)?, 114.0) && near(loft_by(.Shortest)?, 120.0) }
+}
+
+test "OCCT finds the edges of a loft that are near, so the first point of a ring has no effect" {
+    provide { Kernel.Exact } { assert near(Kernel.loft([loft_square(0), loft_square(1)], [0.0, 3.0], .Arc)?.volume()?, 48.0) }
+}
+
+test "a ruled loft of the kernel turns if the first point of a ring is a different corner" {
+    provide { Kernel.Exact } {
+        // the area in the middle is half of the area of the square
+        assert near(Kernel.ruled_loft([loft_square(0), loft_square(1)], [0.0, 3.0])?.volume()?, 3.0 / 6.0 * (16.0 + 4.0 * 8.0 + 16.0))
+    }
+}
+
+test "the rings of a ruled loft are at their heights" {
+    provide { Kernel.Exact } {
+        let b = Kernel.ruled_loft([loft_square(0), loft_square(0)], [2.0, 7.0])?.bounds()?
+        assert near(b.z0, 2.0) && near(b.z1, 7.0)
+    }
+}
+
+test "the error of a ruled loft without the exact kernel has the name of the function" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try Kernel.ruled_loft([loft_square(0), loft_square(0)], [0.0, 1.0])) == "ruled_loft: this function needs the exact kernel"
     }
 }

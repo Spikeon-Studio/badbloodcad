@@ -1,0 +1,100 @@
+/// The offset and the simple form of a flat shape.
+namespace badbloodcad
+
+/// OCCT makes no square corners, so an offset with them is a mesh.
+priv fn shape_offset(mut t: Table, a: Shape, delta: f64, by: OffsetOptions) -> Shape needs { Occt, Manifold } fails { Error } {
+    if shape_at(t, a)?.occ is .Some(id) && by.join != .Square {
+        let grown = occ_offset(ctx_of(t)?, id, delta, by.join)?
+        return add_faces(mut t, grown)
+    }
+    let kind: i32 = match by.join { .Square => 0, .Round => 1, .Miter => 2 }
+    let s = flat_at(mut t, a)?
+    add_flat(mut t, Manifold.flat_offset(Manifold.flat_alloc(), s, delta, kind, by.miter_limit, segments_of(by.segments)))
+}
+
+priv fn shape_simplify(mut t: Table, a: Shape, epsilon: f64) -> Shape needs { Occt, Manifold } fails { Error } {
+    let s = flat_at(mut t, a)?
+    add_flat(mut t, Manifold.flat_simplify(Manifold.flat_alloc(), s, epsilon))
+}
+
+/// The area of a square of 10 mm after an offset of 1 mm.
+priv fn offset_square(join: Join, segments: u32 = 0) -> f64 needs { Kernel } fails { Error } {
+    Kernel.flat_offset(square(10.0, 10.0)?, 1.0, OffsetOptions { join: join, segments: segments })?.area()?
+}
+
+test "an offset with miter corners keeps the corners of a square sharp in the exact kernel" {
+    provide { Kernel.Exact } { assert near(offset_square(.Miter)?, 144.0) }
+}
+
+test "an offset with miter corners keeps the corners of a square sharp in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(offset_square(.Miter)?, 144.0) }
+}
+
+test "an offset with square corners cuts each corner of a square at the distance in the exact kernel" {
+    provide { Kernel.Exact } { assert std.f64.abs(offset_square(.Square)? - 140.0 - 8.0 * (std.f64.sqrt(2.0) - 1.0)) < 1e-5 }
+}
+
+test "an offset with square corners cuts each corner of a square at the distance in the mesh kernel" {
+    provide { Kernel.Mesh } { assert std.f64.abs(offset_square(.Square)? - 140.0 - 8.0 * (std.f64.sqrt(2.0) - 1.0)) < 1e-5 }
+}
+
+test "an offset with square corners is a mesh also in the exact kernel" {
+    provide { Kernel.Exact } { assert !Kernel.flat_offset(square(10.0, 10.0)?, 1.0, OffsetOptions { join: .Square })?.is_exact()? }
+}
+
+test "an offset with round corners has true arcs in the exact kernel" {
+    provide { Kernel.Exact } { assert near(offset_square(.Round)?, 140.0 + std.f64.PI) }
+}
+
+test "an offset with round corners has 64 segments if the caller gives no number in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(offset_square(.Round)?, 140.0 + disc_area(1.0)) }
+}
+
+test "an offset with round corners has the segments of the caller in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(offset_square(.Round, 8)?, 140.0 + disc_area(1.0, 8.0)) }
+}
+
+/// The area of a triangle with a thin corner after an offset of 1 mm.
+priv fn offset_thin(options: OffsetOptions) -> f64 needs { Kernel } fails { Error } {
+    Kernel.flat_offset(polygon([(0.0, 0.0), (10.0, 0.0), (0.0, 4.0)])?, 1.0, options)?.area()?
+}
+
+/// The area of this triangle if all its corners stay sharp: the area A, the length P around it, and P^2 / (4 A).
+priv fn offset_thin_sharp() -> f64 {
+    let around = 14.0 + std.f64.sqrt(116.0)
+    20.0 + around + around * around / 80.0
+}
+
+test "a corner that is longer than two times the offset becomes flat in the mesh kernel" {
+    provide { Kernel.Mesh } { assert offset_thin(OffsetOptions {})? < offset_thin_sharp() - 3.0 }
+}
+
+test "a corner stays sharp if the miter_limit is larger than its length in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(offset_thin(OffsetOptions { miter_limit: 9.0 })?, offset_thin_sharp()) }
+}
+
+test "a thin corner stays sharp in the exact kernel" {
+    provide { Kernel.Exact } { assert near(offset_thin(OffsetOptions {})?, offset_thin_sharp()) }
+}
+
+/// The number of points of an outline after `flat_simplify`. One point is 0.01 mm from the line between its neighbors.
+priv fn simple_points(epsilon: f64) -> u64 needs { Kernel } fails { Error } {
+    let a = polygon([(0.0, 0.0), (5.0, 0.01), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)])?
+    Kernel.flat_loops(Kernel.flat_simplify(a, epsilon)?)?[0].len()
+}
+
+test "a simple outline loses a point that is nearer to its line than epsilon in the exact kernel" {
+    provide { Kernel.Exact } { assert simple_points(0.1)? == 4 }
+}
+
+test "a simple outline loses a point that is nearer to its line than epsilon in the mesh kernel" {
+    provide { Kernel.Mesh } { assert simple_points(0.1)? == 4 }
+}
+
+test "a simple outline keeps a point that is farther from its line than epsilon in the exact kernel" {
+    provide { Kernel.Exact } { assert simple_points(0.001)? == 5 }
+}
+
+test "a simple outline keeps a point that is farther from its line than epsilon in the mesh kernel" {
+    provide { Kernel.Mesh } { assert simple_points(0.001)? == 5 }
+}

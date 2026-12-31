@@ -1,0 +1,116 @@
+/// The points of the arcs of a DXF file.
+namespace badbloodcad
+
+/// A counterclockwise arc between two angles in radians, with its two end points. `segments`: the lines of a full circle.
+priv fn dxf_arc(center: (f64, f64), r: f64, a0: f64, a1: f64, segments: u32) -> Vec<(f64, f64)> {
+    let part = a1 - a0
+    while part <= 0.0 { part += 2.0 * std.f64.PI }
+    arc_part(center, r, a0, part, segments)
+}
+
+/// The points from the angle `a0`. `part` is negative for a clockwise arc.
+priv fn arc_part(center: (f64, f64), r: f64, a0: f64, part: f64, segments: u32) -> Vec<(f64, f64)> {
+    let n = std.num.max(1.0, std.f64.ceil(std.f64.abs(part) / (2.0 * std.f64.PI) * segments.to_f64() - 1e-9)).to_u64()
+    let out: Vec<(f64, f64)> = []
+    for i in 0..n + 1 {
+        let a = a0 + part * i.to_f64() / n.to_f64()
+        out.push((center.0 + r * std.f64.cos(a), center.1 + r * std.f64.sin(a)))
+    }
+    out
+}
+
+/// The side of a polyline from p to q. `bulge` is the tangent of a quarter of the angle of the arc: 0 for a line, 1 for a
+/// half circle, and negative for a clockwise arc.
+priv fn bulge_arc(p: (f64, f64), q: (f64, f64), bulge: f64, segments: u32) -> Vec<(f64, f64)> {
+    let side = minus(q, p)
+    let d = size_of(side)
+    if std.f64.abs(bulge) < 1e-12 || d == 0.0 { return [p, q] }
+    let left = (-side.1 / d, side.0 / d)
+    let center = plus(times(plus(p, q), 0.5), times(left, d * (1.0 - bulge * bulge) / (4.0 * bulge)))
+    let v = minus(p, center)
+    let out = arc_part(center, size_of(v), std.f64.atan2(v.1, v.0), 4.0 * std.f64.atan(bulge), segments)
+    // the end points have no rounding error
+    let last = out.len() - 1
+    out[0] = p
+    out[last] = q
+    out
+}
+
+/// A quarter of a circle with the radius 2, from (3, 0) to (1, 2).
+priv fn dxf_quarter_arc() -> Vec<(f64, f64)> { dxf_arc((1.0, 0.0), 2.0, 0.0, std.f64.PI / 2.0, 8) }
+
+test "a quarter of a DXF circle with 8 segments has 3 points" {
+    let v = dxf_quarter_arc()
+    assert v.len() == 3
+}
+
+test "a DXF arc starts at its first angle and ends at its second angle" {
+    let v = dxf_quarter_arc()
+    assert v[0] == (3.0, 0.0) && size_of(minus(v[2], (1.0, 2.0))) < 1e-12
+}
+
+test "a DXF arc has its center at the given x and y" { assert dxf_arc((3.0, -2.0), 5.0, 0.0, std.f64.PI, 4)[0] == (8.0, -2.0) }
+
+/// A half circle from 270 degrees to 90 degrees.
+priv fn dxf_right_half() -> Vec<(f64, f64)> { dxf_arc((0.0, 0.0), 1.0, 1.5 * std.f64.PI, std.f64.PI / 2.0, 4) }
+
+test "a DXF arc from 270 degrees to 90 degrees is a half circle" {
+    let w = dxf_right_half()
+    assert w.len() == 3
+}
+
+test "a DXF arc from 270 degrees to 90 degrees goes through 0 degrees" {
+    let w = dxf_right_half()
+    assert size_of(minus(w[1], (1.0, 0.0))) < 1e-12
+}
+
+test "a clockwise quarter of a DXF circle with 4 segments is one line" {
+    assert arc_part((0.0, 0.0), 1.0, 0.0, -std.f64.PI / 2.0, 4).len() == 2
+}
+
+/// The arc of the bulge 1 from (0, 0) to (2, 0).
+priv fn dxf_half_circle() -> Vec<(f64, f64)> { bulge_arc((0.0, 0.0), (2.0, 0.0), 1.0, 8) }
+
+test "a DXF bulge of 1 with 8 segments is a half circle with 5 points" {
+    let half = dxf_half_circle()
+    assert half.len() == 5
+}
+
+test "a DXF bulge of 1 with 4 segments is a half circle with 3 points" { assert bulge_arc((0.0, 0.0), (2.0, 0.0), 1.0, 4).len() == 3 }
+
+test "a DXF bulge of 1 from the left to the right is an arc below the line" {
+    let half = dxf_half_circle()
+    assert size_of(minus(half[2], (1.0, -1.0))) < 1e-12
+}
+
+test "a DXF bulge of 1 from the bottom to the top is an arc at the right of the line" {
+    assert size_of(minus(bulge_arc((1.0, 2.0), (1.0, 6.0), 1.0, 4)[1], (3.0, 4.0))) < 1e-12
+}
+
+test "the arc of a DXF bulge ends at the end point with no rounding error" {
+    let half = dxf_half_circle()
+    assert half[4] == (2.0, 0.0)
+}
+
+test "a DXF bulge of -1 from the left to the right is an arc above the line" {
+    let other = bulge_arc((0.0, 0.0), (2.0, 0.0), -1.0, 8)
+    assert size_of(minus(other[2], (1.0, 1.0))) < 1e-12
+}
+
+test "a DXF bulge of 0 is a line" { assert bulge_arc((0.0, 0.0), (2.0, 0.0), 0.0, 8) == [(0.0, 0.0), (2.0, 0.0)] }
+
+test "a DXF bulge between two equal points has only these points" {
+    assert bulge_arc((2.0, 1.0), (2.0, 1.0), 1.0, 8) == [(2.0, 1.0), (2.0, 1.0)]
+}
+
+test "the DXF bulge of a quarter of a circle gives the short arc" {
+    let v = std.f64.sqrt(0.5)
+    let quarter = bulge_arc((1.0, 0.0), (0.0, 1.0), std.f64.sqrt(2.0) - 1.0, 8)
+    assert quarter.len() == 3 && size_of(minus(quarter[1], (v, v))) < 1e-12
+}
+
+test "the negative DXF bulge of three quarters of a circle gives the long arc" {
+    let v = std.f64.sqrt(0.5)
+    let rest = bulge_arc((1.0, 0.0), (0.0, 1.0), -std.f64.sqrt(2.0) - 1.0, 8)
+    assert rest.len() == 7 && size_of(minus(rest[3], (-v, -v))) < 1e-12
+}

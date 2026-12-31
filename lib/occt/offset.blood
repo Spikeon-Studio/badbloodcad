@@ -28,26 +28,59 @@ priv fn flat_must(c: Ctx, a: u32, b: u32, op: Op) -> u32 needs { Occt } fails { 
     found.id
 }
 
-test "the outline becomes larger, and the hole becomes smaller" {
+/// A square of 20 mm with a square hole of 10 mm after an offset of 1 mm.
+priv fn occ_offset_frame() -> Shape needs { Kernel } fails { Error } {
+    square(20.0, 20.0, center: true)?.cut(square(10.0, 10.0, center: true)?)?.offset(1.0)?
+}
+
+test "an exact offset of a frame is exact" {
     provide { Kernel.Exact } {
-        let s = square(20.0, 20.0, center: true)?.cut(square(10.0, 10.0, center: true)?)?
-        let sharp = s.offset(1.0)?
+        let sharp = occ_offset_frame()?
         assert sharp.is_exact()?
+    }
+}
+
+test "an exact offset makes the outline of a frame larger and its hole smaller" {
+    provide { Kernel.Exact } {
+        let sharp = occ_offset_frame()?
         assert std.f64.abs(sharp.area()? - (22.0 * 22.0 - 8.0 * 8.0)) < 1e-6
-        // each round corner of the outline has the area of a quarter of a disc
+    }
+}
+
+// each round corner of the outline has the area of a quarter of a disc
+test "an exact offset with round corners adds a quarter of a disc at each corner" {
+    provide { Kernel.Exact } {
         let round = square(20.0, 20.0)?.offset(1.0, join: .Round)?
         assert std.f64.abs(round.area()? - (400.0 + 80.0 + std.f64.PI)) < 1e-6
     }
 }
 
-test "a hole that becomes too small goes away" {
+/// A square of 20 mm with a square hole of 2 mm after an offset of 1.5 mm.
+priv fn occ_offset_small_hole() -> Shape needs { Kernel } fails { Error } {
+    square(20.0, 20.0, center: true)?.cut(square(2.0, 2.0, center: true)?)?.offset(1.5)?
+}
+
+test "an exact offset fills a hole that becomes too small" {
     provide { Kernel.Exact } {
-        let s = square(20.0, 20.0, center: true)?.cut(square(2.0, 2.0, center: true)?)?.offset(1.5)?
+        let s = occ_offset_small_hole()?
         assert std.f64.abs(s.area()? - 529.0) < 1e-6
+    }
+}
+
+test "an exact offset gives only the outline if the hole becomes too small" {
+    provide { Kernel.Exact } {
+        let s = occ_offset_small_hole()?
         assert s.to_polygons()?.len() == 1
     }
 }
 
-test "a shape that becomes too small is empty" {
+test "an exact offset joins two squares that meet" {
+    provide { Kernel.Exact } {
+        let two = square(4.0, 4.0)?.add(square(4.0, 4.0)?.translate(x: 7.0)?)?
+        assert near(two.offset(2.0)?.area()?, 120.0)
+    }
+}
+
+test "an exact offset of a shape that becomes too small is empty" {
     provide { Kernel.Exact } { assert square(20.0, 20.0)?.offset(-11.0)?.is_empty()? }
 }

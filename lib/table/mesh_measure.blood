@@ -26,13 +26,58 @@ priv fn solid_hits(mut t: Table, a: Solid, p: (f64, f64, f64), q: (f64, f64, f64
     n
 }
 
-test "a line through a block with a slot goes through 4 faces" {
+/// The number of faces that a line in the x direction goes through. The line starts before a block with a slot in its top.
+priv fn hits_of_line(z: f64, end: f64) -> u64 needs { Kernel } fails { Error } {
+    let s = cube(10.0, 4.0, 4.0)?.cut(cube(2.0, 9.0, 9.0)?.translate(x: 4.0, y: -1.0, z: 1.0)?)?
+    Kernel.hits(s, (-1.0, 1.7, z), (end, 1.7, z))?
+}
+
+test "a line through a block and its slot goes through 4 faces" { provide { Kernel.Exact } { assert hits_of_line(2.3, 11.0)? == 4 } }
+test "a line through a block below its slot goes through 2 faces" { provide { Kernel.Exact } { assert hits_of_line(0.3, 11.0)? == 2 } }
+
+test "a line that ends in the slot of a block goes through 2 faces" {
+    provide { Kernel.Exact } { assert hits_of_line(2.3, 5.0)? == 2 }
+}
+
+test "a line that ends before a block goes through no faces" { provide { Kernel.Exact } { assert hits_of_line(2.3, -0.5)? == 0 } }
+
+/// A number of the mesh of a block of 1 x 2 x 3 mm.
+priv fn count_of_block(what: Count) -> i64 needs { Kernel } fails { Error } { Kernel.count(cube(1.0, 2.0, 3.0)?, what)? }
+
+test "the kernel counts the 8 points of a block in the exact kernel" {
+    provide { Kernel.Exact } { assert count_of_block(.Points)? == 8 }
+}
+
+test "the kernel counts the 8 points of a block in the mesh kernel" {
+    provide { Kernel.Mesh } { assert count_of_block(.Points)? == 8 }
+}
+
+test "the kernel counts the 18 edges of the triangles of a block in the exact kernel" {
+    provide { Kernel.Exact } { assert count_of_block(.Edges)? == 18 }
+}
+
+test "the kernel counts the 18 edges of the triangles of a block in the mesh kernel" {
+    provide { Kernel.Mesh } { assert count_of_block(.Edges)? == 18 }
+}
+
+test "the kernel counts the 12 triangles of a block in the exact kernel" {
+    provide { Kernel.Exact } { assert count_of_block(.Triangles)? == 12 }
+}
+
+test "the kernel counts the 12 triangles of a block in the mesh kernel" {
+    provide { Kernel.Mesh } { assert count_of_block(.Triangles)? == 12 }
+}
+
+test "the kernel gives the genus 0 for a block in the exact kernel" {
+    provide { Kernel.Exact } { assert count_of_block(.Genus)? == 0 }
+}
+
+test "the kernel gives the genus 0 for a block in the mesh kernel" { provide { Kernel.Mesh } { assert count_of_block(.Genus)? == 0 } }
+test "the mesh of an exact block has no number of an original" { provide { Kernel.Exact } { assert count_of_block(.Original)? == -1 } }
+
+test "a new original has a larger number than the original before it" {
     provide { Kernel.Exact } {
-        let s = cube(10.0, 4.0, 4.0)?.cut(cube(2.0, 9.0, 9.0)?.translate(x: 4.0, y: -1.0, z: 1.0)?)?
-        assert Kernel.hits(s, (-1.0, 1.7, 2.3), (11.0, 1.7, 2.3))? == 4
-        assert Kernel.hits(s, (-1.0, 1.7, 0.3), (11.0, 1.7, 0.3))? == 2
-        // the line ends in the slot
-        assert Kernel.hits(s, (-1.0, 1.7, 2.3), (5.0, 1.7, 2.3))? == 2
-        assert Kernel.hits(s, (-1.0, 1.7, 2.3), (-0.5, 1.7, 2.3))? == 0
+        let a = cube(1.0, 2.0, 3.0)?
+        assert Kernel.count(a.as_original()?, .Original)? < Kernel.count(a.as_original()?, .Original)?
     }
 }

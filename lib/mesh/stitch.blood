@@ -48,23 +48,53 @@ priv fn stitch_rings(a: Vec<(f64, f64)>, b: Vec<(f64, f64)>, from: u64, how: Sti
     out
 }
 
-test "two squares have 8 triangles between them, with each side one time" {
+/// The triangles between a lower square with the points 10 to 13 and an upper square with the points 14 to 17.
+priv fn stitched_squares(how: Stitch) -> Vec<u64> {
     let a: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
     let b: Vec<(f64, f64)> = [(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0)]
-    for how in [Stitch.Arc, Stitch.Shortest] {
-        let t = stitch_rings(a, b, 10, how)
-        assert t.len() == 24
-        // a triangle with a side of the lower ring has two of its points, and the side goes counterclockwise
-        let lower: u64 = 0
-        for k in 0..8 {
-            let on_a = [t[3 * k + m] for m in 0..3 if t[3 * k + m] < 14]
-            if on_a.len() == 2 {
-                lower += 1
-                assert on_a[1] == 10 + (on_a[0] - 10 + 1) % 4
-            }
-        }
-        assert lower == 4
-    }
+    stitch_rings(a, b, 10, how)
 }
 
-test "the arc parts of a rectangle" { assert arc_parts([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]) == [0.0, 0.375, 0.5, 0.875] }
+/// The two lower points of each triangle that has a side of the lower square.
+priv fn stitched_lower_sides(t: Vec<u64>) -> Vec<Vec<u64>> {
+    [[t[3 * k + m] for m in 0..3 if t[3 * k + m] < 14] for k in 0..8].filter { on_a => on_a.len() == 2 }
+}
+
+test "the stitch Arc makes 8 triangles between two squares" { assert stitched_squares(.Arc).len() == 24 }
+
+test "the stitch Shortest makes 8 triangles between two squares" { assert stitched_squares(.Shortest).len() == 24 }
+
+test "the stitch Arc uses each side of the lower square one time" {
+    assert stitched_lower_sides(stitched_squares(.Arc)).len() == 4
+}
+
+test "the stitch Shortest uses each side of the lower square one time" {
+    assert stitched_lower_sides(stitched_squares(.Shortest)).len() == 4
+}
+
+test "the stitch Arc makes triangles that go counterclockwise along the lower square" {
+    for on_a in stitched_lower_sides(stitched_squares(.Arc)) { assert on_a[1] == 10 + (on_a[0] - 10 + 1) % 4 }
+}
+
+test "the stitch Shortest makes triangles that go counterclockwise along the lower square" {
+    for on_a in stitched_lower_sides(stitched_squares(.Shortest)) { assert on_a[1] == 10 + (on_a[0] - 10 + 1) % 4 }
+}
+
+/// The third and the fourth triangle between a square with the points 0 to 3 and its lower quarter with the points 4 to 7.
+priv fn stitched_quarter(how: Stitch) -> Vec<u64> {
+    let a: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
+    let b: Vec<(f64, f64)> = [(0.0, 0.0), (4.0, 0.0), (4.0, 1.0), (0.0, 1.0)]
+    stitch_rings(a, b, 0, how)[6..12].to_vec()
+}
+
+// the point 2 is at 0.5 of the length around, and the points 5 and 6 are at 0.4 and 0.5
+test "the stitch Arc joins the points at the same part of the length around" {
+    assert stitched_quarter(.Arc) == [1, 2, 5, 2, 6, 5]
+}
+
+// the line from 1 to 6 has the length 1, and the line from 2 to 5 has the length 4
+test "the stitch Shortest uses the shorter diagonal" { assert stitched_quarter(.Shortest) == [1, 6, 5, 1, 2, 6] }
+
+test "the arc parts of a rectangle" {
+    assert arc_parts([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]) == [0.0, 0.375, 0.5, 0.875]
+}

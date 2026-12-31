@@ -88,15 +88,42 @@ priv fn test_font() -> Vec<u8> {
     out
 }
 
-test "the bytes of the font" {
-    assert words([1, -1, 258]) == [0, 1, 255, 255, 1, 2] && glyph([]).is_empty()
+test "words gives each number of the test font two bytes, the high byte first" {
+    assert words([1, -1, 258]) == [0, 1, 255, 255, 1, 2]
+}
+
+test "a character of the test font without outlines has no bytes" { assert glyph([]).is_empty() }
+
+test "push32 adds a number of the test font as four bytes, the high byte first" {
     let out: Vec<u8> = []
     push32(mut out, 0x01020304)
-    push32(mut out, -2)
-    push16(mut out, -2)
-    assert out == [1, 2, 3, 4, 255, 255, 255, 254, 255, 254]
-    // the header, 1 end point, 0 instructions, 3 marks, 6 differences, and one byte so that the length is even
-    let g = glyph([[(5, 0, true), (5, 7, true), (12, 3, false)]])
-    assert g.len() == 30 && g[10..29] == [0, 2, 0, 0, 1, 1, 0, 0, 5, 0, 0, 0, 7, 0, 0, 0, 7, 255, 252]
-    assert test_font().len() % 4 == 0
+    assert out == [1, 2, 3, 4]
 }
+
+test "push32 adds a number of less than 0 for the test font" {
+    let out: Vec<u8> = []
+    push32(mut out, -2)
+    assert out == [255, 255, 255, 254]
+}
+
+test "push16 adds a number of less than 0 for the test font" {
+    let out: Vec<u8> = []
+    push16(mut out, -2)
+    assert out == [255, 254]
+}
+
+/// The data of a character with a triangle.
+priv fn font_triangle() -> Vec<u8> { glyph([[(5, 0, true), (5, 7, true), (12, 3, false)]]) }
+
+test "the data of a character of the test font has an even number of bytes" {
+    let g = font_triangle()
+    assert g.len() == 30
+}
+
+test "the data of a character of the test font has its last point, its marks, and the differences of its points" {
+    let g = font_triangle()
+    // after the header: 1 end point, 0 instructions, 3 marks, and 6 differences
+    assert g[10..29] == [0, 2, 0, 0, 1, 1, 0, 0, 5, 0, 0, 0, 7, 0, 0, 0, 7, 255, 252]
+}
+
+test "the length of the test font is a multiple of 4 bytes" { assert test_font().len() % 4 == 0 }

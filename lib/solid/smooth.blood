@@ -1,0 +1,99 @@
+/// Make the surface of a mesh smooth.
+namespace badbloodcad
+
+@derive(Copy)
+pub struct Smooth {
+    /// The number of parts of each edge.
+    pub parts: u32 = 4
+    /// An edge with a larger angle (degrees) between its two faces stays sharp.
+    pub min_sharp_angle: f64 = 52.5
+    /// How much (0 to 1) the sharp edges become round.
+    pub min_smoothness: f64 = 0.0
+}
+
+/// Make the surface of a mesh smooth: divide the edges, and move the new points to a smooth surface through the old
+/// points. The result is a mesh.
+pub fn Solid.smooth(a: Solid, options: Smooth = Smooth {}) -> Solid needs { Kernel } fails { Error } {
+    let marked = Kernel.remesh(a, .Smooth(options.min_sharp_angle, options.min_smoothness))?
+    Kernel.remesh(marked, .Refine(options.parts))?
+}
+
+/// The mesh of a ball with a radius of 5 mm and 16 segments.
+priv fn smooth_ball() -> Solid needs { Kernel } fails { Error } { sphere(r: 5.0, segments: 16)?.as_original()? }
+
+test "the result of smooth is a mesh in the exact kernel" { provide { Kernel.Exact } { assert !smooth_ball()?.smooth()?.is_exact()? } }
+test "the result of smooth is a mesh in the mesh kernel" { provide { Kernel.Mesh } { assert !smooth_ball()?.smooth()?.is_exact()? } }
+
+test "smooth divides each edge into 4 parts if the caller gives no number in the exact kernel" {
+    provide { Kernel.Exact } {
+        let rough = smooth_ball()?
+        assert rough.smooth()?.num_tri()? == 16 * rough.num_tri()?
+    }
+}
+
+test "smooth divides each edge into 4 parts if the caller gives no number in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let rough = smooth_ball()?
+        assert rough.smooth()?.num_tri()? == 16 * rough.num_tri()?
+    }
+}
+
+test "smooth divides each edge into the number of parts of the caller in the exact kernel" {
+    provide { Kernel.Exact } { assert cube(4.0, 4.0, 4.0)?.smooth(parts: 2)?.num_tri()? == 48 }
+}
+
+test "smooth divides each edge into the number of parts of the caller in the mesh kernel" {
+    provide { Kernel.Mesh } { assert cube(4.0, 4.0, 4.0)?.smooth(parts: 2)?.num_tri()? == 48 }
+}
+
+test "smooth makes nearly a true ball from a ball with few segments in the exact kernel" {
+    provide { Kernel.Exact } {
+        let want = 500.0 / 3.0 * std.f64.PI
+        assert std.f64.abs(smooth_ball()?.smooth()?.volume()? - want) < 0.01 * want
+    }
+}
+
+test "smooth makes nearly a true ball from a ball with few segments in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let want = 500.0 / 3.0 * std.f64.PI
+        assert std.f64.abs(smooth_ball()?.smooth()?.volume()? - want) < 0.01 * want
+    }
+}
+
+test "smooth moves the new points of a ball to the outside in the exact kernel" {
+    provide { Kernel.Exact } {
+        let rough = smooth_ball()?
+        assert rough.smooth()?.volume()? > rough.volume()?
+    }
+}
+
+test "smooth moves the new points of a ball to the outside in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let rough = smooth_ball()?
+        assert rough.smooth()?.volume()? > rough.volume()?
+    }
+}
+
+test "smooth keeps the edges of a block sharp in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(cube(4.0, 4.0, 4.0)?.smooth()?.bounds()?, [0.0, 0.0, 0.0, 4.0, 4.0, 4.0]) }
+}
+
+test "smooth keeps the edges of a block sharp in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(cube(4.0, 4.0, 4.0)?.smooth()?.bounds()?, [0.0, 0.0, 0.0, 4.0, 4.0, 4.0]) }
+}
+
+test "smooth with a min_sharp_angle above 90 degrees makes the edges of a block round in the exact kernel" {
+    provide { Kernel.Exact } { assert std.f64.abs(cube(4.0, 4.0, 4.0)?.smooth(min_sharp_angle: 120.0)?.volume()? - 145.982099) < 1e-3 }
+}
+
+test "smooth with a min_sharp_angle above 90 degrees makes the edges of a block round in the mesh kernel" {
+    provide { Kernel.Mesh } { assert std.f64.abs(cube(4.0, 4.0, 4.0)?.smooth(min_sharp_angle: 120.0)?.volume()? - 145.982099) < 1e-3 }
+}
+
+test "smooth with a min_smoothness makes the sharp edges of a block partly round in the exact kernel" {
+    provide { Kernel.Exact } { assert std.f64.abs(cube(4.0, 4.0, 4.0)?.smooth(min_smoothness: 0.5)?.volume()? - 103.484696) < 1e-3 }
+}
+
+test "smooth with a min_smoothness makes the sharp edges of a block partly round in the mesh kernel" {
+    provide { Kernel.Mesh } { assert std.f64.abs(cube(4.0, 4.0, 4.0)?.smooth(min_smoothness: 0.5)?.volume()? - 103.484696) < 1e-3 }
+}

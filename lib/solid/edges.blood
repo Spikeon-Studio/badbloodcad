@@ -1,7 +1,7 @@
 /// The edges of an exact solid. Python has the same names.
 namespace badbloodcad
 
-const NO_NAMES: (str, str) = ("", "")
+priv const NO_NAMES: (str, str) = ("", "")
 
 /// `between`: only the edges where a face with the first name meets a face with the second name.
 pub struct EdgeFilter {
@@ -50,52 +50,129 @@ priv fn edges_at(a: Solid, z: f64) -> Vec<Edge> needs { Kernel } fails { Error }
     out
 }
 
-test "a fillet and a chamfer on the 4 top edges of a block" {
+test "a block has 12 edges" { provide { Kernel.Exact } { assert cube(10.0, 10.0, 10.0)?.edges()?.len() == 12 } }
+
+test "all 12 edges of a block are convex" {
+    provide { Kernel.Exact } { assert cube(10.0, 10.0, 10.0)?.edges(kind: .Convex)?.len() == 12 }
+}
+
+test "a block has no concave edges" { provide { Kernel.Exact } { assert cube(10.0, 10.0, 10.0)?.edges(kind: .Concave)?.is_empty() } }
+test "a block has 4 edges at its top" { provide { Kernel.Exact } { assert edges_at(cube(10.0, 10.0, 10.0)?, 10.0)?.len() == 4 } }
+
+/// A block of 10 mm with a chamfer of 1 mm on its 4 top edges.
+priv fn edges_chamfered() -> Solid needs { Kernel } fails { Error } {
+    let a = cube(10.0, 10.0, 10.0)?
+    a.chamfer(1.0, edges_at(a, 10.0)?)?
+}
+
+/// A block of 10 mm with a fillet of 1 mm on its 4 top edges.
+priv fn edges_filleted() -> Solid needs { Kernel } fails { Error } {
+    let a = cube(10.0, 10.0, 10.0)?
+    a.fillet(1.0, edges_at(a, 10.0)?)?
+}
+
+test "a block with a chamfer is exact" { provide { Kernel.Exact } { assert edges_chamfered()?.is_exact()? } }
+
+test "a chamfer removes a prism from each edge" {
     provide { Kernel.Exact } {
-        let a = cube(10.0, 10.0, 10.0)?
-        assert a.edges()?.len() == 12 && a.edges(kind: .Convex)?.len() == 12 && a.edges(kind: .Concave)?.is_empty()
-        let top = edges_at(a, 10.0)?
-        assert top.len() == 4
-        let cut = a.chamfer(1.0, top)?
-        // a prism on each edge, less the part that two prisms share at a corner (a pyramid with the volume 1/3)
-        assert cut.is_exact()? && near(cut.volume()?, 1000.0 - 4.0 * 5.0 + 4.0 / 3.0)
-        let round = a.fillet(1.0, top)?
-        // the same with the area outside a quarter of a disc: the integral of (1 - sqrt(1 - z^2))^2 is 5/3 - pi/2
+        // less the part that two prisms share at a corner (a pyramid with the volume 1/3)
+        assert near(edges_chamfered()?.volume()?, 1000.0 - 4.0 * 5.0 + 4.0 / 3.0)
+    }
+}
+
+test "a fillet removes the area outside a quarter of a disc from each edge" {
+    provide { Kernel.Exact } {
         let quarter = 1.0 - std.f64.PI / 4.0
-        assert near(round.volume()?, 1000.0 - 40.0 * quarter + 4.0 * (5.0 / 3.0 - std.f64.PI / 2.0))
-        assert is_box(round.bounds()?, [0.0, 0.0, 0.0, 10.0, 10.0, 10.0])
+        // two edges share a part at a corner: the integral of (1 - sqrt(1 - z^2))^2 is 5/3 - pi/2
+        assert near(edges_filleted()?.volume()?, 1000.0 - 40.0 * quarter + 4.0 * (5.0 / 3.0 - std.f64.PI / 2.0))
     }
 }
 
-test "the names of the faces find the edge between two parts" {
+test "a fillet on the top edges does not change the box of a block" {
+    provide { Kernel.Exact } { assert is_box(edges_filleted()?.bounds()?, [0.0, 0.0, 0.0, 10.0, 10.0, 10.0]) }
+}
+
+/// A plate and a post on it, with a name for each part. The names go through a move, a boolean, and a rotation.
+priv fn edges_named() -> Solid needs { Kernel } fails { Error } {
+    let plate = cube(20.0, 20.0, 5.0)?.tag("plate")?
+    let post = cylinder(h: 10.0, d: 6.0)?.tag("post")?.translate(x: 10.0, y: 10.0, z: 5.0)?
+    plate.add(post)?.cut(cube(2.0, 2.0, 2.0)?)?.rotate(z: 30.0)?
+}
+
+test "the names of two parts find the one edge between them" {
+    provide { Kernel.Exact } { assert edges_named()?.edges(between: ("plate", "post"))?.len() == 1 }
+}
+
+test "the edge between a plate and a post goes around the post" {
+    provide { Kernel.Exact } { assert near(edges_named()?.edges(between: ("plate", "post"))?[0].length()?, 6.0 * std.f64.PI) }
+}
+
+test "the edge at the foot of a post is concave, and the names can have the other order" {
+    provide { Kernel.Exact } { assert edges_named()?.edges(between: ("post", "plate"), kind: .Concave)?.len() == 1 }
+}
+
+test "the edge at the foot of a post is not convex" {
+    provide { Kernel.Exact } { assert edges_named()?.edges(between: ("plate", "post"), kind: .Convex)?.is_empty() }
+}
+
+test "the same name two times finds the edges in one part" {
+    provide { Kernel.Exact } { assert edges_named()?.edges(between: ("post", "post"))?.len() == 1 }
+}
+
+test "a name that no face has finds no edge" {
+    provide { Kernel.Exact } { assert edges_named()?.edges(between: ("plate", "other"))?.is_empty() }
+}
+
+/// The same solid with a fillet of 1 mm at the foot of the post.
+priv fn edges_round_foot() -> Solid needs { Kernel } fails { Error } {
+    let s = edges_named()?
+    s.fillet(1.0, s.edges(between: ("plate", "post"))?)?
+}
+
+test "a fillet at the foot of a post adds material" {
+    provide { Kernel.Exact } { assert edges_round_foot()?.volume()? > edges_named()?.volume()? }
+}
+
+test "the faces keep their names after a fillet" {
+    provide { Kernel.Exact } { assert edges_round_foot()?.edges(between: ("post", "post"))?.len() == 1 }
+}
+
+/// The plate and the post as two bodies of one solid that do not touch.
+priv fn edges_apart() -> Solid needs { Kernel } fails { Error } {
+    let post = cylinder(h: 10.0, d: 6.0)?.tag("post")?.translate(x: 10.0, y: 10.0, z: 5.0)?
+    compose([cube(20.0, 20.0, 5.0)?.tag("plate")?, post.translate(z: 50.0)?])?
+}
+
+test "compose keeps the names of the first solid" {
+    provide { Kernel.Exact } { assert edges_apart()?.edges(between: ("plate", "plate"))?.len() == 12 }
+}
+
+test "compose keeps the names of the second solid" {
+    provide { Kernel.Exact } { assert edges_apart()?.edges(between: ("post", "post"))?.len() == 2 }
+}
+
+/// The edge around the top of a post with the radius 5 mm.
+priv fn edges_rim() -> Edge needs { Kernel } fails { Error } { edges_at(cylinder(h: 10.0, r: 5.0)?, 10.0)?[0] }
+
+test "the top of a post has one edge" { provide { Kernel.Exact } { assert edges_at(cylinder(h: 10.0, r: 5.0)?, 10.0)?.len() == 1 } }
+
+test "the length of a round edge is the length around the circle" {
+    provide { Kernel.Exact } { assert near(edges_rim()?.length()?, 10.0 * std.f64.PI) }
+}
+
+test "the points of a round edge are on the circle" {
+    provide { Kernel.Exact } { assert edges_rim()?.points()?.all({ p => near(std.f64.hypot(p.0, p.1), 5.0) && near(p.2, 10.0) }) }
+}
+
+test "a round edge has more than 20 points if the caller gives no step" {
+    provide { Kernel.Exact } { assert edges_rim()?.points()?.len() > 20 }
+}
+
+test "a smaller step gives more points on an edge" {
     provide { Kernel.Exact } {
-        let plate = cube(20.0, 20.0, 5.0)?.tag("plate")?
-        let post = cylinder(h: 10.0, d: 6.0)?.tag("post")?.translate(x: 10.0, y: 10.0, z: 5.0)?
-        // the names go through a move, a boolean, and a rotation
-        let s = plate.add(post)?.cut(cube(2.0, 2.0, 2.0)?)?.rotate(z: 30.0)?
-        let foot = s.edges(between: ("plate", "post"))?
-        assert foot.len() == 1 && near(foot[0].length()?, 6.0 * std.f64.PI)
-        assert s.edges(between: ("post", "plate"), kind: .Concave)?.len() == 1
-        assert s.edges(between: ("plate", "post"), kind: .Convex)?.is_empty()
-        assert s.edges(between: ("post", "post"))?.len() == 1 && s.edges(between: ("plate", "other"))?.is_empty()
-        // a round foot adds material, and the names go through the fillet
-        let round = s.fillet(1.0, foot)?
-        assert round.volume()? > s.volume()? && round.edges(between: ("post", "post"))?.len() == 1
-        // the names of two solids in one compound
-        let far = compose([plate, post.translate(z: 50.0)?])?
-        assert far.edges(between: ("post", "post"))?.len() == 2 && far.edges(between: ("plate", "plate"))?.len() == 12
+        let rim = edges_rim()?
+        assert rim.points(step: 0.005)?.len() > 2 * rim.points()?.len()
     }
 }
 
-test "the points and the length of an edge" {
-    provide { Kernel.Exact } {
-        let rim = edges_at(cylinder(h: 10.0, r: 5.0)?, 10.0)?
-        assert rim.len() == 1 && near(rim[0].length()?, 10.0 * std.f64.PI)
-        let points = rim[0].points()?
-        assert points.all({ p => near(std.f64.hypot(p.0, p.1), 5.0) && near(p.2, 10.0) })
-        // a smaller step gives more points
-        assert points.len() > 20 && rim[0].points(step: 0.005)?.len() > 2 * points.len()
-        // the straight edge of a block has two points
-        assert cube(1.0, 2.0, 3.0)?.edges()?[0].points()?.len() == 2
-    }
-}
+test "a straight edge has two points" { provide { Kernel.Exact } { assert cube(1.0, 2.0, 3.0)?.edges()?[0].points()?.len() == 2 } }

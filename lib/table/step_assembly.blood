@@ -1,0 +1,64 @@
+/// The STEP file of many parts, with their names and their colors.
+namespace badbloodcad
+
+priv fn assembly(t: Table, name: str, parts: Vec<Part>) -> Vec<u8> needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let ids: Vec<u32> = []
+    let names: std.bytes.Bytes = std.bytes.Bytes.new()
+    let sizes: Vec<u64> = [name.len()]
+    let rgb: Vec<f64> = []
+    names.push_str(name)
+    for p in parts {
+        ids.push(step_id(t, p.solid, "the part '${p.name}'")?)
+        names.push_str(p.name)
+        sizes.push(p.name.len())
+        let none: (f64, f64, f64) = (-1.0, -1.0, -1.0)
+        let (r, g, b) = if p.color.is_empty() { none } else { color_values(p.color)? }
+        rgb.push(r)
+        rgb.push(g)
+        rgb.push(b)
+    }
+    must(c, "step", Occt.step_assembly(c, ids, names, sizes, rgb))?
+    take_bytes(c)
+}
+
+/// The STEP file of a red base and a cap with no color.
+priv fn holder_step() -> str needs { Kernel } fails { Error, std.Malformed } {
+    let block = cube(1.0, 1.0, 1.0)?
+    let parts: Vec<Part> = [
+        Part { name: "base", solid: block, color: "#ff0000" }
+        Part { name: "cap <2>", solid: block.translate(z: 1.0)?, color: "" }
+    ]
+    std.text.from_utf8(step_assembly("holder", parts)?)?
+}
+
+test "an assembly gives a STEP file" { provide { Kernel.Exact } { assert holder_step()?.starts_with("ISO-10303-21;") } }
+
+test "the STEP file of a holder has the name of the holder" { provide { Kernel.Exact } { assert holder_step()?.contains("'holder'") } }
+
+test "the STEP file of a holder has the name of each part" {
+    provide { Kernel.Exact } {
+        let text = holder_step()?
+        assert text.contains("'base'") && text.contains("'cap <2>'")
+    }
+}
+
+test "the STEP file of a holder has the color of a part" { provide { Kernel.Exact } { assert holder_step()?.contains("COLOUR") } }
+
+test "a part with no color gives no color in the STEP file" {
+    provide { Kernel.Exact } {
+        let text = std.text.from_utf8(step_assembly("holder", [Part { name: "base", solid: cube(1.0, 1.0, 1.0)? }])?)?
+        assert text.contains("'base'") && !text.contains("COLOUR")
+    }
+}
+
+test "a solid that is a mesh can not be in a STEP file" {
+    provide { Kernel.Mesh } { assert refused_because(try cube(1.0, 1.0, 1.0)?.step()) == "step: the solid is not exact (a mesh made it), so it can not be a STEP file" }
+}
+
+test "the error for a mesh in an assembly has the name of the part" {
+    provide { Kernel.Mesh } {
+        let parts: Vec<Part> = [Part { name: "base", solid: cube(1.0, 1.0, 1.0)?, color: "" }]
+        assert refused_because(try step_assembly("holder", parts)).contains("the part 'base' is not exact")
+    }
+}

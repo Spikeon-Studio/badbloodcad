@@ -1,30 +1,5 @@
-/// The cylinder, the cone, and the ball. The names and the default values are those of badcad.
+/// The ball, and the radius of the round solids. The names and the default values are those of badcad.
 namespace badbloodcad
-
-/// `r` has priority over `d`. `segments` is only for the mesh kernel (0: 64 segments).
-@derive(Copy)
-pub struct Cylinder {
-    pub h: f64 = 1.0
-    pub d: f64 = 1.0
-    pub r: f64 = 0.0
-    pub center: bool = false
-    pub segments: u32 = 0
-    /// Only for the mesh kernel: the flat sides touch the true cylinder from the outside. Use this for a hole.
-    pub outer: bool = false
-}
-
-/// `r1` has priority over `d1`, and `r2` over `d2`. The end 1 is at the bottom.
-@derive(Copy)
-pub struct Conic {
-    pub h: f64 = 1.0
-    pub d1: f64 = 1.0
-    pub d2: f64 = 1.0
-    pub r1: f64 = 0.0
-    pub r2: f64 = 0.0
-    pub center: bool = false
-    pub segments: u32 = 0
-    pub outer: bool = false
-}
 
 /// `r` has priority over `d`.
 @derive(Copy)
@@ -44,93 +19,73 @@ priv fn half_step(segments: u32) -> f64 { 180.0 / segments_of(segments).to_f64()
 /// The radius of the corners of a polygon around a circle with the radius 1.
 priv fn outer_factor(segments: u32) -> f64 { 1.0 / std.f64.cos(std.f64.PI * half_step(segments) / 180.0) }
 
-pub fn cylinder(size: Cylinder) -> Solid needs { Kernel } fails { Error } {
-    let r = radius(size.r, size.d)
-    conic(h: size.h, r1: r, r2: r, d1: 0.0, d2: 0.0, center: size.center, segments: size.segments, outer: size.outer)?
-}
-
-pub fn conic(size: Conic) -> Solid needs { Kernel } fails { Error } {
-    let (r1, r2) = (radius(size.r1, size.d1), radius(size.r2, size.d2))
-    let a = Kernel.cone(size.h, r1, r2, size.segments)?
-    if size.outer && !Kernel.is_exact(a)? {
-        let k = outer_factor(size.segments)
-        a = Kernel.rotate(Kernel.cone(size.h, k * r1, k * r2, size.segments)?, 0.0, 0.0, half_step(size.segments))?
-    }
-    if size.center { Kernel.translate(a, 0.0, 0.0, -size.h / 2.0)? } else { a }
-}
-
 pub fn sphere(size: Round) -> Solid needs { Kernel } fails { Error } {
     Kernel.ball(radius(size.r, size.d), size.segments)?
 }
 
-test "the radius has priority over the diameter" {
-    assert radius(0.0, 10.0) == 5.0
-    assert radius(3.0, 10.0) == 3.0
+test "the radius is half of the diameter" { assert radius(0.0, 10.0) == 5.0 }
+test "the radius has priority over the diameter" { assert radius(3.0, 10.0) == 3.0 }
+test "the half step of a circle with 4 points is 45 degrees" { assert half_step(4) == 45.0 }
+
+test "a circle has 64 points for the half step if the caller gives no number" { assert half_step(0) == 180.0 / 64.0 }
+
+test "the corners of a square around a circle are at the root of 2" { assert near(outer_factor(4), std.f64.sqrt(2.0)) }
+
+test "the corners of a hexagon around a circle are at 2 divided by the root of 3" {
+    assert near(outer_factor(6), 2.0 / std.f64.sqrt(3.0))
 }
 
-priv fn check_cylinder() needs { Kernel, Engine } fails { Error } {
-    let a = cylinder(h: 5.0, d: 4.0)?
-    assert near(a.volume()?, 5.0 * disc_area(2.0))
-    assert is_box(a.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 5.0])
-    let around = cylinder(h: 5.0, d: 4.0, segments: 8, outer: true)?
-    assert is_box(around.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 5.0])
-    assert near(around.volume()?, if Engine.is_exact() { 5.0 * disc_area(2.0) } else { 160.0 * std.f64.tan(std.f64.PI / 8.0) })
-    assert is_box(cylinder(h: 5.0, d: 4.0, center: true)?.bounds()?, [-2.0, -2.0, -2.5, 2.0, 2.0, 2.5])
-    assert near(cylinder(h: 5.0, d: 100.0, r: 2.0)?.volume()?, a.volume()?)
-    assert near(cylinder(h: 5.0, d: 4.0, segments: 16)?.volume()?, 5.0 * disc_area(2.0, 16.0))
+test "a sphere has its center at (0, 0, 0) in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(sphere(r: 3.0)?.bounds()?, [-3.0, -3.0, -3.0, 3.0, 3.0, 3.0]) }
 }
 
-test "a cylinder is on z = 0, or has its center there" {
-    provide { Kernel.Exact } { check_cylinder()? }
-    provide { Kernel.Mesh } { check_cylinder()? }
+test "a sphere has its center at (0, 0, 0) in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(sphere(r: 3.0)?.bounds()?, [-3.0, -3.0, -3.0, 3.0, 3.0, 3.0]) }
 }
 
-/// The volume of a cone with a flat top, from the areas of its two ends.
-priv fn cone_volume(h: f64, bottom: f64, top: f64) -> f64 { h / 3.0 * (bottom + top + std.f64.sqrt(bottom * top)) }
-
-priv fn check_conic() needs { Kernel, Engine } fails { Error } {
-    let a = conic(h: 3.0, d1: 4.0, d2: 2.0)?
-    assert near(a.volume()?, cone_volume(3.0, disc_area(2.0), disc_area(1.0)))
-    assert is_box(a.bounds()?, [-2.0, -2.0, 0.0, 2.0, 2.0, 3.0])
-    // the end 1 is at the bottom
-    assert near(a.slice(1.5)?.area()?, disc_area(1.5)) && a.slice(0.5)?.area()? > a.slice(2.5)?.area()?
-    assert near(conic(h: 3.0, d1: 50.0, d2: 60.0, r1: 2.0, r2: 1.0)?.volume()?, a.volume()?)
-    assert is_box(conic(h: 3.0, r1: 1.0, r2: 2.0, center: true)?.bounds()?, [-2.0, -2.0, -1.5, 2.0, 2.0, 1.5])
-    assert near(conic(h: 3.0, d1: 4.0, d2: 2.0, segments: 16)?.volume()?, cone_volume(3.0, disc_area(2.0, 16.0), disc_area(1.0, 16.0)))
-    // a pointed cone
-    assert near(conic(h: 3.0, d1: 4.0, d2: 0.0)?.volume()?, disc_area(2.0))
+test "a sphere can have a diameter in the exact kernel" {
+    provide { Kernel.Exact } { assert near(sphere(d: 6.0)?.volume()?, sphere(r: 3.0)?.volume()?) }
 }
 
-test "a cone with a flat top and a pointed cone" {
-    provide { Kernel.Exact } { check_conic()? }
-    provide { Kernel.Mesh } { check_conic()? }
+test "a sphere can have a diameter in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(sphere(d: 6.0)?.volume()?, sphere(r: 3.0)?.volume()?) }
 }
 
-priv fn check_sphere() needs { Kernel, Engine } fails { Error } {
-    let full = 36.0 * std.f64.PI
-    let a = sphere(r: 3.0)?
-    assert is_box(a.bounds()?, [-3.0, -3.0, -3.0, 3.0, 3.0, 3.0])
-    assert near(sphere(d: 6.0)?.volume()?, a.volume()?) && near(sphere(d: 1.0, r: 3.0)?.volume()?, a.volume()?)
-    let rough = sphere(r: 3.0, segments: 16)?.volume()?
-    if Engine.is_exact() { assert near(a.volume()?, full) && near(rough, full) } else {
-        // more segments give a mesh that is nearer to the true surface
-        assert a.volume()? < full && a.volume()? > 0.99 * full && rough < a.volume()?
+test "the radius of a sphere has priority over its diameter in the exact kernel" {
+    provide { Kernel.Exact } { assert near(sphere(d: 1.0, r: 3.0)?.volume()?, sphere(r: 3.0)?.volume()?) }
+}
+
+test "the radius of a sphere has priority over its diameter in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(sphere(d: 1.0, r: 3.0)?.volume()?, sphere(r: 3.0)?.volume()?) }
+}
+
+test "a sphere has the volume of a true ball in the exact kernel" {
+    provide { Kernel.Exact } { assert near(sphere(r: 3.0)?.volume()?, 36.0 * std.f64.PI) }
+}
+
+test "the segments do not change a sphere in the exact kernel" {
+    provide { Kernel.Exact } { assert near(sphere(r: 3.0, segments: 16)?.volume()?, 36.0 * std.f64.PI) }
+}
+
+test "a sphere has a volume that is nearly that of a true ball in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        let a = sphere(r: 3.0)?
+        assert a.volume()? < 36.0 * std.f64.PI && a.volume()? > 0.99 * 36.0 * std.f64.PI
     }
 }
 
-test "a sphere has its center at (0, 0, 0)" {
-    provide { Kernel.Exact } { check_sphere()? }
-    provide { Kernel.Mesh } { check_sphere()? }
+test "a sphere with fewer segments is smaller in the mesh kernel" {
+    provide { Kernel.Mesh } { assert sphere(r: 3.0, segments: 16)?.volume()? < sphere(r: 3.0)?.volume()? }
 }
 
-priv fn check_defaults() needs { Kernel, Engine } fails { Error } {
-    assert near(cylinder(Cylinder {})?.volume()?, disc_area(0.5)) && near(conic(Conic {})?.volume()?, disc_area(0.5))
-    assert is_box(cylinder(Cylinder {})?.bounds()?, [-0.5, -0.5, 0.0, 0.5, 0.5, 1.0])
-    assert is_box(conic(Conic {})?.bounds()?, [-0.5, -0.5, 0.0, 0.5, 0.5, 1.0])
-    assert is_box(sphere(Round {})?.bounds()?, [-0.5, -0.5, -0.5, 0.5, 0.5, 0.5])
+test "a sphere with 4 segments is two pyramids in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(sphere(r: 3.0, segments: 4)?.volume()?, 36.0) }
 }
 
-test "each default size is 1 mm" {
-    provide { Kernel.Exact } { check_defaults()? }
-    provide { Kernel.Mesh } { check_defaults()? }
+test "a sphere has a diameter of 1 mm if the caller gives no size in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(sphere(Round {})?.bounds()?, [-0.5, -0.5, -0.5, 0.5, 0.5, 0.5]) }
+}
+
+test "a sphere has a diameter of 1 mm if the caller gives no size in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(sphere(Round {})?.bounds()?, [-0.5, -0.5, -0.5, 0.5, 0.5, 0.5]) }
 }

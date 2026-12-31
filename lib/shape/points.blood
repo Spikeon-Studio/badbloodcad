@@ -45,37 +45,159 @@ priv fn refined_loop(l: Vec<(f64, f64)>, length: f64) -> Vec<(f64, f64)> {
     out
 }
 
-test "a refined loop has short lines, and keeps its points" {
+test "a refined loop keeps its points, and has new points on a long line" {
     let l = refined_loop([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0)], 1.0)
-    assert l[0..5] == [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (3.0, 1.0)] && l.len() == 8
+    assert l[0..5] == [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (3.0, 1.0)]
+}
+
+test "a refined loop also has new points on its last line" {
+    let l = refined_loop([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0)], 1.0)
+    assert l.len() == 8
+}
+
+test "a refined loop has no line that is longer than the limit" {
+    let l = refined_loop([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0)], 1.0)
     for i in 0..8 { assert distance2(l[i], l[(i + 1) % 8]) <= 1.0 + 1e-9 }
 }
 
-priv fn check_points() needs { Kernel, Engine } fails { Error } {
-    let frame = square(9.0, 9.0)?.cut(square(2.0, 2.0)?.translate(x: 3.0, y: 3.0)?)?
-    assert frame.num_contour()? == 2 && frame.num_vert()? == 8 && empty_shape()?.num_contour()? == 0
-    let fine = frame.refine_to_length(1.0)?
-    assert fine.num_vert()? == 44 && near(fine.area()?, 77.0) && !fine.is_exact()?
-    assert fine.simplify(0.001)?.num_vert()? == 8 && near(fine.simplify(0.001)?.area()?, 77.0)
-    assert (try frame.refine_to_length(0.0)) is .Err(_)
-    if Engine.is_exact() { assert circle(r: 3.0)?.simplify(1.0)?.is_exact()? }
+/// A square of 9 x 9 mm with a hole of 2 x 2 mm.
+priv fn points_frame() -> Shape needs { Kernel } fails { Error } {
+    square(9.0, 9.0)?.cut(square(2.0, 2.0)?.translate(x: 3.0, y: 3.0)?)?
 }
 
-test "count, divide, and remove points" {
-    provide { Kernel.Exact } { check_points()? }
-    provide { Kernel.Mesh } { check_points()? }
+test "num_contour counts the outline and the hole in the exact kernel" {
+    provide { Kernel.Exact } { assert points_frame()?.num_contour()? == 2 }
 }
 
-priv fn check_flat_warp() needs { Kernel } fails { Error } {
-    let frame = square(9.0, 9.0)?.cut(square(2.0, 2.0)?.translate(x: 3.0, y: 3.0)?)?
-    let wide = frame.warp({ p => (2.0 * p.0 + 1.0, p.1) })?
-    assert !wide.is_exact()? && near(wide.area()?, 154.0) && is_box(wide.bounds()?, [1.0, 0.0, 0.0, 19.0, 9.0, 0.0])
-    // a mirror turns each loop, and the hole stays a hole
-    let turned = frame.warp({ p => (-p.0, p.1) })?
-    assert near(turned.area()?, 77.0) && is_box(turned.bounds()?, [-9.0, 0.0, 0.0, 0.0, 9.0, 0.0])
+test "num_contour counts the outline and the hole in the mesh kernel" {
+    provide { Kernel.Mesh } { assert points_frame()?.num_contour()? == 2 }
 }
 
-test "warp moves each point of a shape" {
-    provide { Kernel.Exact } { check_flat_warp()? }
-    provide { Kernel.Mesh } { check_flat_warp()? }
+test "num_contour of an empty shape is 0 in the exact kernel" {
+    provide { Kernel.Exact } { assert empty_shape()?.num_contour()? == 0 }
+}
+
+test "num_contour of an empty shape is 0 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert empty_shape()?.num_contour()? == 0 }
+}
+
+test "num_vert counts the points of the outline and of the hole in the exact kernel" {
+    provide { Kernel.Exact } { assert points_frame()?.num_vert()? == 8 }
+}
+
+test "num_vert counts the points of the outline and of the hole in the mesh kernel" {
+    provide { Kernel.Mesh } { assert points_frame()?.num_vert()? == 8 }
+}
+
+test "refine_to_length of a flat shape divides each line into parts of the length in the exact kernel" {
+    provide { Kernel.Exact } { assert points_frame()?.refine_to_length(1.0)?.num_vert()? == 44 }
+}
+
+test "refine_to_length of a flat shape divides each line into parts of the length in the mesh kernel" {
+    provide { Kernel.Mesh } { assert points_frame()?.refine_to_length(1.0)?.num_vert()? == 44 }
+}
+
+test "refine_to_length of a flat shape does not change the area in the exact kernel" {
+    provide { Kernel.Exact } { assert near(points_frame()?.refine_to_length(1.0)?.area()?, 77.0) }
+}
+
+test "refine_to_length of a flat shape does not change the area in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(points_frame()?.refine_to_length(1.0)?.area()?, 77.0) }
+}
+
+test "refine_to_length of a flat shape gives a mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert !points_frame()?.refine_to_length(1.0)?.is_exact()? }
+}
+
+test "refine_to_length of a flat shape gives a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !points_frame()?.refine_to_length(1.0)?.is_exact()? }
+}
+
+test "refine_to_length of a flat shape refuses the length 0 in the exact kernel" {
+    provide { Kernel.Exact } { assert refused_because(try points_frame()?.refine_to_length(0.0)) == "refine_to_length: the length must be more than 0" }
+}
+
+test "refine_to_length of a flat shape refuses the length 0 in the mesh kernel" {
+    provide { Kernel.Mesh } { assert refused_because(try points_frame()?.refine_to_length(0.0)) == "refine_to_length: the length must be more than 0" }
+}
+
+test "simplify of a flat shape removes the points that are on a line in the exact kernel" {
+    provide { Kernel.Exact } { assert points_frame()?.refine_to_length(1.0)?.simplify(0.001)?.num_vert()? == 8 }
+}
+
+test "simplify of a flat shape removes the points that are on a line in the mesh kernel" {
+    provide { Kernel.Mesh } { assert points_frame()?.refine_to_length(1.0)?.simplify(0.001)?.num_vert()? == 8 }
+}
+
+test "simplify of a flat shape does not change the area if the points are on a line in the exact kernel" {
+    provide { Kernel.Exact } { assert near(points_frame()?.refine_to_length(1.0)?.simplify(0.001)?.area()?, 77.0) }
+}
+
+test "simplify of a flat shape does not change the area if the points are on a line in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(points_frame()?.refine_to_length(1.0)?.simplify(0.001)?.area()?, 77.0) }
+}
+
+/// A square with a point in the middle of its lower side that is 0.1 mm outside.
+priv fn points_low_middle() -> Shape needs { Kernel } fails { Error } {
+    polygon([(0.0, 0.0), (5.0, -0.1), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)])?
+}
+
+test "simplify of a flat shape keeps a point that is farther from the line than epsilon" {
+    provide { Kernel.Mesh } { assert points_low_middle()?.simplify(0.05)?.num_vert()? == 5 }
+}
+
+test "simplify of a flat shape removes a point that is nearer to the line than epsilon" {
+    provide { Kernel.Mesh } { assert points_low_middle()?.simplify(0.2)?.num_vert()? == 4 }
+}
+
+test "simplify does not change an exact flat shape" {
+    provide { Kernel.Exact } { assert circle(r: 3.0)?.simplify(1.0)?.is_exact()? }
+}
+
+/// The square with the hole, two times as wide and 1 mm to the right.
+priv fn points_warp_wide() -> Shape needs { Kernel } fails { Error } { points_frame()?.warp({ p => (2.0 * p.0 + 1.0, p.1) })? }
+
+test "warp of a flat shape gives a mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert !points_warp_wide()?.is_exact()? }
+}
+
+test "warp of a flat shape gives a mesh in the mesh kernel" {
+    provide { Kernel.Mesh } { assert !points_warp_wide()?.is_exact()? }
+}
+
+test "warp of a flat shape changes the area in the exact kernel" {
+    provide { Kernel.Exact } { assert near(points_warp_wide()?.area()?, 154.0) }
+}
+
+test "warp of a flat shape changes the area in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(points_warp_wide()?.area()?, 154.0) }
+}
+
+test "warp of a flat shape moves each point in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(points_warp_wide()?.bounds()?, [1.0, 0.0, 0.0, 19.0, 9.0, 0.0]) }
+}
+
+test "warp of a flat shape moves each point in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(points_warp_wide()?.bounds()?, [1.0, 0.0, 0.0, 19.0, 9.0, 0.0]) }
+}
+
+// a mirror turns each loop
+test "warp keeps the hole of a flat shape if the function is a mirror in the exact kernel" {
+    provide { Kernel.Exact } { assert near(points_frame()?.warp({ p => (-p.0, p.1) })?.area()?, 77.0) }
+}
+
+test "warp keeps the hole of a flat shape if the function is a mirror in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(points_frame()?.warp({ p => (-p.0, p.1) })?.area()?, 77.0) }
+}
+
+test "warp can move a flat shape to the other side of the y axis in the exact kernel" {
+    provide { Kernel.Exact } {
+        assert is_box(points_frame()?.warp({ p => (-p.0, p.1) })?.bounds()?, [-9.0, 0.0, 0.0, 0.0, 9.0, 0.0])
+    }
+}
+
+test "warp can move a flat shape to the other side of the y axis in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        assert is_box(points_frame()?.warp({ p => (-p.0, p.1) })?.bounds()?, [-9.0, 0.0, 0.0, 0.0, 9.0, 0.0])
+    }
 }

@@ -1,33 +1,104 @@
 /// Tests of the second process of the shim (`shim/child.cpp`).
 namespace badbloodcad
 
+/// A block of 1 x 2 x 3 mm. With 0 seconds, the first process makes it.
+priv fn child_block(c: Ctx, seconds: f64) -> u32 needs { Occt } fails { Error } {
+    let id: u32 = 0
+    must(c, "child", Occt.child_test(c, 0, seconds, mut id))?
+    id
+}
+
+test "a block that the first process makes has its volume" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        assert near(occ_volume(c, child_block(c, 0.0)?)?, 6.0)
+    }
+}
+
+test "a block that the first process makes is valid" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        assert is_valid(c, child_block(c, 0.0)?)?
+    }
+}
+
+test "a block that the first process makes has 6 faces" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        assert occ_count(c, child_block(c, 0.0)?, FACES)? == 6
+    }
+}
+
+test "a block that the second process makes has its volume" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        assert near(occ_volume(c, child_block(c, 20.0)?)?, 6.0)
+    }
+}
+
+test "a block that the second process makes is valid" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        assert is_valid(c, child_block(c, 20.0)?)?
+    }
+}
+
+test "a block that the second process makes has 6 faces" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        assert occ_count(c, child_block(c, 20.0)?, FACES)? == 6
+    }
+}
+
 /// The error of a step in a second process, or an empty text.
 priv fn child_error(c: Ctx, kind: i32, seconds: f64) -> str needs { Occt } {
     let id: u32 = 0
     refused_because(try must(c, "child", Occt.child_test(c, kind, seconds, mut id)))
 }
 
-test "the second process gives the shape" {
-    provide { Occt } {
-        let assert .Some(c) = Occt.ctx_new()
-        defer Occt.ctx_free(c)
-        for seconds in [0.0f64, 20.0] {
-            let id: u32 = 0
-            must(c, "child", Occt.child_test(c, 0, seconds, mut id))?
-            assert near(occ_volume(c, id)?, 6.0) && is_valid(c, id)? && occ_count(c, id, FACES)? == 6
-        }
-    }
-}
-
-test "a failure, a crash, and a loop with no end in the second process are errors" {
+test "no shape from the second process is an error" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
         assert child_error(c, 1, 20.0) == "child: OCCT gave no shape"
+    }
+}
+
+test "an exception in the second process is an error with its message" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
         assert child_error(c, 2, 20.0) == "child: an exception in the second process"
+    }
+}
+
+test "a crash of the second process is an error" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
         assert child_error(c, 3, 20.0) == "child: OCCT stopped the second process"
+    }
+}
+
+test "a loop with no end in the second process is an error after the time limit" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
         assert child_error(c, 4, 0.3) == "child: OCCT gave no result in 1 s"
-        // the table is still good
+    }
+}
+
+test "the second process gives a shape after a failure, a crash, and a loop with no end" {
+    provide { Occt } {
+        let assert .Some(c) = Occt.ctx_new()
+        defer Occt.ctx_free(c)
+        for kind in [1i32, 2, 3, 4] { assert child_error(c, kind, 0.3) != "" }
         assert child_error(c, 0, 20.0) == ""
     }
 }

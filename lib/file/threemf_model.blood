@@ -1,7 +1,7 @@
 /// The model in a 3MF file, as XML text.
 namespace badbloodcad
 
-const HEAD: str = r#"<?xml version="1.0" encoding="UTF-8"?>
+priv const HEAD: str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>"#
 
 priv fn attribute(text: str) -> str {
@@ -71,40 +71,89 @@ priv fn model_xml(parts: Vec<Object>) -> str fails { Error } {
     xml
 }
 
-test "each color is one time in the list, and an object with no color has no color number" {
-    let xml = model_xml([
+/// The model with an object without a color, and then an object with a color.
+priv fn model_with_one_color() -> str fails { Error } {
+    model_xml([
         Object { name: "a", color: "", mesh: block_mesh(1.0, 1.0, 1.0) }
         Object { name: "b", color: "#c9a54a", mesh: block_mesh(1.0, 1.0, 1.0) }
     ])?
+}
+
+test "an object without a color has no color number in the 3MF model" {
+    let xml = model_with_one_color()?
     assert xml.contains("<object id=\"2\" name=\"a\" type=\"model\"><mesh>")
+}
+
+test "an object with a color has the number of its color in the 3MF model" {
+    let xml = model_with_one_color()?
     assert xml.contains("<object id=\"3\" name=\"b\" type=\"model\" pid=\"1\" pindex=\"0\"><mesh>")
+}
+
+test "the list of the colors in the 3MF model has a color in capital letters" {
+    let xml = model_with_one_color()?
     assert xml.contains("<basematerials id=\"1\"><base name=\"#C9A54A\" displaycolor=\"#C9A54A\"/></basematerials>")
+}
+
+test "the 3MF model builds each object" {
+    let xml = model_with_one_color()?
     assert xml.contains("<build><item objectid=\"2\"/><item objectid=\"3\"/></build>")
 }
 
 priv fn block_object(color: str) -> Object { Object { name: "a", color: color.clone(), mesh: block_mesh(1.0, 1.0, 1.0) } }
 
-test "two colored parts have different color numbers, and with no color there is no list" {
-    let xml = model_xml([block_object("#000001"), block_object(""), block_object("#000002")])?
+/// The model with two objects of different colors, and an object without a color between them.
+priv fn model_with_two_colors() -> str fails { Error } {
+    model_xml([block_object("#000001"), block_object(""), block_object("#000002")])?
+}
+
+test "the list of the colors in the 3MF model has the colors in the order of the objects" {
+    let xml = model_with_two_colors()?
     assert xml.contains("<base name=\"#000001\" displaycolor=\"#000001\"/><base name=\"#000002\" displaycolor=\"#000002\"/>")
+}
+
+test "the first object with a color has the color number 0 in the 3MF model" {
+    let xml = model_with_two_colors()?
     assert xml.contains("<object id=\"2\" name=\"a\" type=\"model\" pid=\"1\" pindex=\"0\">")
+}
+
+test "the second object with a color has the color number 1 in the 3MF model" {
+    let xml = model_with_two_colors()?
     assert xml.contains("<object id=\"4\" name=\"a\" type=\"model\" pid=\"1\" pindex=\"1\">")
+}
+
+test "the 3MF model has no list of colors if no object has a color" {
     assert !model_xml([block_object("")])?.contains("basematerials")
 }
 
-test "a mesh in the file has its points and its triangles" {
+/// The XML text of a mesh with 4 points and 2 triangles.
+priv fn model_mesh() -> str {
     let xml = ""
     push_mesh(mut xml, Mesh { points: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0], triangles: [0, 1, 2, 3, 2, 1] })
+    xml
+}
+
+test "a mesh in the 3MF model starts with its points" {
+    let xml = model_mesh()
     assert xml.starts_with("<mesh><vertices><vertex x=\"0\" y=\"1\" z=\"2\"/><vertex x=\"3\" y=\"4\" z=\"5\"/>")
+}
+
+test "a mesh in the 3MF model has its triangles after its last point" {
+    let xml = model_mesh()
     assert xml.contains("<vertex x=\"9\" y=\"10\" z=\"11\"/></vertices><triangles>")
+}
+
+test "a mesh in the 3MF model ends with the point numbers of its triangles" {
+    let xml = model_mesh()
     assert xml.ends_with("<triangles><triangle v1=\"0\" v2=\"1\" v3=\"2\"/><triangle v1=\"3\" v2=\"2\" v3=\"1\"/></triangles></mesh>")
 }
 
-test "a name can have each character" {
+test "the name of a 3MF object can have the characters of XML and a new line" {
     assert attribute("a <b> & \"c\"\n") == "a &lt;b&gt; &amp; &quot;c&quot;&#10;"
 }
 
-test "a vertex has 6 decimals and no zeros at the end" {
+test "the name of a 3MF object can have a tab and a carriage return" { assert attribute("a\tb\rc") == "a&#9;b&#13;c" }
+
+test "a point in the 3MF model has 6 decimals and no zeros at the end" {
     let xml = ""
     push_vertex(mut xml, 1.0, -0.1234567, 20.5)
     assert xml == "<vertex x=\"1\" y=\"-0.123457\" z=\"20.5\"/>"

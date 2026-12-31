@@ -41,29 +41,106 @@ priv fn Engraver.go(mut e: Engraver, code: str, speed: f64, to: (f64, f64), z: f
 
 priv fn two(value: f64) -> str { std.text.fmt_f64_fixed_ties_even(value, 2) }
 
-test "the code for a triangle" {
+/// The lines of the G-code.
+priv fn gcode_lines(e: Engraver) -> Vec<str> { std.text.split(e.gcode, "\n") }
+
+test "the G-code for a triangle goes to its first point, along its sides, and back to the first point" {
     let e = Engraver { cut_speed: 25.0 }
     e.engrave_polygon([(0.0, 0.0), (4.0, 0.0), (0.0, 3.125)])
-    e.engrave_polygon([])
-    let lines = std.text.split(e.gcode, "\n")
+    let lines = gcode_lines(e)
     assert lines == [
         "G90", "G21", "G0 F300.00 X0.00 Y0.00 Z1.00", "G1 F25.00 X0.00 Y0.00 Z-0.50", "G1 F25.00 X4.00 Y0.00 Z-0.50",
         "G1 F25.00 X0.00 Y3.12 Z-0.50", "G1 F25.00 X0.00 Y0.00 Z-0.50", "G1 F25.00 X0.00 Y0.00 Z1.00", "",
     ]
 }
 
-test "the outlines of a shape go from the left to the right" {
+test "an outline without points adds nothing to the G-code" {
+    let e = Engraver {}
+    e.engrave_polygon([])
+    assert e.gcode == "G90\nG21\n"
+}
+
+/// The lines of the G-code for one point at (2, 5), after the two lines at its start.
+priv fn gcode_of_point(mut e: Engraver) -> Vec<str> {
+    e.engrave_polygon([(2.0, 5.0)])
+    gcode_lines(e)[2..].to_vec()
+}
+
+test "the G-code has the usual speeds and heights if the caller gives none" {
+    let e = Engraver {}
+    let cut = "G1 F100.00 X2.00 Y5.00 Z-0.50"
+    assert gcode_of_point(mut e) == ["G0 F300.00 X2.00 Y5.00 Z1.00", cut.clone(), cut, "G1 F100.00 X2.00 Y5.00 Z1.00", ""]
+}
+
+test "move_speed is the speed of the G-code to an outline" {
+    let e = Engraver { move_speed: 450.0 }
+    assert gcode_of_point(mut e)[0] == "G0 F450.00 X2.00 Y5.00 Z1.00"
+}
+
+test "cut_speed is the speed of the G-code for a cut" {
+    let e = Engraver { cut_speed: 60.0 }
+    assert gcode_of_point(mut e)[1] == "G1 F60.00 X2.00 Y5.00 Z-0.50"
+}
+
+test "float_z is the height of the G-code before and after an outline" {
+    let e = Engraver { float_z: 2.5 }
+    let lines = gcode_of_point(mut e)
+    assert lines[0] == "G0 F300.00 X2.00 Y5.00 Z2.50" && lines[3] == "G1 F100.00 X2.00 Y5.00 Z2.50"
+}
+
+test "cut_z is the height of the G-code for a cut" {
+    let e = Engraver { cut_z: -1.25 }
+    assert gcode_of_point(mut e)[1] == "G1 F100.00 X2.00 Y5.00 Z-1.25"
+}
+
+test "a change of cut_z between two outlines changes only the G-code of the second outline" {
+    let e = Engraver {}
+    e.engrave_polygon([(2.0, 5.0)])
+    e.cut_z = -0.8
+    e.engrave_polygon([(2.0, 5.0)])
+    let lines = gcode_lines(e)
+    assert lines[3] == "G1 F100.00 X2.00 Y5.00 Z-0.50" && lines[7] == "G1 F100.00 X2.00 Y5.00 Z-0.80"
+}
+
+test "the G-code starts with the text that the caller gives" {
+    let e = Engraver { gcode: "G20\n" }
+    e.engrave_polygon([(2.0, 5.0)])
+    assert e.gcode.starts_with("G20\nG0 F300.00 X2.00 Y5.00 Z1.00\n")
+}
+
+test "an Engraver has the speeds 300 and 100 if the caller gives none" {
+    let e = Engraver {}
+    assert e.move_speed == 300.0 && e.cut_speed == 100.0
+}
+
+test "an Engraver has the heights 1 and -0.5 if the caller gives none" {
+    let e = Engraver {}
+    assert e.float_z == 1.0 && e.cut_z == -0.5
+}
+
+/// The first line of the G-code for each of three squares of 2 mm at x = 9, 0, and 5.
+priv fn gcode_starts() -> Vec<str> needs { Kernel } fails { Error } {
+    let a = square(2.0, 2.0)?.translate(x: 9.0)?.add(square(2.0, 2.0)?)?.add(square(2.0, 2.0)?.translate(x: 5.0)?)?
+    let e = Engraver {}
+    e.engrave_shape(a)?
+    [l.clone() for l in std.text.split(e.gcode, "\n") if l.starts_with("G0")]
+}
+
+test "engrave_shape goes one time to each outline of the shape" {
     provide { Kernel.Mesh } {
-        let a = square(2.0, 2.0)?.translate(x: 9.0)?.add(square(2.0, 2.0)?)?.add(square(2.0, 2.0)?.translate(x: 5.0)?)?
-        let e = Engraver {}
-        assert e.move_speed == 300.0 && e.cut_speed == 100.0 && e.float_z == 1.0 && e.cut_z == -0.5
-        e.engrave_shape(a)?
-        let starts = [l.clone() for l in std.text.split(e.gcode, "\n") if l.starts_with("G0")]
+        let starts = gcode_starts()?
         assert starts.len() == 3
+    }
+}
+
+test "engrave_shape goes to the outlines from the left to the right" {
+    provide { Kernel.Mesh } {
+        let starts = gcode_starts()?
         // an outline can start at each of its corners
         for (i, low, high) in [(0u64, "X0.00", "X2.00"), (1, "X5.00", "X7.00"), (2, "X9.00", "X11.00")] {
             assert starts[i].contains(low) || starts[i].contains(high)
         }
-        assert least_x([(3.0, 0.0), (1.0, 9.0), (2.0, -4.0)]) == 1.0
     }
 }
+
+test "least_x gives the smallest x of the points" { assert least_x([(3.0, 0.0), (1.0, 9.0), (2.0, -4.0)]) == 1.0 }

@@ -1,7 +1,7 @@
 /// Turn a solid to a direction.
 namespace badbloodcad
 
-const ORIGIN: (f64, f64, f64) = (0.0, 0.0, 0.0)
+priv const ORIGIN: (f64, f64, f64) = (0.0, 0.0, 0.0)
 
 @derive(Copy)
 pub struct Orient {
@@ -51,8 +51,12 @@ priv fn is_rotation(m: [f64; 12]) -> bool {
 }
 
 test "the default frame along +z turns nothing" {
-    let m = frame((0.0, 0.0, 5.0), Orient { origin: (1.0, 2.0, 3.0) })?
+    let m = frame((0.0, 0.0, 5.0), Orient {})?
     assert m[0] == 1.0 && m[5] == 1.0 && m[10] == 1.0
+}
+
+test "the last column of a frame is its origin" {
+    let m = frame((0.0, 0.0, 5.0), Orient { origin: (1.0, 2.0, 3.0) })?
     assert m[3] == 1.0 && m[7] == 2.0 && m[11] == 3.0
 }
 
@@ -61,24 +65,57 @@ test "the frame is a rotation for each direction" (seed: u64, mut t: std.Tape) {
     assert is_rotation(frame(v, Orient {})?)
 }
 
-test "a direction with no length, or parallel to x_axis, is an error" {
-    assert (try frame((0.0, 0.0, 0.0), Orient {})) is .Err(_)
-    assert (try frame((1.0, 0.0, 0.0), Orient { x_axis: .Some((2.0, 0.0, 0.0)) })) is .Err(_)
+test "a direction with no length has no frame" { assert refused_because(try frame((0.0, 0.0, 0.0), Orient {})) == "orient: the direction has no length, or it is parallel to x_axis" }
+
+test "a direction that is parallel to x_axis has no frame" {
+    assert refused_because(try frame((1.0, 0.0, 0.0), Orient { x_axis: .Some((2.0, 0.0, 0.0)) })) == "orient: the direction has no length, or it is parallel to x_axis"
 }
 
-priv fn check_orient() needs { Kernel } fails { Error } {
-    let post = cube(2.0, 4.0, 10.0)?.translate(x: -1.0, y: -2.0)?
-    // +z of the post goes to +x. Its x axis goes to z, and its y axis goes to -y, which gives the same box
-    assert is_box(post.orient((1.0, 0.0, 0.0), origin: (5.0, 6.0, 7.0))?.bounds()?, [5.0, 4.0, 6.0, 15.0, 8.0, 8.0])
-    assert is_box(post.orient((-3.0, 0.0, 0.0))?.bounds()?, [-10.0, -2.0, -1.0, 0.0, 2.0, 1.0])
-    // with an x axis: the side of 2 mm goes along y, and the side of 4 mm along z
-    assert is_box(post.orient((1.0, 0.0, 0.0), x_axis: .Some((0.0, 1.0, 0.0)))?.bounds()?, [0.0, -1.0, -2.0, 10.0, 1.0, 2.0])
-    assert near(post.orient((1.0, 2.0, 2.0))?.volume()?, 80.0)
+/// A post of 2 x 4 x 10 mm that stands on (0, 0, 0).
+priv fn oriented_post() -> Solid needs { Kernel } fails { Error } { cube(2.0, 4.0, 10.0)?.translate(x: -1.0, y: -2.0)? }
+
+test "orient puts +z of a solid along the direction and its origin at the point in the exact kernel" {
+    provide { Kernel.Exact } {
+        // the x axis of the post goes to z, and its y axis goes to -y, which gives the same box
+        assert is_box(oriented_post()?.orient((1.0, 0.0, 0.0), origin: (5.0, 6.0, 7.0))?.bounds()?, [5.0, 4.0, 6.0, 15.0, 8.0, 8.0])
+    }
 }
 
-test "orient puts +z of the solid along the direction" {
-    provide { Kernel.Exact } { check_orient()? }
-    provide { Kernel.Mesh } { check_orient()? }
+test "orient puts +z of a solid along the direction and its origin at the point in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        // the x axis of the post goes to z, and its y axis goes to -y, which gives the same box
+        assert is_box(oriented_post()?.orient((1.0, 0.0, 0.0), origin: (5.0, 6.0, 7.0))?.bounds()?, [5.0, 4.0, 6.0, 15.0, 8.0, 8.0])
+    }
+}
+
+test "orient keeps the origin of a solid if the caller gives no point in the exact kernel" {
+    provide { Kernel.Exact } { assert is_box(oriented_post()?.orient((-3.0, 0.0, 0.0))?.bounds()?, [-10.0, -2.0, -1.0, 0.0, 2.0, 1.0]) }
+}
+
+test "orient keeps the origin of a solid if the caller gives no point in the mesh kernel" {
+    provide { Kernel.Mesh } { assert is_box(oriented_post()?.orient((-3.0, 0.0, 0.0))?.bounds()?, [-10.0, -2.0, -1.0, 0.0, 2.0, 1.0]) }
+}
+
+test "orient turns the x axis of a solid to x_axis in the exact kernel" {
+    provide { Kernel.Exact } {
+        // the side of 2 mm goes along y, and the side of 4 mm along z
+        assert is_box(oriented_post()?.orient((1.0, 0.0, 0.0), x_axis: .Some((0.0, 1.0, 0.0)))?.bounds()?, [0.0, -1.0, -2.0, 10.0, 1.0, 2.0])
+    }
+}
+
+test "orient turns the x axis of a solid to x_axis in the mesh kernel" {
+    provide { Kernel.Mesh } {
+        // the side of 2 mm goes along y, and the side of 4 mm along z
+        assert is_box(oriented_post()?.orient((1.0, 0.0, 0.0), x_axis: .Some((0.0, 1.0, 0.0)))?.bounds()?, [0.0, -1.0, -2.0, 10.0, 1.0, 2.0])
+    }
+}
+
+test "orient does not change the volume in the exact kernel" {
+    provide { Kernel.Exact } { assert near(oriented_post()?.orient((1.0, 2.0, 2.0))?.volume()?, 80.0) }
+}
+
+test "orient does not change the volume in the mesh kernel" {
+    provide { Kernel.Mesh } { assert near(oriented_post()?.orient((1.0, 2.0, 2.0))?.volume()?, 80.0) }
 }
 
 test "the frame of a sloped direction" {
@@ -88,19 +125,33 @@ test "the frame of a sloped direction" {
     for i in 0..12 { assert near(m[i], want[i]) }
 }
 
-test "the default x axis is the world x axis only for a direction near z" {
-    // the z part of the first direction is 0.89, and of the second 0.93
+test "the default x axis is the world z axis for a direction that is not near z" {
+    // the z part of the direction is 0.89
     assert near(frame((0.0, 0.5, 1.0), Orient {})?[0], 0.0)
-    assert near(frame((0.0, 0.4, 1.0), Orient {})?[0], 1.0)
-    assert near(frame((0.0, 0.4, -1.0), Orient {})?[0], 1.0)
 }
 
-test "x goes as near to x_axis as it can" (seed: u64, mut t: std.Tape) {
+test "the default x axis is the world x axis for a direction near z" {
+    // the z part of the direction is 0.93
+    assert near(frame((0.0, 0.4, 1.0), Orient {})?[0], 1.0)
+}
+
+test "the default x axis is the world x axis for a direction near -z" { assert near(frame((0.0, 0.4, -1.0), Orient {})?[0], 1.0) }
+
+/// A random x_axis, and the frame of a random direction with it.
+priv fn oriented_by_tape(mut t: std.Tape) -> ((f64, f64, f64), [f64; 12]) fails { Error } {
     let v = (t.int_span(1, 50).to_f64(), t.int_span(-50, 50).to_f64(), t.int_span(-50, 50).to_f64())
     let w = (t.int_span(-50, -1).to_f64(), t.int_span(-50, 50).to_f64() + 0.5, t.int_span(-50, 50).to_f64())
-    let m = frame(v, Orient { x_axis: .Some(w) })?
-    assert is_rotation(m)
-    // x_axis has no part along y, and x points to the same side
+    (w, frame(v, Orient { x_axis: .Some(w) })?)
+}
+
+test "the frame is a rotation for each x_axis" (seed: u64, mut t: std.Tape) { assert is_rotation(oriented_by_tape(mut t)?.1) }
+
+test "x_axis has no part along the y axis of the frame" (seed: u64, mut t: std.Tape) {
+    let (w, m) = oriented_by_tape(mut t)?
     assert std.f64.abs(w.0 * m[1] + w.1 * m[5] + w.2 * m[9]) < 1e-9
+}
+
+test "the x axis of the frame points to the same side as x_axis" (seed: u64, mut t: std.Tape) {
+    let (w, m) = oriented_by_tape(mut t)?
     assert w.0 * m[0] + w.1 * m[4] + w.2 * m[8] > 0.0
 }
