@@ -100,7 +100,7 @@ class Calls:
 
 
 def reach():
-    calls = Calls((*PACKAGES, 'parity'))
+    calls = Calls(PACKAGES)
     all_reached = calls.reached([t for texts in calls.tests.values() for t in texts])
     for path in sorted(set(calls.file.values())):
         here = calls.reached(calls.tests.get(path, []))

@@ -94,6 +94,6 @@ test "a block with a side of 0 is an error in the exact kernel" {
     provide { Kernel.Exact } { assert refused_because(try cube(0.0, 1.0, 1.0)) == "cube: Standard_DomainError" }
 }
 
-test "a block with a side of 0 is a solid with the volume 0 in the mesh kernel, as in badcad" {
+test "a block with a side of 0 is a solid with the volume 0 in the mesh kernel" {
     provide { Kernel.Mesh } { assert cube(0.0, 1.0, 1.0)?.volume()? == 0.0 }
 }

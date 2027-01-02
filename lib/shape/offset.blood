@@ -144,7 +144,7 @@ test "a flat offset keeps a corner of 45 degrees sharp in the exact kernel" {
     }
 }
 
-// as in badcad, a corner longer than 2 times the distance becomes flat
+// a corner longer than 2 times the distance becomes flat
 test "a flat offset makes a corner of 45 degrees flat in the mesh kernel if the caller gives no limit" {
     provide { Kernel.Mesh } {
         let flat = offset_sharp_end(OffsetOptions {})?

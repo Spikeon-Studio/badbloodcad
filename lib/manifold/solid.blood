@@ -1,7 +1,7 @@
 /// The solids of Manifold.
 namespace badbloodcad
 
-/// The segments of a circle, if the caller gives no number. This is the value of badcad.
+/// The segments of a circle, if the caller gives no number.
 priv const SEGMENTS: i32 = 64
 
 priv fn segments_of(n: u32) -> i32 { if n > 0 { n.to_i32() } else { SEGMENTS } }

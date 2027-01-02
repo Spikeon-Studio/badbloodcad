@@ -1,4 +1,4 @@
-/// The cone. The names and the default values are those of badcad.
+/// The cone.
 namespace badbloodcad
 
 /// `r1` has priority over `d1`, and `r2` over `d2`. The end 1 is at the bottom.

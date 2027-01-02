@@ -12,8 +12,8 @@ priv struct Camera {
     priv distance: f64
 }
 
-/// The camera of badcad for Python: the angles are those of the function `view_init` of matplotlib, in degrees. The distance is also that
-/// of matplotlib, so the picture has a small perspective.
+/// The camera at the angles `elev` (up from the plane xy) and `azim` (around the z axis, from +x), in degrees. The distance is 18.18 times half
+/// of the longest side of the box, so the picture has a small perspective.
 priv fn camera_at(b: Bounds, elev: f64, azim: f64) -> Camera {
     let (e, a) = (elev * std.f64.PI / 180.0, azim * std.f64.PI / 180.0)
     let back = (std.f64.cos(e) * std.f64.cos(a), std.f64.cos(e) * std.f64.sin(a), std.f64.sin(e))

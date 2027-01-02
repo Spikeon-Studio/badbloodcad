@@ -1,4 +1,4 @@
-/// The ball, and the radius of the round solids. The names and the default values are those of badcad.
+/// The ball, and the radius of the round solids.
 namespace badbloodcad
 
 /// `r` has priority over `d`.

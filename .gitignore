@@ -3,7 +3,7 @@ vendor/
 *.a
 *.o
 
-# The outputs of the tests and the parity check
+# The outputs of the tests
 out/
 .blood/
 __pycache__/

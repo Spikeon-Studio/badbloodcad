@@ -31,7 +31,7 @@ struct Ctx {
     Shapes table;
     std::map<uint32_t, Tags> tags;   // the names of the faces of a shape, by the number of the shape
     // The largest distance (mm) and angle (radians) between a mesh and the true surface, and the largest distance between
-    // a line and its curve. These are the values of badcad.
+    // a line and its curve.
     double linear = 0.01, angular = 0.1, curve = 0.005;
     std::string error, bytes;
     std::vector<double> points;      // the points of the last result, for bc_take_arrays

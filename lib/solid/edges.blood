@@ -1,4 +1,4 @@
-/// The edges of an exact solid. Python has the same names.
+/// The edges of an exact solid. A mesh has no edges.
 namespace badbloodcad
 
 priv const NO_NAMES: (str, str) = ("", "")

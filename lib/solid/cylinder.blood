@@ -1,4 +1,4 @@
-/// The cylinder. The names and the default values are those of badcad.
+/// The cylinder.
 namespace badbloodcad
 
 /// `r` has priority over `d`. `segments` is only for the mesh kernel (0: 64 segments).
