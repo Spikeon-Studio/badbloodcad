@@ -31,7 +31,7 @@ An end of an edge, from [`Edge.ends`](Edge.ends.md).
 
 ## Face
 
-A face of an exact solid. [`Solid.faces`](Solid.faces.md) and [`Solid.faces_at`](Solid.faces_at.md) give the faces, and [`Solid.draft`](Solid.draft.md) uses them.
+A face of an exact solid. [`Solid.faces`](Solid.faces.md) and [`Solid.faces_at`](Solid.faces_at.md) give the faces, and [`Solid.draft`](Solid.draft.md) uses them. [`Shape.faces`](Shape.faces.md) gives the faces of a flat shape at a place in space.
 
 ## FaceForm
 

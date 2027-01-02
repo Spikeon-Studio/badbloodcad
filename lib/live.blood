@@ -145,6 +145,21 @@ pub layer Live: Kernel needs { Engine, Occt, Manifold } {
     fn draft(a: Solid, degrees: f64, faces: Vec<Face>, pull: (f64, f64, f64), still: ((f64, f64, f64), (f64, f64, f64))) -> Solid fails { Error } {
         std.sync.Mutex.with(table) { mut t => solid_draft(mut t, a, degrees, faces, [pull, still.0, still.1])? }
     }
+    fn shape_faces(a: Shape, place: [f64; 12]) -> Vec<Face> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_faces(t, a, place)? }
+    }
+    fn extrude_face(f: Face, by: (f64, f64, f64)) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => face_prism(mut t, f, by)? }
+    }
+    fn extrude_face_arc(f: Face, arc: ((f64, f64, f64), (f64, f64, f64), (f64, f64, f64))) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => face_arc(mut t, f, arc)? }
+    }
+    fn twist(a: Shape, h: f64, degrees: f64) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => shape_twist(mut t, a, h, degrees)? }
+    }
+    fn split_by_faces(a: Solid, faces: Vec<Face>) -> Vec<Solid> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => split_by_faces(mut t, a, faces)? }
+    }
 
     fn loft(rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, stitch: Stitch) -> Solid fails { Error } {
         std.sync.Mutex.with(table) { mut t => loft_rings(mut t, rings, heights, stitch)? }

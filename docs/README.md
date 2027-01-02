@@ -48,6 +48,7 @@ An exact solid can become a mesh. This occurs if a function makes only a mesh, o
 | Function | Description |
 | --- | --- |
 | [`Shape.extrude`](Shape.extrude.md) | Extrude a flat shape up from z = 0 to the height `h`. |
+| [`Shape.extrude_twisted`](Shape.extrude_twisted.md) | Extrude a flat shape that turns while it goes up, and keep the solid exact. |
 | [`Shape.extrude_to`](Shape.extrude_to.md) | Extrude a flat shape to a different flat shape at the height `h`. |
 | [`Shape.extrude_edges`](Shape.extrude_edges.md) | Extrude a flat shape, and make the edges at the top and at the bottom round or sloped. |
 | [`Shape.revolve`](Shape.revolve.md) | Revolve a flat shape about the y axis. |
@@ -60,6 +61,8 @@ An exact solid can become a mesh. This occurs if a function makes only a mesh, o
 | [`ruled_loft`](ruled_loft.md) | Make an exact solid through polygons that have the same number of points. |
 | [`loft_faces`](loft_faces.md) | Make an exact solid through the true curves of flat shapes. |
 | [`sweep`](sweep.md) | Move a flat shape along a path, and make the solid that it fills. |
+| [`Face.extrude`](Face.extrude.md) | Move a face along a vector, and make the solid that it fills. |
+| [`Face.extrude_along_arc`](Face.extrude_along_arc.md) | Move a face along an arc with no turn, and make the solid that it fills. |
 
 ### Join, cut, and divide solids
 
@@ -76,6 +79,7 @@ An exact solid can become a mesh. This occurs if a function makes only a mesh, o
 | [`fuse_all`](fuse_all.md) | Join exact solids one after the other, with a check of each step. |
 | [`Solid.split`](Solid.split.md) | Divide a solid with a different solid. |
 | [`Solid.split_by_plane`](Solid.split_by_plane.md) | Divide a solid with a plane. |
+| [`Solid.split_by_faces`](Solid.split_by_faces.md) | Divide a solid with faces. |
 | [`Solid.trim_by_plane`](Solid.trim_by_plane.md) | Keep the part of a solid that is on one side of a plane. |
 | [`Solid.minkowski_sum`](Solid.minkowski_sum.md) | Make a solid larger by the form of a different solid. |
 | [`Solid.minkowski_difference`](Solid.minkowski_difference.md) | Make a solid smaller by the form of a different solid. |
@@ -111,6 +115,7 @@ An exact solid can become a mesh. This occurs if a function makes only a mesh, o
 | Function | Description |
 | --- | --- |
 | [`Solid.faces`](Solid.faces.md) | Get the faces of an exact solid. |
+| [`Shape.faces`](Shape.faces.md) | Get the faces of a flat shape at a place in space. |
 | [`Solid.faces_at`](Solid.faces_at.md) | Get the two faces that meet at an edge. |
 | [`Face.form`](Face.form.md) | Get the form of a face: flat, a cylinder, or a different form. |
 | [`Face.normal`](Face.normal.md) | Get the direction that is square to a face at a point. |

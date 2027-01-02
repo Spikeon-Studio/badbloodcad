@@ -1,0 +1,210 @@
+/// Flat shapes at a place in space: to split a solid, and to make a solid that goes along any direction.
+namespace badbloodcad
+
+priv const IN_PLACE: [f64; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+
+/// The faces of an exact flat shape at a place in space. `place` is the matrix that puts the shape there: 3 rows of
+/// 4 numbers.
+pub fn Shape.faces(a: Shape, place: [f64; 12] = IN_PLACE) -> Vec<Face> needs { Kernel } fails { Error } { Kernel.shape_faces(a, place)? }
+
+/// The solid that the face fills when it moves along this vector (mm).
+pub fn Face.extrude(f: Face, by: (f64, f64, f64)) -> Solid needs { Kernel } fails { Error } { Kernel.extrude_face(f, by)? }
+
+/// The solid that the face fills when it moves along an arc, and does not turn. The arc goes from `start` through `middle`
+/// to `end`. Only the direction of the arc is important: the face starts at its own place.
+pub fn Face.extrude_along_arc(f: Face, start: (f64, f64, f64), middle: (f64, f64, f64), end: (f64, f64, f64)) -> Solid needs { Kernel } fails { Error } {
+    Kernel.extrude_face_arc(f, (start, middle, end))?
+}
+
+/// The parts that the faces divide the solid into. A face can be larger than the solid, and a face that does not go
+/// through the full solid does not divide it.
+pub fn Solid.split_by_faces(a: Solid, faces: Vec<Face>) -> Vec<Solid> needs { Kernel } fails { Error } { Kernel.split_by_faces(a, faces)? }
+
+/// A wall of 40 x 40 mm that stands at this x, with its center at y = z = 0.
+priv fn space_wall(x: f64) -> Vec<Face> needs { Kernel } fails { Error } {
+    square(40.0, 40.0, center: true)?.faces([0.0, 0.0, 1.0, x, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])?
+}
+
+/// The volumes of the solids, from the smallest to the largest.
+priv fn space_volumes(parts: Vec<Solid>) -> Vec<f64> needs { Kernel } fails { Error } {
+    let out = [p.volume()? for p in parts]
+    out.sort()
+    out
+}
+
+test "a flat shape has one face for each of its parts" {
+    provide { Kernel.Exact } {
+        let a = square(2.0, 2.0)?
+        assert a.add(a.translate(x: 5.0)?)?.faces()?.len() == 2
+    }
+}
+
+test "the face of a flat shape is in the xy plane if the caller gives no matrix" {
+    provide { Kernel.Exact } {
+        let assert .Flat { at, direction } = square(2.0, 2.0)?.faces()?[0].form()?
+        assert near(at.2, 0.0) && near(std.f64.abs(direction.2), 1.0)
+    }
+}
+
+test "the matrix moves the face of a flat shape to its place" {
+    provide { Kernel.Exact } {
+        let assert .Flat { at, direction } = space_wall(3.0)?[0].form()?
+        assert near(at.0, 3.0) && near(std.f64.abs(direction.0), 1.0)
+    }
+}
+
+test "a face goes along a vector that is square to it" {
+    provide { Kernel.Exact } {
+        let bar = space_wall(3.0)?[0].extrude((5.0, 0.0, 0.0))?
+        assert is_box(bar.bounds()?, [3.0, -20.0, -20.0, 8.0, 20.0, 20.0])
+    }
+}
+
+test "a face that goes along a sloped vector keeps its area" {
+    provide { Kernel.Exact } {
+        let lean = square(2.0, 3.0)?.faces()?[0].extrude((4.0, 0.0, 5.0))?
+        assert near(lean.volume()?, 30.0) && is_box(lean.bounds()?, [0.0, 0.0, 0.0, 6.0, 3.0, 5.0])
+    }
+}
+
+test "a face that goes down has a volume above 0" {
+    provide { Kernel.Exact } { assert near(square(2.0, 3.0)?.faces()?[0].extrude((0.0, 0.0, -5.0))?.volume()?, 30.0) }
+}
+
+test "a face with a hole keeps the hole" {
+    provide { Kernel.Exact } {
+        let ring = square(4.0, 4.0, center: true)?.cut(square(2.0, 2.0, center: true)?)?
+        assert near(ring.faces()?[0].extrude((0.0, 0.0, 2.0))?.volume()?, 24.0)
+    }
+}
+
+test "the solid from a face is exact" {
+    provide { Kernel.Exact } { assert circle(r: 2.0)?.faces()?[0].extrude((0.0, 1.0, 2.0))?.is_exact()? }
+}
+
+test "a face of a solid can also go along a vector" {
+    provide { Kernel.Exact } {
+        for f in cube(2.0, 3.0, 4.0)?.faces()? {
+            let assert .Flat { at, direction } = f.form()?
+            if near(direction.2, 1.0) { assert near(f.extrude((0.0, 0.0, 10.0))?.volume()?, 60.0) && near(at.2, 4.0) }
+        }
+    }
+}
+
+test "each face of a block gives a volume above 0 in both directions" {
+    provide { Kernel.Exact } {
+        let sum: f64 = 0.0
+        for f in cube(2.0, 3.0, 4.0)?.faces()? {
+            let assert .Flat { at: _, direction } = f.form()?
+            for way in [5.0f64, -5.0] {
+                let v = f.extrude((direction.0 * way, direction.1 * way, direction.2 * way))?.volume()?
+                assert v > 0.0
+                sum += v
+            }
+        }
+        assert near(sum, 520.0)
+    }
+}
+
+test "a face can not go along a vector in its plane" {
+    provide { Kernel.Exact } {
+        assert refused_because(try square(2.0, 3.0)?.faces()?[0].extrude((1.0, 0.0, 0.0))) == "extrude_face: the vector is parallel to the face, or it has no length"
+    }
+}
+
+test "a wall divides a block into two parts" {
+    provide { Kernel.Exact } {
+        let v = space_volumes(cube(10.0, 10.0, 10.0)?.split_by_faces(space_wall(3.0)?)?)?
+        assert v.len() == 2 && near(v[0], 300.0) && near(v[1], 700.0)
+    }
+}
+
+test "two walls that cross divide a block into four parts" {
+    provide { Kernel.Exact } {
+        let walls = space_wall(3.0)?
+        for f in square(40.0, 40.0, center: true)?.faces([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0])? { walls.push(f) }
+        let v = space_volumes(cube(10.0, 10.0, 10.0)?.split_by_faces(walls)?)?
+        assert v.len() == 4 && near(v[0], 150.0) && near(v[3], 350.0)
+    }
+}
+
+test "the parts of a split touch with no gap" {
+    provide { Kernel.Exact } {
+        let parts = cube(10.0, 10.0, 10.0)?.split_by_faces(space_wall(3.0)?)?
+        assert near(union(parts)?.volume()?, 1000.0)
+    }
+}
+
+test "a wall that does not go through the full solid does not divide it" {
+    provide { Kernel.Exact } {
+        let half = square(4.0, 4.0)?.faces([0.0, 0.0, 1.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])?
+        assert cube(10.0, 10.0, 10.0)?.split_by_faces(half)?.len() == 1
+    }
+}
+
+test "a wall outside the solid does not divide it" {
+    provide { Kernel.Exact } { assert near(cube(10.0, 10.0, 10.0)?.split_by_faces(space_wall(30.0)?)?[0].volume()?, 1000.0) }
+}
+
+test "a split by no faces gives the same solid" {
+    provide { Kernel.Exact } { let a = cube(1.0, 1.0, 1.0)?; assert a.split_by_faces([])? == [a] }
+}
+
+test "the faces keep their names in a split" {
+    provide { Kernel.Exact } {
+        let a = draft_block()?.tag("plate")?.add(cylinder(h: 10.0, d: 4.0)?.tag("post")?.translate(x: 5.0, y: 5.0, z: 10.0)?)?
+        for part in a.split_by_faces(space_wall(5.0)?)? { assert !part.edges(between: ("plate", "post"))?.is_empty() }
+    }
+}
+
+/// The face of 2 x 3 mm at x = y = 0 that goes 10 mm along x, on an arc that is 2 mm higher in the middle.
+priv fn space_arch() -> Solid needs { Kernel } fails { Error } {
+    let face = square(2.0, 3.0)?.faces([0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])?[0]
+    face.extrude_along_arc((0.0, 0.0, 0.0), (5.0, 0.0, 2.0), (10.0, 0.0, 0.0))?
+}
+
+test "a face that goes along an arc does not turn" {
+    provide { Kernel.Exact } { assert is_box(space_arch()?.bounds()?, [0.0, 0.0, 0.0, 10.0, 2.0, 5.0]) }
+}
+
+test "a face that goes along an arc has the volume of its area and the distance" {
+    provide { Kernel.Exact } { assert std.f64.abs(space_arch()?.volume()? - 60.0) < 1e-4 }
+}
+
+test "the solid along an arc is exact" { provide { Kernel.Exact } { assert space_arch()?.is_exact()? } }
+
+test "a face keeps its hole along an arc" {
+    provide { Kernel.Exact } {
+        let ring = square(4.0, 4.0, center: true)?.cut(square(2.0, 2.0, center: true)?)?
+        let face = ring.faces([0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])?[0]
+        let tube = face.extrude_along_arc((0.0, 0.0, 0.0), (5.0, 0.0, 2.0), (10.0, 0.0, 0.0))?
+        assert std.f64.abs(tube.volume()? - 120.0) < 1e-4
+    }
+}
+
+test "the two opposite faces of a block give the same volume along an arc" {
+    provide { Kernel.Exact } {
+        let volumes: Vec<f64> = []
+        for f in cube(4.0, 2.0, 3.0)?.faces()? {
+            if std.f64.abs(f.normal((2.0, 1.0, 1.5))?.0) < 0.5 { continue }
+            volumes.push(f.extrude_along_arc((0.0, 0.0, 0.0), (5.0, 0.0, 2.0), (10.0, 0.0, 0.0))?.volume()?)
+        }
+        assert volumes.len() == 2
+        for v in volumes { assert std.f64.abs(v - 60.0) < 1e-4 }
+    }
+}
+
+test "the place of the arc has no effect on the solid" {
+    provide { Kernel.Exact } {
+        let face = square(2.0, 3.0)?.faces([0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])?[0]
+        let arch = face.extrude_along_arc((1.0, 7.0, 4.0), (6.0, 7.0, 6.0), (11.0, 7.0, 4.0))?
+        assert is_box(arch.bounds()?, [0.0, 0.0, 0.0, 10.0, 2.0, 5.0])
+    }
+}
+
+test "an arc needs three points that are not in one line" {
+    provide { Kernel.Exact } {
+        let face = square(2.0, 3.0)?.faces()?[0]
+        assert refused_because(try face.extrude_along_arc((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, 2.0))) == "extrude_along_arc: the three points are in one line"
+    }
+}

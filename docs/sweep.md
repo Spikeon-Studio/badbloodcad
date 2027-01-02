@@ -60,5 +60,6 @@ let tube = badbloodcad.sweep(wall, [(0.0, 0.0, 0.0), (0.0, 0.0, 20.0), (15.0, 0.
 - [`Shape.extrude`](Shape.extrude.md): Extrude a flat shape up from z = 0 to the height `h`.
 - [`Shape.revolve`](Shape.revolve.md): Revolve a flat shape about the y axis.
 - [`loft`](loft.md): Make one solid through many flat shapes at different heights.
+- [`Face.extrude_along_arc`](Face.extrude_along_arc.md): Move a face along an arc with no turn, and make the solid that it fills.
 
 [All functions](README.md)
