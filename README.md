@@ -53,7 +53,7 @@ Make the development image:
 docker build -t badbloodcad:dev container
 ```
 
-Make the native libraries. The first run compiles OCCT. It takes about 6 minutes on a computer with 32 processors, and about 30 minutes on a computer with 4:
+Make the native libraries. The script downloads OCCT, Manifold, and FreeType as one compiled file of 30 MB, and compiles the shim. This takes about 2 minutes:
 
 ```bash
 container/native.sh
@@ -71,6 +71,12 @@ If you change a file in `lib/shim`, make only the shim again:
 container/native.sh shim
 ```
 
+If you change how `container/native.Dockerfile` compiles OCCT, Manifold, or FreeType, the script compiles them on your computer. This takes about 6 minutes on a computer with 32 processors, and about 30 minutes on a computer with 4. Then publish the new file, and commit `container/native.sha256`:
+
+```bash
+container/publish.sh
+```
+
 ## Test
 
 Each test is in the same file as its code. It examines one behavior, and its name tells the behavior. While you change a file, run only the tests of that file and of its direct callers:
@@ -85,10 +91,18 @@ When the work is complete, run all the checks one time:
 container/run.sh 'blood check && blood lint && blood test badbloodcad --all-reaching'
 ```
 
+GitHub runs these checks, the memory checker, and the check of the documentation on each pull request and on `main`. See `.github/workflows/checks.yml`.
+
 Run the tests with the memory checker:
 
 ```bash
 container/run.sh 'blood test badbloodcad --all-reaching --asan'
+```
+
+If you change a public function, also change its page in `docs`. This command finds a page that does not agree with the source, and a link that goes to nothing:
+
+```bash
+python3 tools/docs.py
 ```
 
 Find code that the tests do not examine:
@@ -128,7 +142,7 @@ NEAR=1 python3 tools/gaps.py parameters 9999 lib/solid/
 | `lib/occt`, `lib/manifold` | The calls to the native libraries |
 | `lib/shim` | The C functions for OCCT and FreeType |
 | `docs` | One page for each function |
-| `tools` | The search for code that the tests do not examine |
+| `tools` | The check of the documentation, and the search for code that the tests do not examine |
 | `container` | The development image and the native libraries |
 
 ## License

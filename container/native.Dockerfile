@@ -1,5 +1,7 @@
 # The native libraries of badbloodcad: OCCT, Manifold, and the shim.
 # Ubuntu 24.04 is the oldest system that badbloodcad supports, so the libraries come from there.
+# KERNELS is `compiled` to compile OCCT, Manifold, and FreeType, or `downloaded` to use the published file.
+ARG KERNELS=compiled
 FROM ubuntu:24.04 AS tools
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     ca-certificates git cmake ninja-build g++ python3 >/dev/null && rm -rf /var/lib/apt/lists/*
@@ -54,15 +56,29 @@ RUN set -eu; git clone -q --depth 1 -b $FREETYPE https://github.com/freetype/fre
     strip --strip-debug /out/lib/libbadbloodcad_freetype.a; ranlib /out/lib/libbadbloodcad_freetype.a; \
     cp -r /opt/freetype/include/freetype2 /out/include/; cp docs/FTL.TXT /out/LICENSE.freetype
 
+# `native.sh` makes the name of the published file from all the text before this line.
+FROM scratch AS compiled
+COPY --from=manifold /out /
+COPY --from=freetype /out /
+COPY --from=occt /out/lib /lib
+COPY --from=occt /out/include /include
+COPY --from=occt /out/LICENSE_LGPL_21.txt /out/OCCT_LGPL_EXCEPTION.txt /
+
+# The same files, from the GitHub release `native`. `publish.sh` puts them there.
+FROM tools AS unpack
+ARG FILE SUM
+ADD --checksum=sha256:$SUM https://github.com/Spikeon-Studio/badbloodcad/releases/download/native/$FILE /native.tar.xz
+RUN python3 -m tarfile -e /native.tar.xz /out
+FROM scratch AS downloaded
+COPY --from=unpack /out /
+
+FROM ${KERNELS} AS source
+
 FROM scratch AS kernels
-COPY --from=manifold /out/lib /out/LICENSE.manifold /lib/
-COPY --from=freetype /out/lib /out/LICENSE.freetype /lib/
-COPY --from=occt /out/lib /out/LICENSE_LGPL_21.txt /out/OCCT_LGPL_EXCEPTION.txt /lib/
+COPY --from=source /lib /LICENSE.manifold /LICENSE.freetype /LICENSE_LGPL_21.txt /OCCT_LGPL_EXCEPTION.txt /lib/
 
 FROM tools AS shim-build
-COPY --from=occt /out/include/opencascade /usr/include/opencascade
-COPY --from=manifold /out/include/manifold /usr/include/manifold
-COPY --from=freetype /out/include/freetype2 /usr/include/freetype2
+COPY --from=source /include /usr/include
 COPY shim /shim
 RUN set -eu; mkdir -p /out/lib /o; cd /shim; \
     ls *.cpp | xargs -P 16 -I F g++ -std=c++17 -O2 -fPIC -Wall -Wno-deprecated-declarations -I/usr/include/opencascade \
