@@ -2,6 +2,7 @@
 #include "ctx.hpp"
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRep_Tool.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <GeomAPI_PointsToBSpline.hxx>
@@ -9,7 +10,9 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_HSequence.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
+#include <ShapeExtend_WireData.hxx>
 #include <ShapeFix_Wire.hxx>
+#include <TopLoc_Location.hxx>
 #include <gp_Circ.hxx>
 
 #include <cmath>
@@ -73,13 +76,34 @@ static TopoDS_Edge edge_of(int kind, const double *v) {
 
 using Edges = occ::handle<NCollection_HSequence<TopoDS_Shape>>;
 
+static occ::handle<Geom_Curve> curve_of(const TopoDS_Shape &edge) {
+    TopLoc_Location at;
+    double a, b;
+    return BRep_Tool::Curve(TopoDS::Edge(edge), at, a, b);
+}
+
+// The edges of the wire, with the first one of `edges` at the start. OCCT starts a wire at an edge that depends on the
+// rounding of the numbers, and a loft joins the edges of two wires by their place. The wire has copies of the edges, but
+// each copy has the curve of its edge.
+static occ::handle<ShapeExtend_WireData> in_order(const TopoDS_Wire &wire, const Edges &edges) {
+    const occ::handle<ShapeExtend_WireData> data = new ShapeExtend_WireData(wire);
+    const int n = data->NbEdges();
+    for (int i = 1; i <= edges->Length(); i++)
+        for (int k = 1; k <= n; k++) {
+            if (curve_of(data->Edge(k)) != curve_of(edges->Value(i))) continue;
+            if (k > 1) data->SetLast(k - 1);
+            return data;
+        }
+    return data;
+}
+
 // Join the edges, and add each closed wire to `wires`.
 static void close_wires(const Edges &edges, double gap, Shapes &wires) {
     if (edges->IsEmpty()) return;
     const Edges found = ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, gap, false);
     for (int i = 1; i <= found->Length(); i++) {
         ShapeFix_Wire fix;
-        fix.Load(TopoDS::Wire(found->Value(i)));
+        fix.Load(in_order(TopoDS::Wire(found->Value(i)), edges));
         fix.SetPrecision(gap);
         fix.FixConnected(gap);
         fix.FixClosed(gap);

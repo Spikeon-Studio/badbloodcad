@@ -9,7 +9,8 @@ pub struct Joined {
 }
 
 /// A shape from curves that make closed outlines, in any order. An outline inside another outline is a hole. An outline
-/// that does not close is not in the shape. Only for the exact kernel.
+/// that does not close is not in the shape. The first curve of an outline is its first edge: see `same_edges` of
+/// `loft_faces`. Only for the exact kernel.
 pub fn curves_shape(curves: Vec<Curve>, options: Joined = Joined {}) -> Shape needs { Kernel } fails { Error } {
     Kernel.curves([curves.clone()], options.join, options.largest)?
 }
@@ -105,4 +106,36 @@ test "curves_shape needs the exact kernel" {
     provide { Kernel.Mesh } {
         assert refused_because(try curves_shape([.Circle((0.0, 0.0), 1.0)])) == "curves_shape: this function needs the exact kernel"
     }
+}
+
+/// The curves of a rectangle with round corners of 3.6 mm, from its lower left corner.
+priv fn curves_round_box(x0: f64, x1: f64, y0: f64, y1: f64) -> Vec<Curve> {
+    let (r, d) = (3.6f64, 3.6 * (1.0 - std.f64.sqrt(0.5)))
+    [
+        .Through((x0, y0 + r), (x0 + d, y0 + d), (x0 + r, y0)), .Line((x0 + r, y0), (x1 - r, y0)),
+        .Through((x1 - r, y0), (x1 - d, y0 + d), (x1, y0 + r)), .Line((x1, y0 + r), (x1, y1 - r)),
+        .Through((x1, y1 - r), (x1 - d, y1 - d), (x1 - r, y1)), .Line((x1 - r, y1), (x0 + r, y1)),
+        .Through((x0 + r, y1), (x0 + d, y1 - d), (x0, y1 - r)), .Line((x0, y1 - r), (x0, y0 + r)),
+    ]
+}
+
+/// The volume of a loft of 1 mm between two equal round rectangles. The second outline starts `turn` curves later.
+priv fn curves_loft(x: f64, turn: u64) -> f64 needs { Kernel } fails { Error } {
+    let curves = curves_round_box(x, x + 7.4, -28.0, 52.0)
+    let turned = [curves[(k + turn) % curves.len()].clone() for k in 0..curves.len()]
+    loft_faces([curves_shape(curves)?, curves_shape(turned)?], [0.0, 1.0], ruled: true, same_edges: true)?.volume()?
+}
+
+/// The volume of a loft of 1 mm between two round rectangles from x to x + 7.4. The second one is longer.
+priv fn curves_step(x: f64) -> f64 needs { Kernel } fails { Error } {
+    let shapes = [curves_shape(curves_round_box(x, x + 7.4, a, b))? for (a, b) in [(-12.0f64, 11.6f64), (-14.2, 13.8), (-23.2, 20.0), (-28.0, 24.9), (-28.0, 52.0)]]
+    loft_faces(shapes, [0.0, 1.0, 2.0, 3.0, 4.0], ruled: true, same_edges: true)?.volume()?
+}
+
+test "the first curve of an outline is its first edge at each place" {
+    provide { Kernel.Exact } { for x in [0.0f64, 10.1, 55.4] { assert near(curves_step(x)?, curves_step(-62.8)?) } }
+}
+
+test "an outline that starts at a different curve has a different first edge" {
+    provide { Kernel.Exact } { assert curves_loft(-62.8, 2)? < 0.9 * curves_loft(-62.8, 0)? }
 }
