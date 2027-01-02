@@ -9,6 +9,8 @@ enum Match {
     AS_THEY_ARE = 0,    // edge i goes to edge i, and OCCT changes nothing
     BY_OCCT = 1,        // OCCT divides the wires until they have the same edges
     BY_CORNERS = 2,     // first give a corner very small edges, where edges of the other wire end in it
+    BY_DIRECTION = 3,   // as BY_OCCT, but two corners of a wire never get the same corner of a different wire
+    CORNERS_OR_DIRECTION = 4,    // BY_CORNERS, or BY_DIRECTION if the corners do not give the wires the same count of edges
 };
 
 // The same wires with the same count of edges (BY_CORNERS).

@@ -5,6 +5,8 @@ namespace badbloodcad
 priv const AS_THEY_ARE: i32 = 0
 priv const BY_OCCT: i32 = 1
 priv const BY_CORNERS: i32 = 2
+priv const BY_DIRECTION: i32 = 3
+priv const CORNERS_OR_DIRECTION: i32 = 4
 
 priv fn exact_loft(mut t: Table, rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, pairs: i32) -> Solid needs { Occt } fails { Error } {
     let points: Vec<f64> = []
@@ -38,8 +40,12 @@ priv fn loft_mesh(rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, stitch: Stitch
     Mesh { points, triangles }
 }
 
+/// In the exact kernel, the result is a mesh only if OCCT can not find the pairs of edges. A shape like an L can cause this.
 priv fn loft_rings(mut t: Table, rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, stitch: Stitch) -> Solid needs { Engine, Occt, Manifold } fails { Error } {
-    if Engine.is_exact() { return exact_loft(mut t, rings, heights, BY_OCCT)? }
+    if Engine.is_exact() {
+        // not BY_OCCT: it can fail, or give a wrong volume with no error, if two points go to the same corner
+        if (try exact_loft(mut t, rings, heights, BY_DIRECTION)) is .Ok(s) { return s }
+    }
     let m = man_of(loft_mesh(rings, heights, stitch))?
     add_solid(mut t, .None, .Some(m))
 }

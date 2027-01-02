@@ -29,7 +29,7 @@ priv fn bands_between(a: Shape, low: Level, high: Level, profile: (f64) -> (f64,
     let work: Vec<(Level, Level, u32)> = [(low, high, 0)]
     while (try work.pop()) is .Ok((x, y, depth)) {
         let why = "OCCT gave a wrong volume"
-        match try Kernel.loft_faces([x.shape, y.shape], [x.z, y.z], LoftFaces { ruled: true, limit }) {
+        match try Kernel.loft_faces([x.shape, y.shape], [x.z, y.z], LoftFaces { ruled: true, by_corners: true, limit }) {
             .Ok(s) => {
                 let volume = s.volume()?
                 if volume >= 0.98 * least_volume(x, y) - 1e-6 && volume <= 1.02 * band_volume(x, y) + 1e-6 {

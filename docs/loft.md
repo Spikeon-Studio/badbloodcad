@@ -21,7 +21,7 @@ Give the options as named arguments, or give one `Loft`.
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `stitch` | [`Stitch`](types.md#stitch) | `.Arc` | The method that joins the points of two outlines. Only the mesh kernel uses it. |
+| `stitch` | [`Stitch`](types.md#stitch) | `.Arc` | The method that joins the points of two outlines. It has an effect only if the result is a mesh. |
 
 ## Result
 
@@ -29,7 +29,7 @@ The solid.
 
 ## Kernels
 
-- **Exact:** The solid is exact. `stitch` has no effect.
+- **Exact:** The solid is exact, and `stitch` has no effect. If OCCT can not find which edges of two outlines go together, the solid is a mesh, and [`is_exact`](Solid.is_exact.md) gives false. This can occur for an outline with a deep notch, for example a shape like an L.
 - **Mesh:** The solid is a mesh. `stitch` selects the method that joins the points.
 
 ## Errors
@@ -39,15 +39,13 @@ The solid.
 | `loft: give two or more outlines, and one height for each` | There are fewer than two shapes, or the two lists do not have the same length. |
 | `loft: the heights must increase` | A height is not more than the height before it. |
 | `loft: each shape must be one outline with no holes` | A shape is empty, has a hole, or has two or more parts. |
-| `loft: OCCT can not make the loft` | OCCT failed, in the exact kernel. This can occur for three or more outlines with different numbers of points. Use [`loft_faces`](loft_faces.md) for them. |
 
 ## Example
 
 ```rust
 let bottom = badbloodcad.square(20.0, 20.0, center: true)?
 let adapter = badbloodcad.loft([bottom, badbloodcad.circle(d: 10.0)?], [0.0, 15.0])?
-let middle = badbloodcad.square(10.0, 10.0, center: true)?
-let vase = badbloodcad.loft([bottom, middle, bottom], [0.0, 15.0, 30.0])?
+let vase = badbloodcad.loft([bottom, badbloodcad.circle(d: 10.0)?, bottom], [0.0, 15.0, 30.0])?
 ```
 
 ## See also

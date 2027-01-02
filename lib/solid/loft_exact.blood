@@ -3,8 +3,8 @@ namespace badbloodcad
 
 /// `ruled`: straight sides between two outlines. If not, the sides are smooth through all the outlines.
 /// `same_edges`: the outlines have the same edges in the same order, so OCCT must not divide them.
-/// `by_corners`: use this for more than two outlines if some of them lose an edge at a corner, as the insets of an outline
-/// do. Two outlines always use it. `limit`: the longest time (s) for OCCT, in a second process (0: no limit).
+/// `by_corners`: use this if some of the outlines lose an edge at a corner, as the insets of an outline do. Two outlines
+/// do not need it. `limit`: the longest time (s) for OCCT, in a second process (0: no limit).
 @derive(Copy)
 pub struct LoftFaces {
     pub ruled: bool = false
@@ -124,6 +124,40 @@ test "a loft through true curves refuses a shape with a hole" {
     provide { Kernel.Exact } {
         let (outline, inner) = loft_outlines()?
         assert refused_because(try loft_faces([outline.cut(inner)?, inner], [0.0, 1.0])) == "loft_faces: each shape of a loft must be one outline with no holes"
+    }
+}
+
+/// A loft of 15 mm from a square of 20 mm to a circle of 10 mm that is not in its center.
+priv fn loft_to_moved_circle(by_corners: bool) -> Solid needs { Kernel } fails { Error } {
+    let c = circle(d: 10.0)?.translate(x: 3.0, y: 2.0)?
+    loft_faces([square(20.0, 20.0, center: true)?, c], [0.0, 15.0], ruled: true, by_corners: by_corners)?
+}
+
+test "a loft from a square to a true circle is an exact solid with a closed mesh" {
+    provide { Kernel.Exact } {
+        let s = loft_to_moved_circle(false)?
+        assert s.is_exact()? && s.mesh()?.is_closed()
+    }
+}
+
+test "a loft from a square to a true circle has the volume between its outlines" {
+    provide { Kernel.Exact } {
+        let v = loft_to_moved_circle(false)?.volume()?
+        // the smallest volume is that of a part of a pyramid, and the largest one uses the mean of the areas
+        assert v > cone_volume(15.0, 400.0, disc_area(5.0)) && v < 7.5 * (400.0 + disc_area(5.0))
+    }
+}
+
+test "a loft with by_corners refuses a square and a circle, because no corner goes away" {
+    provide { Kernel.Exact } {
+        assert refused_because(try loft_to_moved_circle(true)) == "loft_faces: the outlines of the loft do not match"
+    }
+}
+
+test "a loft through true curves from a shape like an L to a circle is an error" {
+    provide { Kernel.Exact } {
+        let ell = polygon([(0.0, 0.0), (20.0, 0.0), (20.0, 5.0), (5.0, 5.0), (5.0, 20.0), (0.0, 20.0)])?
+        assert refused_because(try loft_faces([ell, circle(d: 10.0)?], [0.0, 10.0])) == "loft_faces: OCCT can not make the loft"
     }
 }
 

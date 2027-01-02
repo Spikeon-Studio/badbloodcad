@@ -5,14 +5,40 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepFill_CompatibleWires.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
+#include <NCollection_Sequence.hxx>
 #include <gp_GTrsf.hxx>
 
+// The wires with the same edges (BY_DIRECTION). OCCT divides each wire in the directions of the corners of the other wires.
+// If a corner is near that place, OCCT uses the corner and does not divide the edge. In ThruSections, "near" is 10 % of the
+// edge. Then two corners of a circle can get the same corner of a square, and OCCT fails or gives a wrong volume.
+static Wires divided(const Wires &wires) {
+    NCollection_Sequence<TopoDS_Shape> all;
+    for (auto &w : wires) all.Append(w);
+    BRepFill_CompatibleWires op(all);
+    op.SetPercent(1e-5);    // a part of the edge, not a percentage
+    op.Perform();
+    if (!op.IsDone()) throw std::runtime_error("OCCT can not make the loft");
+    Wires r;
+    for (auto &w : op.Shape()) r.push_back(TopoDS::Wire(w));
+    return r;
+}
+
 TopoDS_Shape loft(Wires wires, bool ruled, Match match) {
+    if (match == CORNERS_OR_DIRECTION) {
+        try {
+            wires = same_edges(wires);
+            match = BY_OCCT;
+        } catch (const std::runtime_error &) {    // the difference does not come from a lost corner
+            match = BY_DIRECTION;
+        }
+    }
     if (match == BY_CORNERS) wires = same_edges(std::move(wires));
+    if (match == BY_DIRECTION) wires = divided(wires);
     BRepOffsetAPI_ThruSections op(true, ruled);
     for (auto &w : wires) op.AddWire(w);
-    op.CheckCompatibility(match != AS_THEY_ARE);
+    op.CheckCompatibility(match == BY_OCCT || match == BY_CORNERS);
     op.Build();
     if (!op.IsDone()) throw std::runtime_error("OCCT can not make the loft");
     return op.Shape();

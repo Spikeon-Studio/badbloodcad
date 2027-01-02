@@ -226,7 +226,7 @@ The rule that tells which parts are inside, if the outlines of [`polygons`](poly
 
 ## Stitch
 
-The method that joins the points of two outlines in a [`loft`](loft.md) of the mesh kernel.
+The method that joins the points of two outlines in a [`loft`](loft.md) that is a mesh.
 
 | Value | Description |
 | --- | --- |
