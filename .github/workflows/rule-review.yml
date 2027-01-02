@@ -1,0 +1,126 @@
+# Claude compares the diff of each pull request with .github/review/rules.md. A break of a rule stops the check.
+name: Rule review
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: write
+
+concurrency:
+  group: rule-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  rule-review:
+    name: Rule review
+    runs-on: [self-hosted, Linux, ci]
+    timeout-minutes: 30
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Check the credential
+        env:
+          HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [ "$HAS_OAUTH" != "true" ] && [ "$HAS_KEY" != "true" ]; then
+            echo "::error::Set the repository secret CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) or ANTHROPIC_API_KEY."
+            exit 1
+          fi
+
+      - name: Check the documentation
+        id: guards
+        continue-on-error: true
+        run: python3 tools/docs.py 2>&1 | tee "$RUNNER_TEMP/guards.txt"; exit "${PIPESTATUS[0]}"
+
+      - name: Get the rules and the prompt of the base branch
+        id: prompt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 tools/rule_review.py --ci --base "$BASE_SHA" --head "$HEAD_SHA" --pr "$PR_NUMBER"
+          --repository "${{ github.repository }}" --guards "$RUNNER_TEMP/guards.txt"
+
+      - name: Review the diff against the rules
+        id: review
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN == '' && secrets.ANTHROPIC_API_KEY || '' }}
+          github_token: ${{ github.token }}
+          prompt: ${{ steps.prompt.outputs.prompt }}
+          claude_args: |
+            --model ${{ steps.prompt.outputs.model }}
+            --max-turns ${{ steps.prompt.outputs.max_turns }}
+            --allowedTools "${{ steps.prompt.outputs.tools }}"
+            --json-schema '${{ steps.prompt.outputs.schema }}'
+
+      - name: Give the verdict
+        if: always() && (steps.review.outcome != 'skipped' || steps.prompt.outputs.gaps != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RESULT: ${{ steps.review.outputs.structured_output || steps.prompt.outputs.gaps }}
+          CONCLUSION: ${{ steps.review.outputs.conclusion }}
+          GUARDS: ${{ steps.guards.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          fail=0
+          reviewed=1
+          if [ -z "$RESULT" ] || ! printf '%s' "$RESULT" | jq -e '.findings | type == "array"' >/dev/null; then
+            echo "::error::The review gave no structured output (conclusion: ${CONCLUSION:-none})."
+            RESULT='{"findings":[]}'
+            reviewed=0
+            fail=1
+          fi
+          count=$(printf '%s' "$RESULT" | jq '.findings | length')
+
+          marker='<!-- rule-review -->'
+          {
+            echo "$marker"
+            echo "## Rule review"
+            echo
+            if [ "$GUARDS" != "success" ]; then
+              echo "**The check of the documentation failed** (\`python3 tools/docs.py\`). Read the [run]($RUN_URL)."
+              echo
+            fi
+            if [ "$reviewed" -eq 0 ]; then
+              echo "**The review gave no result.** Claude did not review this diff. Read the log of the step \"Review the diff against the rules\" in the [run]($RUN_URL)."
+            elif [ "$count" -eq 0 ]; then
+              echo "The review found no break of a rule in this diff."
+            else
+              echo "The review found $count break(s) of a rule. Fix each one, or change the rule in \`.github/review/rules.md\` with the approval of the owner."
+              echo
+              echo "| Rule | Place | Finding | Fix |"
+              echo "|---|---|---|---|"
+              printf '%s' "$RESULT" | jq -r '.findings[] | "| `\(.rule)` | `\(.path)\(if .line then ":\(.line)" else "" end)` | \(.summary | gsub("\\|"; "\\\\|") | gsub("\n"; " ")) | \(.fix | gsub("\\|"; "\\\\|") | gsub("\n"; " ")) |"'
+            fi
+            echo
+            echo "Rules: \`.github/review/rules.md\` of the base branch. [Run]($RUN_URL)."
+          } > "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+          id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/summary.md" >/dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/summary.md" >/dev/null
+          fi
+
+          [ "$count" -eq 0 ] || { echo "::error::$count break(s) of a rule."; fail=1; }
+          [ "$GUARDS" = "success" ] || { echo "::error::The check of the documentation failed."; fail=1; }
+          exit "$fail"

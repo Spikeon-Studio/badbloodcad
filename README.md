@@ -98,6 +98,13 @@ Run the tests with the memory checker:
 container/run.sh 'blood test badbloodcad --all-reaching --asan'
 ```
 
+Claude also compares each pull request with the rules in `.github/review/rules.md` and comments on each break of a rule. See `.github/workflows/rule-review.yml`. The text of the pull request must have these sections:
+
+- `## Request`: the words of the person who asked for the change, and the number of the issue.
+- `## Removed`: one line for each function, test, or assertion that you delete, and for each test that you skip. Put the name in backticks and tell why.
+
+If you use Claude Code, the skill `rule-review` does the same review before a push, and a hook stops a push without it.
+
 If you change a public function, also change its page in `docs`. This command finds a page that does not agree with the source, and a link that goes to nothing:
 
 ```bash
@@ -141,7 +148,7 @@ NEAR=1 python3 tools/gaps.py parameters 9999 lib/solid/
 | `lib/occt`, `lib/manifold` | The calls to the native libraries |
 | `lib/shim` | The C functions for OCCT and FreeType |
 | `docs` | One page for each function |
-| `tools` | The check of the documentation, and the search for code that the tests do not examine |
+| `tools` | The check of the documentation, the rule review, and the search for code that the tests do not examine |
 | `container` | The development image and the native libraries |
 
 ## License

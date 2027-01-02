@@ -22,6 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - run: python3 tools/docs.py
+      - name: Test the tools of the rule review
+        run: python3 -m unittest discover -s tools
 
   test:
     name: ${{ matrix.name }}

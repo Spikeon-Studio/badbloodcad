@@ -7,3 +7,6 @@ vendor/
 out/
 .blood/
 __pycache__/
+
+# The work files of the rule review
+.rule-review/
