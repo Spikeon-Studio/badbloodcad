@@ -1,0 +1,61 @@
+/// An exact solid from a flat shape that turns while it goes up.
+namespace badbloodcad
+
+/// The shape goes up from z = 0 to the height h, and it turns around the z axis by `degrees` (counterclockwise, as you see
+/// it from +z). The result is exact. `extrude` with a twist makes a mesh.
+pub fn Shape.extrude_twisted(a: Shape, h: f64, degrees: f64) -> Solid needs { Kernel } fails { Error } { Kernel.twist(a, h, degrees)? }
+
+/// A bar with a section of 6 x 2 mm that turns by 90 degrees in 20 mm.
+priv fn twist_bar() -> Solid needs { Kernel } fails { Error } { square(6.0, 2.0, center: true)?.extrude_twisted(20.0, 90.0)? }
+
+test "an exact twist keeps the volume of the straight solid" {
+    provide { Kernel.Exact } { assert std.f64.abs(twist_bar()?.volume()? - 240.0) < 0.01 }
+}
+
+test "an exact twist is exact" { provide { Kernel.Exact } { assert twist_bar()?.is_exact()? } }
+
+test "an exact twist starts at z = 0 with the shape" {
+    provide { Kernel.Exact } { assert is_box(twist_bar()?.slice(1e-7)?.bounds()?, [-3.0, -1.0, 0.0, 3.0, 1.0, 0.0]) }
+}
+
+test "an exact twist has the full turn at its top" {
+    provide { Kernel.Exact } {
+        let b = twist_bar()?.slice(20.0 - 1e-7)?.bounds()?
+        assert std.f64.abs(b.x1 - 1.0) < 1e-4 && std.f64.abs(b.y1 - 3.0) < 1e-4
+    }
+}
+
+test "an exact twist turns counterclockwise if the angle is more than 0" {
+    provide { Kernel.Exact } {
+        let b = square(6.0, 2.0)?.extrude_twisted(20.0, 90.0)?.slice(20.0 - 1e-7)?.bounds()?
+        assert std.f64.abs(b.x0 + 2.0) < 1e-4 && std.f64.abs(b.y1 - 6.0) < 1e-4
+    }
+}
+
+test "an exact twist turns clockwise if the angle is less than 0" {
+    provide { Kernel.Exact } {
+        let b = square(6.0, 2.0)?.extrude_twisted(20.0, -90.0)?.slice(20.0 - 1e-7)?.bounds()?
+        assert std.f64.abs(b.x1 - 2.0) < 1e-4 && std.f64.abs(b.y0 + 6.0) < 1e-4
+    }
+}
+
+test "an exact twist with the angle 0 is the straight solid" {
+    provide { Kernel.Exact } {
+        let bar = square(6.0, 2.0)?.extrude_twisted(20.0, 0.0)?
+        assert is_box(bar.bounds()?, [0.0, 0.0, 0.0, 6.0, 2.0, 20.0]) && near(bar.volume()?, 240.0)
+    }
+}
+
+test "an exact twist keeps a hole of the shape" {
+    provide { Kernel.Exact } {
+        let ring = square(6.0, 6.0, center: true)?.cut(circle(r: 2.0)?)?
+        assert std.f64.abs(ring.extrude_twisted(10.0, 45.0)?.volume()? - 10.0 * (36.0 - 4.0 * std.f64.PI)) < 0.01
+    }
+}
+
+test "an exact twist makes one body from each part of the shape" {
+    provide { Kernel.Exact } {
+        let a = square(2.0, 2.0)?.translate(x: 3.0)?
+        assert a.add(a.translate(x: -8.0)?)?.extrude_twisted(10.0, 45.0)?.decompose()?.len() == 2
+    }
+}

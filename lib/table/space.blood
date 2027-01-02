@@ -1,0 +1,80 @@
+/// Faces at a place in space: from a flat shape, to a solid, and to split a solid.
+namespace badbloodcad
+
+priv fn shape_faces(t: Table, a: Shape, place: [f64; 12]) -> Vec<Face> needs { Engine, Occt } fails { Error } {
+    needs_exact("faces")?
+    let .Some(flat) = shape_at(t, a)?.occ else { fail Error { op: "faces", message: "the shape is not exact" } }
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    must(c, "faces", Occt.transform(c, flat, place, mut id))?
+    [Face { id: f } for f in occ_parts(c, id, FACES)?]
+}
+
+priv fn face_prism(mut t: Table, f: Face, by: (f64, f64, f64)) -> Solid needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    must(c, "extrude_face", Occt.face_prism(c, f.id, [by.0, by.1, by.2], mut id))?
+    if occ_volume(c, id)? < 1e-9 { fail Error { op: "extrude_face", message: "the vector is parallel to the face, or it has no length" } }
+    add_exact(mut t, id)
+}
+
+/// True if the parts have the volume of the solid, to 1 part in 100,000.
+priv fn same_volume(c: Ctx, solid: u32, parts: Vec<u32>) -> bool needs { Occt } fails { Error } {
+    let all = occ_volume(c, solid)?
+    let sum: f64 = 0.0
+    for p in parts { sum += occ_volume(c, p)? }
+    std.f64.abs(sum - all) <= 1e-5 * all
+}
+
+priv fn split_by_faces(mut t: Table, a: Solid, faces: Vec<Face>) -> Vec<Solid> needs { Occt } fails { Error } {
+    let solid = exact_at(t, a, "split_by_faces")?
+    if faces.is_empty() { return [a] }
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    must(c, "split_by_faces", Occt.split(c, solid, [f.id for f in faces], mut id))?
+    let parts = occ_parts(c, id, SOLIDS)?
+    if !is_valid(c, id)? || !same_volume(c, solid, parts)? {
+        fail Error { op: "split_by_faces", message: "OCCT gives no correct parts" }
+    }
+    [add_exact(mut t, p) for p in parts]
+}
+
+test "a mesh can not split by faces" {
+    provide { Kernel.Mesh } { assert refused_because(try cube(1.0, 1.0, 1.0)?.split_by_faces([])) == "split_by_faces: the solid is not exact" }
+}
+
+test "a flat shape of the mesh kernel has no faces" {
+    provide { Kernel.Mesh } { assert refused_because(try square(1.0, 1.0)?.faces()) == "faces: this function needs the exact kernel" }
+}
+
+test "a flat shape that is not exact has no faces" {
+    provide { Kernel.Exact } {
+        assert refused_because(try square(4.0, 4.0)?.offset(1.0, join: .Square)?.faces()) == "faces: the shape is not exact"
+    }
+}
+
+/// True if blocks of 10 x 10 mm with these heights have the volume of a cube of 10 mm.
+priv fn volumes_agree(heights: Vec<f64>) -> bool needs { Occt, Manifold } fails { Error } {
+    let m = open_table()
+    defer close_table(move m)
+    std.sync.Mutex.with(m) { mut t =>
+        let c = ctx_of(t)?
+        let all: u32 = 0
+        must(c, "cube", Occt.block(c, 10.0, 10.0, 10.0, mut all))?
+        let parts: Vec<u32> = []
+        for h in heights {
+            let id: u32 = 0
+            must(c, "cube", Occt.block(c, 10.0, 10.0, h, mut id))?
+            parts.push(id)
+        }
+        same_volume(c, all, parts)?
+    }
+}
+
+test "the parts of a split agree with the solid if their volumes are equal" {
+    provide { Occt, Manifold } { assert volumes_agree([4.0, 6.0])? }
+}
+
+test "the parts of a split do not agree with the solid if 2 mm3 are not there" {
+    provide { Occt, Manifold } { assert !volumes_agree([4.0, 5.98])? }
+}

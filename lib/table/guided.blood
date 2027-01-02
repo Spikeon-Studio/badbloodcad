@@ -1,0 +1,46 @@
+/// Exact solids from a shape that turns while it goes up, and from a face that goes along an arc.
+namespace badbloodcad
+
+/// The result of OCCT as a solid, if it is correct.
+priv fn add_guided(mut t: Table, c: Ctx, op: str, made: bool, id: u32) -> Solid needs { Occt } fails { Error } {
+    if !made { fail Error { op: op.clone(), message: "OCCT gives no solid" } }
+    let good = valid_or_repaired(c, op, id)?
+    add_exact(mut t, good)
+}
+
+priv fn face_arc(mut t: Table, f: Face, arc: ((f64, f64, f64), (f64, f64, f64), (f64, f64, f64))) -> Solid needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    let (a, b, e) = arc
+    let made = done(c, "extrude_along_arc", Occt.face_arc(c, f.id, [a.0, a.1, a.2, b.0, b.1, b.2, e.0, e.1, e.2], mut id))?
+    add_guided(mut t, c, "extrude_along_arc", made, id)?
+}
+
+priv fn shape_twist(mut t: Table, a: Shape, h: f64, degrees: f64) -> Solid needs { Engine, Occt } fails { Error } {
+    needs_exact("extrude_twisted")?
+    let .Some(flat) = shape_at(t, a)?.occ else { fail Error { op: "extrude_twisted", message: "the shape is not exact" } }
+    if !(h > 0.0) { fail Error { op: "extrude_twisted", message: "the height must be more than 0" } }
+    let c = ctx_of(t)?
+    let id: u32 = 0
+    let made = done(c, "extrude_twisted", Occt.twist(c, flat, h, degrees * std.f64.PI / 180.0, mut id))?
+    add_guided(mut t, c, "extrude_twisted", made, id)?
+}
+
+test "a shape of the mesh kernel can not make an exact twist" {
+    provide { Kernel.Mesh } {
+        assert refused_because(try square(1.0, 1.0)?.extrude_twisted(1.0, 10.0)) == "extrude_twisted: this function needs the exact kernel"
+    }
+}
+
+test "a shape that is not exact can not make an exact twist" {
+    provide { Kernel.Exact } {
+        let a = square(4.0, 4.0)?.offset(1.0, join: .Square)?
+        assert refused_because(try a.extrude_twisted(1.0, 10.0)) == "extrude_twisted: the shape is not exact"
+    }
+}
+
+test "an exact twist needs a height above 0" {
+    provide { Kernel.Exact } {
+        assert refused_because(try square(1.0, 1.0)?.extrude_twisted(0.0, 10.0)) == "extrude_twisted: the height must be more than 0"
+    }
+}

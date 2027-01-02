@@ -45,5 +45,6 @@ let halves = ball.split_by_plane(z: 1.0)?
 - [`Solid.trim_by_plane`](Solid.trim_by_plane.md): Keep the part of a solid that is on one side of a plane.
 - [`Solid.split`](Solid.split.md): Divide a solid with a different solid.
 - [`join_touching`](join_touching.md): Join solids that touch only on full faces.
+- [`Solid.split_by_faces`](Solid.split_by_faces.md): Divide a solid with faces.
 
 [All functions](README.md)

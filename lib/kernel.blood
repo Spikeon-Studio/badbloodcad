@@ -233,6 +233,13 @@ pub service Kernel {
     fn face_normal(f: Face, at: (f64, f64, f64)) -> (f64, f64, f64) fails { Error };
     /// `still`: a point and the normal of the plane where the faces do not move.
     fn draft(a: Solid, degrees: f64, faces: Vec<Face>, pull: (f64, f64, f64), still: ((f64, f64, f64), (f64, f64, f64))) -> Solid fails { Error };
+    /// The faces of an exact shape after a matrix: 3 rows of 4 numbers.
+    fn shape_faces(a: Shape, place: [f64; 12]) -> Vec<Face> fails { Error };
+    fn extrude_face(f: Face, by: (f64, f64, f64)) -> Solid fails { Error };
+    /// `arc`: the start, a point on the arc, and the end.
+    fn extrude_face_arc(f: Face, arc: ((f64, f64, f64), (f64, f64, f64), (f64, f64, f64))) -> Solid fails { Error };
+    fn twist(a: Shape, h: f64, degrees: f64) -> Solid fails { Error };
+    fn split_by_faces(a: Solid, faces: Vec<Face>) -> Vec<Solid> fails { Error };
     /// The edges with their middle at the height z.
     priv fn top_edges(a: Solid, z: f64) -> Vec<Edge> fails { Error };
     /// n points of the edge, with equal steps of its parameter.

@@ -49,5 +49,6 @@ let roof = badbloodcad.square(10.0, 10.0, center: true)?.extrude(6.0, scale_top:
 - [`Shape.extrude_to`](Shape.extrude_to.md): Extrude a flat shape to a different flat shape at the height `h`.
 - [`Shape.revolve`](Shape.revolve.md): Revolve a flat shape about the y axis.
 - [`loft`](loft.md): Make one solid through many flat shapes at different heights.
+- [`Shape.extrude_twisted`](Shape.extrude_twisted.md): Extrude a flat shape that turns while it goes up, and keep the solid exact.
 
 [All functions](README.md)
