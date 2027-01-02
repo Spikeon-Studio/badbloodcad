@@ -91,6 +91,21 @@ test "a face of a solid can also go along a vector" {
     }
 }
 
+test "each face of a block gives a volume above 0 in both directions" {
+    provide { Kernel.Exact } {
+        let sum: f64 = 0.0
+        for f in cube(2.0, 3.0, 4.0)?.faces()? {
+            let assert .Flat { at: _, direction } = f.form()?
+            for way in [5.0f64, -5.0] {
+                let v = f.extrude((direction.0 * way, direction.1 * way, direction.2 * way))?.volume()?
+                assert v > 0.0
+                sum += v
+            }
+        }
+        assert near(sum, 520.0)
+    }
+}
+
 test "a face can not go along a vector in its plane" {
     provide { Kernel.Exact } {
         assert refused_because(try square(2.0, 3.0)?.faces()?[0].extrude((1.0, 0.0, 0.0))) == "extrude_face: the vector is parallel to the face, or it has no length"
@@ -164,6 +179,18 @@ test "a face keeps its hole along an arc" {
         let face = ring.faces([0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])?[0]
         let tube = face.extrude_along_arc((0.0, 0.0, 0.0), (5.0, 0.0, 2.0), (10.0, 0.0, 0.0))?
         assert std.f64.abs(tube.volume()? - 120.0) < 1e-4
+    }
+}
+
+test "the two opposite faces of a block give the same volume along an arc" {
+    provide { Kernel.Exact } {
+        let volumes: Vec<f64> = []
+        for f in cube(4.0, 2.0, 3.0)?.faces()? {
+            if std.f64.abs(f.normal((2.0, 1.0, 1.5))?.0) < 0.5 { continue }
+            volumes.push(f.extrude_along_arc((0.0, 0.0, 0.0), (5.0, 0.0, 2.0), (10.0, 0.0, 0.0))?.volume()?)
+        }
+        assert volumes.len() == 2
+        for v in volumes { assert std.f64.abs(v - 60.0) < 1e-4 }
     }
 }
 

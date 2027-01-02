@@ -31,10 +31,9 @@ static TopoDS_Shape along(const TopoDS_Shape &faces, const TopoDS_Wire &path, bo
             pipe.Add(w);
             pipe.Build();
             if (!pipe.IsDone()) return {};
+            // a closed pipe is one shell, and a solid must close
             if (!pipe.MakeSolid() && !closed) return {};
-            TopoDS_Shape s = pipe.Shape();
-            if (volume(s) < 0) s.Reverse();    // the face pointed along the path
-            body = body.IsNull() ? s : BRepAlgoAPI_Cut(body, s).Shape();
+            body = body.IsNull() ? pipe.Shape() : BRepAlgoAPI_Cut(body, pipe.Shape()).Shape();
         }
         solids.push_back(body);
     }

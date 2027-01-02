@@ -9,9 +9,7 @@ extern "C" {
 // The solid that the face fills when it moves along the vector by (3 numbers).
 int32_t bc_face_prism(void *p, uint32_t f, const double *by, uint32_t *out) {
     return guard(p, [&](Ctx *c) {
-        TopoDS_Shape s = BRepPrimAPI_MakePrism(at(c, f), gp_Vec(by[0], by[1], by[2])).Shape();
-        if (volume(s) < 0) s.Reverse();    // the face pointed along the vector
-        return put(c, s, out);
+        return put(c, BRepPrimAPI_MakePrism(at(c, f), gp_Vec(by[0], by[1], by[2])).Shape(), out);
     });
 }
 
