@@ -15,7 +15,7 @@ priv fn solid_tag(mut t: Table, a: Solid, name: str) -> Solid needs { Occt } fai
     add_exact(mut t, id)
 }
 
-priv fn solid_edges(t: Table, a: Solid, between: (str, str), kind: EdgeKind) -> Vec<Edge> needs { Occt } fails { Error } {
+priv fn solid_edges(t: Table, a: Solid, between: (str, str), kind: EdgeKind, turn: f64) -> Vec<Edge> needs { Occt } fails { Error } {
     if between.0.is_empty() != between.1.is_empty() { fail Error { op: "edges", message: "give two names, or no name" } }
     let c = ctx_of(t)?
     let number: i32 = match kind {
@@ -26,7 +26,7 @@ priv fn solid_edges(t: Table, a: Solid, between: (str, str), kind: EdgeKind) -> 
     let first: u32 = 0
     let count: u64 = 0
     let (one, two) = (std.bytes.of_str(between.0), std.bytes.of_str(between.1))
-    must(c, "edges", Occt.edges(c, exact_at(t, a, "edges")?, one, two, number, mut first, mut count))?
+    must(c, "edges", Occt.edges(c, exact_at(t, a, "edges")?, one, two, number, turn * std.f64.PI / 180.0, mut first, mut count))?
     [Edge { id: first + i.to_u32() } for i in 0..count]
 }
 
@@ -35,6 +35,14 @@ priv fn edge_length(t: Table, e: Edge) -> f64 needs { Occt } fails { Error } {
     let n: f64 = 0.0
     must(c, "length", Occt.edge_length(c, e.id, mut n))?
     n
+}
+
+priv fn edge_ends(t: Table, e: Edge) -> (EdgeEnd, EdgeEnd) needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let v: Vec<f64> = Vec.filled(12, 0.0)
+    must(c, "ends", Occt.edge_ends(c, e.id, mut v.slice_mut(0, 12)))?
+    let ends = [EdgeEnd { at: (v[i], v[i + 1], v[i + 2]), direction: (v[i + 3], v[i + 4], v[i + 5]) } for i in [0u64, 6]]
+    (ends[0], ends[1])
 }
 
 priv fn edge_points(t: Table, e: Edge, step: f64) -> Vec<(f64, f64, f64)> needs { Occt } fails { Error } {
@@ -92,7 +100,7 @@ test "an empty name of a solid is an error" {
 }
 
 /// The number of edges between two faces of a cube with the name "a".
-priv fn edges_with_names(between: (str, str)) -> u64 needs { Kernel } fails { Error } { Kernel.edges(cube(1.0, 1.0, 1.0)?.tag("a")?, between, .Any)?.len() }
+priv fn edges_with_names(between: (str, str)) -> u64 needs { Kernel } fails { Error } { Kernel.edges(cube(1.0, 1.0, 1.0)?.tag("a")?, between, .Any, 0.0)?.len() }
 
 test "the kernel finds the edges between two faces with the names of the caller" {
     provide { Kernel.Exact } { assert edges_with_names(("a", "a"))? == 12 }
@@ -130,13 +138,17 @@ test "the points of each edge of a block go from one end of the edge to the othe
     }
 }
 
+test "an edge that the kernel did not give has no ends" {
+    provide { Kernel.Exact } { assert refused_because(try Edge { id: 999 }.ends()) == "ends: no shape with this number" }
+}
+
 test "an edge that the kernel did not give has no length" {
     provide { Kernel.Exact } { assert refused_because(try Edge { id: 999 }.length()) == "length: no shape with this number" }
 }
 
 /// A plate of 4 x 4 x 2 mm that lost a corner of 2 x 2 mm.
 priv fn edges_of_angle(kind: EdgeKind) -> u64 needs { Kernel } fails { Error } {
-    Kernel.edges(cube(4.0, 4.0, 2.0)?.cut(cube(2.0, 2.0, 9.0)?)?, ("", ""), kind)?.len()
+    Kernel.edges(cube(4.0, 4.0, 2.0)?.cut(cube(2.0, 2.0, 9.0)?)?, ("", ""), kind, 0.0)?.len()
 }
 
 test "an angle plate has 18 edges" { provide { Kernel.Exact } { assert edges_of_angle(.Any)? == 18 } }

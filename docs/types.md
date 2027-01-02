@@ -20,6 +20,29 @@ You can copy it, and use it only inside the block `provide` that made it.
 
 An edge of an exact solid. [`Solid.edges`](Solid.edges.md) gives the edges, and [`Solid.fillet`](Solid.fillet.md) and [`Solid.chamfer`](Solid.chamfer.md) use them.
 
+## EdgeEnd
+
+An end of an edge, from [`Edge.ends`](Edge.ends.md).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `at` | `(f64, f64, f64)` | The point (mm). |
+| `direction` | `(f64, f64, f64)` | The direction of the edge at this point, from the start of the edge to its end. The length is 1. |
+
+## Face
+
+A face of an exact solid. [`Solid.faces`](Solid.faces.md) and [`Solid.faces_at`](Solid.faces_at.md) give the faces, and [`Solid.draft`](Solid.draft.md) uses them.
+
+## FaceForm
+
+The form of a face, from [`Face.form`](Face.form.md).
+
+| Value | Description |
+| --- | --- |
+| `.Flat { at, direction }` | A flat face. `at` is a point of its plane. `direction` is square to the face, and it points away from the material. |
+| `.Cylinder { at, direction, radius }` | A part of a cylinder. `at` is a point of the axis, and `direction` is the direction of the axis. |
+| `.Other` | A different form, for example a cone or a ball. |
+
 ## Error
 
 The error of each function that can fail.

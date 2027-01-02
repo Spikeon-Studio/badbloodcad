@@ -19,7 +19,9 @@ enum { ANY = 0, CONVEX = 1, CONCAVE = 2 };
 // The normal of the face at a point on it, away from the material. A null vector: the surface has no normal there.
 static gp_Vec normal(const TopoDS_Face &f, const gp_Pnt &q) {
     double u, v;
-    GeomAPI_ProjectPointOnSurf(q, BRep_Tool::Surface(f)).LowerDistanceParameters(u, v);
+    const GeomAPI_ProjectPointOnSurf near(q, BRep_Tool::Surface(f));
+    if (near.NbPoints() == 0) return gp_Vec(0, 0, 0);
+    near.LowerDistanceParameters(u, v);
     gp_Pnt at;
     gp_Vec du, dv;
     BRepAdaptor_Surface(f).D1(u, v, at, du, dv);
@@ -39,8 +41,8 @@ static gp_Vec into(const TopoDS_Face &f, const gp_Pnt &q, const gp_Vec &along, c
     return d;
 }
 
-// CONVEX if the material is inside the angle, CONCAVE if not, and ANY for an edge with no angle.
-static int kind_of(const TopoDS_Edge &e, const TopoDS_Face &a, const TopoDS_Face &b) {
+// CONVEX if the material is inside the angle, CONCAVE if not, and ANY for an edge where the surface turns no more than `turn`.
+static int kind_of(const TopoDS_Edge &e, const TopoDS_Face &a, const TopoDS_Face &b, double turn) {
     const BRepAdaptor_Curve curve(e);
     gp_Pnt q;
     gp_Vec along;
@@ -48,7 +50,7 @@ static int kind_of(const TopoDS_Edge &e, const TopoDS_Face &a, const TopoDS_Face
     if (along.Magnitude() < 1e-12) return ANY;
     along.Normalize();
     const gp_Vec na = normal(a, q), nb = normal(b, q);
-    if (na.Magnitude() == 0 || nb.Magnitude() == 0 || na.Crossed(nb).Magnitude() < 1e-6) return ANY;
+    if (na.Magnitude() == 0 || nb.Magnitude() == 0 || na.Crossed(nb).Magnitude() < 1e-6 || na.Angle(nb) <= turn) return ANY;
     return na.Dot(into(b, q, along, nb)) < 0 ? CONVEX : CONCAVE;
 }
 
@@ -68,9 +70,10 @@ int32_t bc_tag(void *p, uint32_t a, const char *name, size_t n, uint32_t *out) {
 }
 
 // Put the edges with an angle, between two faces, in the table. They have the numbers first, first + 1, ... With two
-// names, an edge must have a face with each name. kind: ANY, CONVEX, or CONCAVE.
-int32_t bc_edges(void *p, uint32_t a, const char *one, size_t n_one, const char *two, size_t n_two, int32_t kind, uint32_t *first,
-                 uint64_t *count) {
+// names, an edge must have a face with each name. kind: ANY, CONVEX, or CONCAVE. turn: the surface turns more than this angle
+// (radians) at the edge.
+int32_t bc_edges(void *p, uint32_t a, const char *one, size_t n_one, const char *two, size_t n_two, int32_t kind, double turn,
+                 uint32_t *first, uint64_t *count) {
     return guard(p, [&](Ctx *c) {
         const TopoDS_Shape s = at(c, a);
         NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
@@ -95,7 +98,7 @@ int32_t bc_edges(void *p, uint32_t a, const char *one, size_t n_one, const char 
             const TopoDS_Edge e = TopoDS::Edge(edges.FindKey((int)i + 1));
             if (n_one + n_two && !(has(fa, na) && has(fb, nb)) && !(has(fb, na) && has(fa, nb))) continue;
             if (BRep_Tool::Degenerated(e)) continue;
-            const int is = kind_of(e, fa, fb);
+            const int is = kind_of(e, fa, fb, turn);
             if (is != ANY && (kind == ANY || kind == is)) found.push_back(e);
         }
         *first = (uint32_t)c->table.size();
@@ -105,11 +108,57 @@ int32_t bc_edges(void *p, uint32_t a, const char *one, size_t n_one, const char 
     });
 }
 
+// Put the faces that have the edge in the table. They have the numbers first, first + 1, ...
+int32_t bc_edge_faces(void *p, uint32_t a, uint32_t e, uint32_t *first, uint64_t *count) {
+    return guard(p, [&](Ctx *c) {
+        const TopoDS_Shape edge = at(c, e);
+        Shapes found;
+        for (auto &f : explore(at(c, a), TopAbs_FACE)) {
+            const Shapes mine = explore(f, TopAbs_EDGE);
+            if (std::any_of(mine.begin(), mine.end(), [&](const TopoDS_Shape &x) { return x.IsSame(edge); })) found.push_back(f);
+        }
+        *first = (uint32_t)c->table.size();
+        *count = found.size();
+        c->table.insert(c->table.end(), found.begin(), found.end());
+        return OK;
+    });
+}
+
+// v gets the normal of the face at the point q, away from the material. EMPTY: the surface has no normal there.
+int32_t bc_face_normal(void *p, uint32_t f, const double *q, double *v) {
+    return guard(p, [&](Ctx *c) -> int32_t {
+        const gp_Vec n = normal(TopoDS::Face(at(c, f)), gp_Pnt(q[0], q[1], q[2]));
+        if (n.Magnitude() == 0) return EMPTY;
+        v[0] = n.X(), v[1] = n.Y(), v[2] = n.Z();
+        return OK;
+    });
+}
+
 int32_t bc_edge_length(void *p, uint32_t e, double *out) {
     return guard(p, [&](Ctx *c) {
         GProp_GProps g;
         BRepGProp::LinearProperties(at(c, e), g);
         *out = g.Mass();
+        return OK;
+    });
+}
+
+// v gets 12 numbers: the point and the direction at the start of the edge, and then the same at its end. The direction is
+// 0, 0, 0 where the curve has no direction.
+int32_t bc_edge_ends(void *p, uint32_t e, double *v) {
+    return guard(p, [&](Ctx *c) {
+        const BRepAdaptor_Curve curve(TopoDS::Edge(at(c, e)));
+        const bool reversed = at(c, e).Orientation() == TopAbs_REVERSED;
+        const double first = curve.FirstParameter(), last = curve.LastParameter();
+        for (const double u : {reversed ? last : first, reversed ? first : last}) {
+            gp_Pnt q;
+            gp_Vec d;
+            curve.D1(u, q, d);
+            if (d.Magnitude() > 1e-12) d.Normalize();
+            else d = gp_Vec(0, 0, 0);
+            if (reversed) d.Reverse();
+            for (const double x : {q.X(), q.Y(), q.Z(), d.X(), d.Y(), d.Z()}) *v++ = x;
+        }
         return OK;
     });
 }

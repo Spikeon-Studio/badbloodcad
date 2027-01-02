@@ -1,0 +1,76 @@
+/// The faces of an exact solid, and their draft.
+namespace badbloodcad
+
+priv fn solid_faces(t: Table, a: Solid) -> Vec<Face> needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let first: u32 = 0
+    let count: u64 = 0
+    must(c, "faces", Occt.faces(c, exact_at(t, a, "faces")?, mut first, mut count))?
+    [Face { id: first + i.to_u32() } for i in 0..count]
+}
+
+priv fn faces_at(t: Table, a: Solid, e: Edge) -> Vec<Face> needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let first: u32 = 0
+    let count: u64 = 0
+    must(c, "faces_at", Occt.edge_faces(c, exact_at(t, a, "faces_at")?, e.id, mut first, mut count))?
+    [Face { id: first + i.to_u32() } for i in 0..count]
+}
+
+priv fn face_normal(t: Table, f: Face, at: (f64, f64, f64)) -> (f64, f64, f64) needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let v: Vec<f64> = Vec.filled(3, 0.0)
+    if !done(c, "normal", Occt.face_normal(c, f.id, [at.0, at.1, at.2], mut v.slice_mut(0, 3)))? {
+        fail Error { op: "normal", message: "the face has no direction at this point" }
+    }
+    (v[0], v[1], v[2])
+}
+
+priv fn face_form(t: Table, f: Face) -> FaceForm needs { Occt } fails { Error } {
+    let c = ctx_of(t)?
+    let kind: i32 = 0
+    let v: Vec<f64> = Vec.filled(7, 0.0)
+    must(c, "form", Occt.face_form(c, f.id, mut kind, mut v.slice_mut(0, 7)))?
+    let (at, direction) = ((v[0], v[1], v[2]), (v[3], v[4], v[5]))
+    match kind {
+        1 => .Flat { at, direction },
+        2 => .Cylinder { at, direction, radius: v[6] },
+        _ => .Other,
+    }
+}
+
+/// `by`: the direction of the pull, and a point and the normal of the plane where the faces do not move.
+priv fn solid_draft(mut t: Table, a: Solid, degrees: f64, faces: Vec<Face>, by: [(f64, f64, f64); 3]) -> Solid needs { Occt } fails { Error } {
+    let id: u32 = 0
+    let solid = exact_at(t, a, "draft")?
+    if faces.is_empty() { return a }
+    let c = ctx_of(t)?
+    let numbers: Vec<f64> = []
+    for v in by { push_all(mut numbers, [v.0, v.1, v.2]) }
+    let rc = Occt.draft(c, solid, [f.id for f in faces], degrees * std.f64.PI / 180.0, numbers, mut id)
+    if !done(c, "draft", rc)? || !is_valid(c, id)? {
+        fail Error { op: "draft", message: "OCCT can not lean the faces: the angle can be too large, or a face can have no edge to follow" }
+    }
+    add_exact(mut t, id)
+}
+
+test "a mesh has no faces" {
+    provide { Kernel.Mesh } { assert refused_because(try cube(1.0, 1.0, 1.0)?.faces()) == "faces: the solid is not exact" }
+}
+
+test "a mesh can not have a draft" {
+    provide { Kernel.Mesh } { assert refused_because(try cube(1.0, 1.0, 1.0)?.draft(5.0, [])) == "draft: the solid is not exact" }
+}
+
+test "a mesh has no faces at an edge" {
+    provide { Kernel.Mesh } { assert refused_because(try cube(1.0, 1.0, 1.0)?.faces_at(Edge { id: 0 })) == "faces_at: the solid is not exact" }
+}
+
+test "the tip of a cone has no direction" {
+    provide { Kernel.Exact } {
+        for f in conic(h: 5.0, r1: 5.0, r2: 0.0)?.faces()? {
+            if f.form()? is .Flat { .. } { continue }
+            assert refused_because(try f.normal((0.0, 0.0, 5.0))) == "normal: the face has no direction at this point"
+        }
+    }
+}

@@ -1,0 +1,224 @@
+/// The faces of an exact solid, and their draft: a lean that lets a part come out of a mold, or print with no support.
+namespace badbloodcad
+
+priv const DRAFT_PULL: (f64, f64, f64) = (0.0, 0.0, 1.0)
+priv const DRAFT_PLANE: Plane = Plane { z: 1.0 }
+
+/// `pull`: with an angle of more than 0, the part becomes thinner in this direction.
+/// `plane`: the faces keep their place where they go through this plane.
+@derive(Copy)
+pub struct Draft {
+    pub pull: (f64, f64, f64) = DRAFT_PULL
+    pub plane: Plane = DRAFT_PLANE
+}
+
+/// All the faces of the solid.
+pub fn Solid.faces(a: Solid) -> Vec<Face> needs { Kernel } fails { Error } { Kernel.faces(a)? }
+
+/// The surface of the face, to select the faces for `draft`.
+pub fn Face.form(f: Face) -> FaceForm needs { Kernel } fails { Error } { Kernel.face_form(f)? }
+
+/// The direction that is square to the face at this point, away from the material. The point must be on the face.
+pub fn Face.normal(f: Face, at: (f64, f64, f64)) -> (f64, f64, f64) needs { Kernel } fails { Error } { Kernel.face_normal(f, at)? }
+
+/// The two faces that meet at the edge. The edge must be an edge of this solid, if not the result has no faces.
+pub fn Solid.faces_at(a: Solid, edge: Edge) -> Vec<Face> needs { Kernel } fails { Error } { Kernel.faces_at(a, edge)? }
+
+/// Lean the faces by an angle.
+pub fn Solid.draft(a: Solid, degrees: f64, faces: Vec<Face>, by: Draft = Draft {}) -> Solid needs { Kernel } fails { Error } {
+    let n = unit((by.plane.x, by.plane.y, by.plane.z))?
+    let d = by.plane.offset
+    Kernel.draft(a, degrees, faces, unit(by.pull)?, ((n.0 * d, n.1 * d, n.2 * d), n))?
+}
+
+/// A block of 10 x 10 x 10 mm.
+priv fn draft_block() -> Solid needs { Kernel } fails { Error } { cube(10.0, 10.0, 10.0)? }
+
+/// The flat faces that stand up.
+priv fn draft_sides(a: Solid) -> Vec<Face> needs { Kernel } fails { Error } {
+    let out: Vec<Face> = []
+    for f in a.faces()? {
+        if f.form()? is .Flat { direction, .. } { if std.f64.abs(direction.2) < 0.5 { out.push(f) } }
+    }
+    out
+}
+
+/// The radius of each round face.
+priv fn draft_radii(a: Solid) -> Vec<f64> needs { Kernel } fails { Error } {
+    let out: Vec<f64> = []
+    for f in a.faces()? { if f.form()? is .Cylinder { radius, .. } { out.push(radius) } }
+    out
+}
+
+/// The round faces.
+priv fn draft_rounds(a: Solid) -> Vec<Face> needs { Kernel } fails { Error } {
+    let out: Vec<Face> = []
+    for f in a.faces()? { if f.form()? is .Cylinder { .. } { out.push(f) } }
+    out
+}
+
+/// How much a face with a lean of this angle moves in 10 mm.
+priv fn draft_shift(degrees: f64) -> f64 { 10.0 * std.f64.tan(degrees * std.f64.PI / 180.0) }
+
+/// The volume of a pyramid with a flat top, 10 mm high, between two squares.
+priv fn draft_pyramid(low: f64, high: f64) -> f64 { 10.0 / 3.0 * (low * low + low * high + high * high) }
+
+test "a block has 6 faces" { provide { Kernel.Exact } { assert draft_block()?.faces()?.len() == 6 } }
+
+test "the direction of each flat face of a block points away from its center" {
+    provide { Kernel.Exact } {
+        let away: u64 = 0
+        for f in draft_block()?.faces()? {
+            if f.form()? is .Flat { at, direction } {
+                if near((at.0 - 5.0) * direction.0 + (at.1 - 5.0) * direction.1 + (at.2 - 5.0) * direction.2, 5.0) { away += 1 }
+            }
+        }
+        assert away == 6
+    }
+}
+
+test "the flat face at the floor of a pocket points up" {
+    provide { Kernel.Exact } {
+        let cup = draft_block()?.cut(cube(4.0, 4.0, 4.0)?.translate(x: 3.0, y: 3.0, z: 6.0)?)?
+        let floors: u64 = 0
+        for f in cup.faces()? {
+            if f.form()? is .Flat { at, direction } { if near(at.2, 6.0) && near(direction.2, 1.0) { floors += 1 } }
+        }
+        assert floors == 1
+    }
+}
+
+test "the round face of a cylinder has its radius" {
+    provide { Kernel.Exact } {
+        let r = draft_radii(cylinder(h: 10.0, d: 8.0)?)?
+        assert r.len() == 1 && near(r[0], 4.0)
+    }
+}
+
+test "the round face of a cylinder has its axis" {
+    provide { Kernel.Exact } {
+        let round = draft_rounds(cylinder(h: 10.0, d: 8.0)?.translate(x: 3.0, y: 2.0)?)?[0]
+        assert match round.form()? {
+            .Cylinder { at, direction, .. } => near(at.0, 3.0) && near(at.1, 2.0) && near(std.f64.abs(direction.2), 1.0),
+            _ => false,
+        }
+    }
+}
+
+test "the face of a ball has a different form" {
+    provide { Kernel.Exact } { assert sphere(d: 8.0)?.faces()?[0].form()? is .Other }
+}
+
+test "a draft of the sides of a block makes a pyramid with a flat top" {
+    provide { Kernel.Exact } {
+        let a = draft_block()?
+        assert near(a.draft(10.0, draft_sides(a)?)?.volume()?, draft_pyramid(10.0, 10.0 - 2.0 * draft_shift(10.0)))
+    }
+}
+
+test "a draft keeps the place of the sides at the height 0" {
+    provide { Kernel.Exact } {
+        let a = draft_block()?
+        assert is_box(a.draft(10.0, draft_sides(a)?)?.bounds()?, [0.0, 0.0, 0.0, 10.0, 10.0, 10.0])
+    }
+}
+
+test "a draft with an angle below 0 makes the top wider" {
+    provide { Kernel.Exact } {
+        let a = draft_block()?
+        assert near(a.draft(-10.0, draft_sides(a)?)?.volume()?, draft_pyramid(10.0, 10.0 + 2.0 * draft_shift(10.0)))
+    }
+}
+
+test "a draft with the pull down makes the top wider" {
+    provide { Kernel.Exact } {
+        let a = draft_block()?
+        let down = a.draft(10.0, draft_sides(a)?, pull: (0.0, 0.0, -1.0))?
+        assert near(down.volume()?, draft_pyramid(10.0, 10.0 + 2.0 * draft_shift(10.0)))
+    }
+}
+
+test "a draft keeps the place of the sides at the height of the plane" {
+    provide { Kernel.Exact } {
+        let a = draft_block()?
+        let b = a.draft(10.0, draft_sides(a)?, plane: Plane { z: 2.0, offset: 10.0 })?
+        assert near(b.volume()?, draft_pyramid(10.0 + 2.0 * draft_shift(10.0), 10.0))
+    }
+}
+
+test "a draft leans only the faces that it gets" {
+    provide { Kernel.Exact } {
+        let a = draft_block()?
+        assert near(a.draft(10.0, [draft_sides(a)?[0]])?.volume()?, 1000.0 - 10.0 * 10.0 * draft_shift(10.0) / 2.0)
+    }
+}
+
+test "a draft of a cylinder makes a cone with a flat top" {
+    provide { Kernel.Exact } {
+        let a = cylinder(h: 10.0, d: 8.0)?
+        let top = 4.0 - draft_shift(8.0)
+        assert near(a.draft(8.0, draft_rounds(a)?)?.volume()?, std.f64.PI * 10.0 / 3.0 * (16.0 + 4.0 * top + top * top))
+    }
+}
+
+test "a draft of no faces does not change the solid" {
+    provide { Kernel.Exact } { let a = draft_block()?; assert a.draft(10.0, [])? == a }
+}
+
+test "a draft gives an exact solid" {
+    provide { Kernel.Exact } { let a = draft_block()?; assert a.draft(10.0, draft_sides(a)?)?.is_exact()? }
+}
+
+test "the faces keep their names in a draft" {
+    provide { Kernel.Exact } {
+        let a = draft_block()?.tag("plate")?.add(cylinder(h: 10.0, d: 4.0)?.tag("post")?.translate(x: 5.0, y: 5.0, z: 10.0)?)?
+        let b = a.draft(3.0, draft_rounds(a)?, plane: Plane { z: 1.0, offset: 10.0 })?
+        assert b.edges(between: ("plate", "post"))?.len() == 1
+    }
+}
+
+test "a draft with a pull that has no length is an error" {
+    provide { Kernel.Exact } {
+        let a = draft_block()?
+        assert (try a.draft(10.0, draft_sides(a)?, pull: (0.0, 0.0, 0.0))) is .Err(_)
+    }
+}
+
+test "a draft of the top of a block along its own direction is an error" {
+    provide { Kernel.Exact } {
+        let a = draft_block()?
+        let flat = [f for f in a.faces()? if !draft_sides(a)?.contains(f)]
+        assert refused_because(try a.draft(10.0, flat)) is "draft: OCCT can not lean the faces: the angle can be too large, or a face can have no edge to follow"
+    }
+}
+
+test "two faces meet at each edge of a block, and the edge is square to their directions" {
+    provide { Kernel.Exact } {
+        let block = draft_block()?
+        for e in block.edges()? {
+            let start = e.ends()?.0
+            let found = [f.normal(start.at)? for f in block.faces_at(e)?]
+            assert found.len() == 2
+            assert near(dot3(found[0], found[1]), 0.0)
+            for n in found { assert near(dot3(n, start.direction), 0.0) }
+        }
+    }
+}
+
+test "an edge of a different solid has no faces" {
+    provide { Kernel.Exact } { assert draft_block()?.faces_at(draft_block()?.edges()?[0])?.is_empty() }
+}
+
+test "the direction of the face of a cylinder points away from its axis" {
+    provide { Kernel.Exact } {
+        let round = draft_rounds(cylinder(h: 10.0, r: 5.0)?)?[0]
+        assert length(minus3(round.normal((3.0, 4.0, 2.0))?, (0.6, 0.8, 0.0))) < 1e-9
+    }
+}
+
+test "the direction of the face of a hole points to its axis" {
+    provide { Kernel.Exact } {
+        let plate = cube(40.0, 40.0, 10.0, center: true)?.cut(cylinder(h: 30.0, r: 5.0, center: true)?)?
+        assert length(minus3(draft_rounds(plate)?[0].normal((3.0, 4.0, 2.0))?, (-0.6, -0.8, 0.0))) < 1e-9
+    }
+}

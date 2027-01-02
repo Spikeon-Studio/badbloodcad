@@ -56,7 +56,8 @@ template <class F> int32_t guard(void *p, F f) {
 const TopoDS_Shape &at(Ctx *c, uint32_t i);
 int32_t put(Ctx *c, const TopoDS_Shape &s, uint32_t *out);
 // Put the result of an operation in the table. Its faces keep the names of the faces that they come from.
-int32_t put_with_tags(Ctx *c, BRepBuilderAPI_MakeShape &op, const std::vector<uint32_t> &from, uint32_t *out);
+// made: the operation reports a face that changed as generated, and not as modified. Only a draft does this.
+int32_t put_with_tags(Ctx *c, BRepBuilderAPI_MakeShape &op, const std::vector<uint32_t> &from, uint32_t *out, bool made = false);
 
 Shapes explore(const TopoDS_Shape &s, TopAbs_ShapeEnum kind);
 TopoDS_Shape join(const Shapes &v);

@@ -20,6 +20,13 @@ pub struct Edge {
     pub id: u32
 }
 
+/// An end of an edge. `direction` is the direction of the edge at this point, from the start of the edge to its end.
+@derive(Copy)
+pub struct EdgeEnd {
+    pub at: (f64, f64, f64)
+    pub direction: (f64, f64, f64)
+}
+
 /// The angle between the two faces of an edge.
 @derive(Copy, Eq)
 pub enum EdgeKind {
@@ -28,6 +35,22 @@ pub enum EdgeKind {
     Convex
     /// The material is outside the angle, as at the foot of a wall on a plate.
     Concave
+}
+
+/// A number that names a face of an exact solid.
+@derive(Copy, Eq)
+pub struct Face {
+    pub id: u32
+}
+
+/// The surface of a face.
+@derive(Copy)
+pub enum FaceForm {
+    /// `at` is a point of the plane. `direction` is square to the plane, and it points away from the material.
+    Flat { at: (f64, f64, f64), direction: (f64, f64, f64) }
+    /// `at` is a point of the axis, and `direction` is the direction of the axis.
+    Cylinder { at: (f64, f64, f64), direction: (f64, f64, f64), radius: f64 }
+    Other
 }
 
 @derive(Show)
@@ -196,11 +219,20 @@ pub service Kernel {
 
     /// The next functions need an exact solid.
     fn tag(a: Solid, name: str) -> Solid fails { Error };
-    fn edges(a: Solid, between: (str, str), kind: EdgeKind) -> Vec<Edge> fails { Error };
+    /// `turn`: the surface turns more than this angle (degrees) at each edge.
+    fn edges(a: Solid, between: (str, str), kind: EdgeKind, turn: f64) -> Vec<Edge> fails { Error };
     fn edge_length(e: Edge) -> f64 fails { Error };
+    /// The start and the end of the edge.
+    fn edge_ends(e: Edge) -> (EdgeEnd, EdgeEnd) fails { Error };
     fn edge_points(e: Edge, step: f64) -> Vec<(f64, f64, f64)> fails { Error };
     fn fillet(a: Solid, radius: f64, edges: Vec<Edge>) -> Solid fails { Error };
     fn chamfer(a: Solid, distance: f64, edges: Vec<Edge>) -> Solid fails { Error };
+    fn faces(a: Solid) -> Vec<Face> fails { Error };
+    fn faces_at(a: Solid, e: Edge) -> Vec<Face> fails { Error };
+    fn face_form(f: Face) -> FaceForm fails { Error };
+    fn face_normal(f: Face, at: (f64, f64, f64)) -> (f64, f64, f64) fails { Error };
+    /// `still`: a point and the normal of the plane where the faces do not move.
+    fn draft(a: Solid, degrees: f64, faces: Vec<Face>, pull: (f64, f64, f64), still: ((f64, f64, f64), (f64, f64, f64))) -> Solid fails { Error };
     /// The edges with their middle at the height z.
     priv fn top_edges(a: Solid, z: f64) -> Vec<Edge> fails { Error };
     /// n points of the edge, with equal steps of its parameter.

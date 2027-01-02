@@ -8,7 +8,7 @@ The library has these functions:
 
 - **Solids:** `cube`, `cylinder`, `conic`, `sphere`, `threads`, `hull`, `loft`, `sweep`, and solids from flat shapes
 - **Flat shapes:** `square`, `circle`, `polygons`, `offset`, and `text`
-- **Edges:** `fillet`, `chamfer`, `round_top`, and `edges` to select the edges
+- **Edges and faces:** `fillet`, `chamfer`, `round_top`, `draft`, and `edges` and `faces` to select them
 - **Changes:** the booleans, moves, `warp`, `smooth`, `level_set`, and the Minkowski functions
 - **Files:** STL, STEP, 3MF, DXF, SVG, PNG pictures, and G-code
 

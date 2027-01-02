@@ -104,6 +104,17 @@ An exact solid can become a mesh. This occurs if a function makes only a mesh, o
 | [`Solid.chamfer`](Solid.chamfer.md) | Cut edges of an exact solid at 45 degrees. |
 | [`Edge.length`](Edge.length.md) | Get the length of an edge. |
 | [`Edge.points`](Edge.points.md) | Get points along an edge, from its start to its end. |
+| [`Edge.ends`](Edge.ends.md) | Get the two ends of an edge, with the direction of the edge at each end. |
+
+### Faces
+
+| Function | Description |
+| --- | --- |
+| [`Solid.faces`](Solid.faces.md) | Get the faces of an exact solid. |
+| [`Solid.faces_at`](Solid.faces_at.md) | Get the two faces that meet at an edge. |
+| [`Face.form`](Face.form.md) | Get the form of a face: flat, a cylinder, or a different form. |
+| [`Face.normal`](Face.normal.md) | Get the direction that is square to a face at a point. |
+| [`Solid.draft`](Solid.draft.md) | Lean faces of an exact solid by an angle. |
 
 ### Flat shapes from solids
 

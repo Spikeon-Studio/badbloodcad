@@ -4,9 +4,11 @@ namespace badbloodcad
 priv const NO_NAMES: (str, str) = ("", "")
 
 /// `between`: only the edges where a face with the first name meets a face with the second name.
+/// `turn`: only the edges where the surface turns more than this angle (degrees). An edge of a block turns 90 degrees.
 pub struct EdgeFilter {
     pub between: (str, str) = NO_NAMES
     pub kind: EdgeKind = .Any
+    pub turn: f64 = 0.0
 }
 
 /// The largest distance (mm) between two points.
@@ -21,7 +23,7 @@ pub fn Solid.tag(a: Solid, name: str) -> Solid needs { Kernel } fails { Error } 
 
 /// The edges between two faces that are not smooth.
 pub fn Solid.edges(a: Solid, filter: EdgeFilter = EdgeFilter {}) -> Vec<Edge> needs { Kernel } fails { Error } {
-    Kernel.edges(a, filter.between, filter.kind)?
+    Kernel.edges(a, filter.between, filter.kind, filter.turn)?
 }
 
 /// Make the edges round.
@@ -35,6 +37,10 @@ pub fn Solid.chamfer(a: Solid, distance: f64, edges: Vec<Edge>) -> Solid needs {
 }
 
 pub fn Edge.length(e: Edge) -> f64 needs { Kernel } fails { Error } { Kernel.edge_length(e)? }
+
+/// The start and the end of the edge, with the direction of the edge at each of them. Two edges make one smooth curve if they
+/// have an end at the same point and the same direction there.
+pub fn Edge.ends(e: Edge) -> (EdgeEnd, EdgeEnd) needs { Kernel } fails { Error } { Kernel.edge_ends(e)? }
 
 /// Points along the edge, from its start to its end.
 pub fn Edge.points(e: Edge, size: Step = Step {}) -> Vec<(f64, f64, f64)> needs { Kernel } fails { Error } {
@@ -50,6 +56,56 @@ priv fn edges_at(a: Solid, z: f64) -> Vec<Edge> needs { Kernel } fails { Error }
     out
 }
 
+/// True if the two points are the same.
+priv fn edges_meet(a: (f64, f64, f64), b: (f64, f64, f64)) -> bool { length(minus3(a, b)) < 1e-6 }
+
+test "the ends of an edge are the first and the last of its points" {
+    provide { Kernel.Exact } {
+        for e in cylinder(h: 5.0, r: 3.0)?.cut(cube(9.0, 9.0, 9.0)?)?.edges()? {
+            let (start, end) = e.ends()?
+            let p = e.points()?
+            assert edges_meet(start.at, p[0])
+            assert edges_meet(end.at, p[p.len() - 1])
+        }
+    }
+}
+
+test "a straight edge has the same direction at its two ends, from its start to its end" {
+    provide { Kernel.Exact } {
+        for e in cube(2.0, 3.0, 4.0)?.edges()? {
+            let (start, end) = e.ends()?
+            assert edges_meet(start.direction, unit(minus3(end.at, start.at))?)
+            assert edges_meet(start.direction, end.direction)
+        }
+    }
+}
+
+test "the direction at the ends of a quarter of a circle is square to its radius" {
+    provide { Kernel.Exact } {
+        let count: u64 = 0
+        for e in cylinder(h: 5.0, r: 3.0)?.common(cube(9.0, 9.0, 9.0)?)?.edges()? {
+            let (start, end) = e.ends()?
+            if !near(e.length()?, 1.5 * std.f64.PI) { continue }
+            count += 1
+            for side in [start, end] {
+                assert near(dot3(side.direction, (side.at.0, side.at.1, 0.0)), 0.0)
+                assert near(length(side.direction), 1.0)
+            }
+            assert near(dot3(start.direction, end.direction), 0.0)
+            assert dot3(start.direction, minus3(end.at, start.at)) > 0.0
+        }
+        assert count == 2
+    }
+}
+
+test "a full circle starts and ends at the same point with the same direction" {
+    provide { Kernel.Exact } {
+        let (start, end) = cylinder(h: 5.0, r: 3.0)?.edges()?[0].ends()?
+        assert edges_meet(start.at, end.at)
+        assert edges_meet(start.direction, end.direction)
+    }
+}
+
 test "a block has 12 edges" { provide { Kernel.Exact } { assert cube(10.0, 10.0, 10.0)?.edges()?.len() == 12 } }
 
 test "all 12 edges of a block are convex" {
@@ -58,6 +114,24 @@ test "all 12 edges of a block are convex" {
 
 test "a block has no concave edges" { provide { Kernel.Exact } { assert cube(10.0, 10.0, 10.0)?.edges(kind: .Concave)?.is_empty() } }
 test "a block has 4 edges at its top" { provide { Kernel.Exact } { assert edges_at(cube(10.0, 10.0, 10.0)?, 10.0)?.len() == 4 } }
+
+/// A prism with 8 equal sides. The surface turns 45 degrees at each edge that stands up, and 90 degrees at the others.
+priv fn edges_prism() -> Solid needs { Kernel } fails { Error } {
+    let r = 10.0
+    polygon([(r * std.f64.cos(i.to_f64() * std.f64.PI / 4.0), r * std.f64.sin(i.to_f64() * std.f64.PI / 4.0)) for i in 0..8])?.extrude(5.0)?
+}
+
+test "edges with no limit for the turn gives all the edges of a prism" {
+    provide { Kernel.Exact } { assert edges_prism()?.edges()?.len() == 24 }
+}
+
+test "an edge with a turn below the limit is not in the result" {
+    provide { Kernel.Exact } { assert edges_prism()?.edges(turn: 46.0)?.len() == 16 }
+}
+
+test "an edge with a turn above the limit is in the result" {
+    provide { Kernel.Exact } { assert edges_prism()?.edges(turn: 44.0)?.len() == 24 }
+}
 
 /// A block of 10 mm with a chamfer of 1 mm on its 4 top edges.
 priv fn edges_chamfered() -> Solid needs { Kernel } fails { Error } {
