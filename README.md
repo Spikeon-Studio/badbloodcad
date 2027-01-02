@@ -53,7 +53,7 @@ Make the development image:
 docker build -t badbloodcad:dev container
 ```
 
-Make the native libraries. The first run takes about 6 minutes, because it compiles OCCT:
+Make the native libraries. The first run compiles OCCT. It takes about 6 minutes on a computer with 32 processors, and about 30 minutes on a computer with 4:
 
 ```bash
 container/native.sh

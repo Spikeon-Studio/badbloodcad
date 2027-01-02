@@ -4,5 +4,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 net=(--network none); [ -n "${NET:-}" ] && net=()
-exec docker run --rm "${net[@]}" --cpus 12 --memory 12g --user "$(id -u):$(id -g)" -e HOME=/cache -e BLOOD_CC=/usr/bin/clang \
+cpus="$(nproc)"; if [ "$cpus" -gt 12 ]; then cpus=12; fi
+exec docker run --rm "${net[@]}" --cpus "$cpus" --memory 12g --user "$(id -u):$(id -g)" -e HOME=/cache -e BLOOD_CC=/usr/bin/clang \
     -v badbloodcad-cache:/cache -v "$PWD:/w" -w /w "${IMAGE:-badbloodcad:dev}" bash -c "$*"

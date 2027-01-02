@@ -31,7 +31,7 @@ RUN set -eu; git clone -q --depth 1 -b $OCCT https://github.com/Open-Cascade-SAS
       -DBUILD_GTEST=OFF -DUSE_FREETYPE=OFF -DUSE_TK=OFF -DUSE_TCL=OFF -DUSE_OPENGL=OFF -DUSE_GLES2=OFF -DUSE_XLIB=OFF \
       -DUSE_TBB=OFF -DUSE_FREEIMAGE=OFF -DUSE_RAPIDJSON=OFF -DUSE_VTK=OFF >/tmp/c.log 2>&1 || { tail -40 /tmp/c.log; exit 1; }; \
     ! grep -q DNo_Exception b/build.ninja
-RUN set -eu; cd /src; nice ninja -C b -j20 >/tmp/b.log 2>&1 || { tail -40 /tmp/b.log; exit 1; }; \
+RUN set -eu; cd /src; nice ninja -C b -j"$(nproc)" >/tmp/b.log 2>&1 || { tail -40 /tmp/b.log; exit 1; }; \
     mkdir -p /out/lib; { echo "create /out/lib/libbadbloodcad_occt.a"; \
       ls b/lin64/gcc/lib/*.a | sed 's/^/addlib /'; echo save; echo end; } | ar -M; \
     strip --strip-debug /out/lib/libbadbloodcad_occt.a; ranlib /out/lib/libbadbloodcad_occt.a; \

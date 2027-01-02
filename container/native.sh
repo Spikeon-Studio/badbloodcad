@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Make the native libraries in lib/vendor/lib. The first run compiles OCCT, and takes about 6 minutes.
+# Make the native libraries in lib/vendor/lib. The first run compiles OCCT, and takes 6 to 30 minutes.
 # `container/native.sh shim` makes only the shim again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
