@@ -18,6 +18,12 @@ pub fn Solid.faces(a: Solid) -> Vec<Face> needs { Kernel } fails { Error } { Ker
 /// The surface of the face, to select the faces for `draft`.
 pub fn Face.form(f: Face) -> FaceForm needs { Kernel } fails { Error } { Kernel.face_form(f)? }
 
+/// The direction that is square to the face at this point, away from the material. The point must be on the face.
+pub fn Face.normal(f: Face, at: (f64, f64, f64)) -> (f64, f64, f64) needs { Kernel } fails { Error } { Kernel.face_normal(f, at)? }
+
+/// The two faces that meet at the edge. The edge must be an edge of this solid, if not the result has no faces.
+pub fn Solid.faces_at(a: Solid, edge: Edge) -> Vec<Face> needs { Kernel } fails { Error } { Kernel.faces_at(a, edge)? }
+
 /// Lean the faces by an angle.
 pub fn Solid.draft(a: Solid, degrees: f64, faces: Vec<Face>, by: Draft = Draft {}) -> Solid needs { Kernel } fails { Error } {
     let n = unit((by.plane.x, by.plane.y, by.plane.z))?
@@ -183,5 +189,36 @@ test "a draft of the top of a block along its own direction is an error" {
         let a = draft_block()?
         let flat = [f for f in a.faces()? if !draft_sides(a)?.contains(f)]
         assert refused_because(try a.draft(10.0, flat)) is "draft: OCCT can not lean the faces: the angle can be too large, or a face can have no edge to follow"
+    }
+}
+
+test "two faces meet at each edge of a block, and the edge is square to their directions" {
+    provide { Kernel.Exact } {
+        let block = draft_block()?
+        for e in block.edges()? {
+            let start = e.ends()?.0
+            let found = [f.normal(start.at)? for f in block.faces_at(e)?]
+            assert found.len() == 2
+            assert near(dot3(found[0], found[1]), 0.0)
+            for n in found { assert near(dot3(n, start.direction), 0.0) }
+        }
+    }
+}
+
+test "an edge of a different solid has no faces" {
+    provide { Kernel.Exact } { assert draft_block()?.faces_at(draft_block()?.edges()?[0])?.is_empty() }
+}
+
+test "the direction of the face of a cylinder points away from its axis" {
+    provide { Kernel.Exact } {
+        let round = draft_rounds(cylinder(h: 10.0, r: 5.0)?)?[0]
+        assert length(minus3(round.normal((3.0, 4.0, 2.0))?, (0.6, 0.8, 0.0))) < 1e-9
+    }
+}
+
+test "the direction of the face of a hole points to its axis" {
+    provide { Kernel.Exact } {
+        let plate = cube(40.0, 40.0, 10.0, center: true)?.cut(cylinder(h: 30.0, r: 5.0, center: true)?)?
+        assert length(minus3(draft_rounds(plate)?[0].normal((3.0, 4.0, 2.0))?, (-0.6, -0.8, 0.0))) < 1e-9
     }
 }

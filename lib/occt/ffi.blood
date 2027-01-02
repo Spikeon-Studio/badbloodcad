@@ -54,6 +54,8 @@ pub shareable extern service Occt {
     priv fn fillet(c: Ctx, a: u32, edges: [u32], radius: f64, mut out: u32) -> i32 = "bc_fillet"
     priv fn chamfer(c: Ctx, a: u32, edges: [u32], distance: f64, mut out: u32) -> i32 = "bc_chamfer"
     priv fn faces(c: Ctx, a: u32, mut first: u32, mut count: u64) -> i32 = "bc_faces"
+    priv fn edge_faces(c: Ctx, a: u32, e: u32, mut first: u32, mut count: u64) -> i32 = "bc_edge_faces"
+    priv fn face_normal(c: Ctx, f: u32, @ptr at: [f64], @ptr mut out: [f64]) -> i32 = "bc_face_normal"
     priv fn face_form(c: Ctx, f: u32, mut kind: i32, @ptr mut out: [f64]) -> i32 = "bc_face_form"
     priv fn draft(c: Ctx, a: u32, faces: [u32], radians: f64, @ptr by: [f64], mut out: u32) -> i32 = "bc_draft"
     priv fn loft_polygons(c: Ctx, @ptr points: [f64], sizes: [u64], @ptr heights: [f64], pairs: i32, mut out: u32) -> i32 = "bc_loft_polygons"

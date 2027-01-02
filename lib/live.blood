@@ -133,6 +133,12 @@ pub layer Live: Kernel needs { Engine, Occt, Manifold } {
     fn faces(a: Solid) -> Vec<Face> fails { Error } {
         std.sync.Mutex.with(table) { mut t => solid_faces(t, a)? }
     }
+    fn faces_at(a: Solid, e: Edge) -> Vec<Face> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => faces_at(t, a, e)? }
+    }
+    fn face_normal(f: Face, at: (f64, f64, f64)) -> (f64, f64, f64) fails { Error } {
+        std.sync.Mutex.with(table) { mut t => face_normal(t, f, at)? }
+    }
     fn face_form(f: Face) -> FaceForm fails { Error } {
         std.sync.Mutex.with(table) { mut t => face_form(t, f)? }
     }

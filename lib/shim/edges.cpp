@@ -19,7 +19,9 @@ enum { ANY = 0, CONVEX = 1, CONCAVE = 2 };
 // The normal of the face at a point on it, away from the material. A null vector: the surface has no normal there.
 static gp_Vec normal(const TopoDS_Face &f, const gp_Pnt &q) {
     double u, v;
-    GeomAPI_ProjectPointOnSurf(q, BRep_Tool::Surface(f)).LowerDistanceParameters(u, v);
+    const GeomAPI_ProjectPointOnSurf near(q, BRep_Tool::Surface(f));
+    if (near.NbPoints() == 0) return gp_Vec(0, 0, 0);
+    near.LowerDistanceParameters(u, v);
     gp_Pnt at;
     gp_Vec du, dv;
     BRepAdaptor_Surface(f).D1(u, v, at, du, dv);
@@ -102,6 +104,32 @@ int32_t bc_edges(void *p, uint32_t a, const char *one, size_t n_one, const char 
         *first = (uint32_t)c->table.size();
         *count = found.size();
         c->table.insert(c->table.end(), found.begin(), found.end());
+        return OK;
+    });
+}
+
+// Put the faces that have the edge in the table. They have the numbers first, first + 1, ...
+int32_t bc_edge_faces(void *p, uint32_t a, uint32_t e, uint32_t *first, uint64_t *count) {
+    return guard(p, [&](Ctx *c) {
+        const TopoDS_Shape edge = at(c, e);
+        Shapes found;
+        for (auto &f : explore(at(c, a), TopAbs_FACE)) {
+            const Shapes mine = explore(f, TopAbs_EDGE);
+            if (std::any_of(mine.begin(), mine.end(), [&](const TopoDS_Shape &x) { return x.IsSame(edge); })) found.push_back(f);
+        }
+        *first = (uint32_t)c->table.size();
+        *count = found.size();
+        c->table.insert(c->table.end(), found.begin(), found.end());
+        return OK;
+    });
+}
+
+// v gets the normal of the face at the point q, away from the material. EMPTY: the surface has no normal there.
+int32_t bc_face_normal(void *p, uint32_t f, const double *q, double *v) {
+    return guard(p, [&](Ctx *c) -> int32_t {
+        const gp_Vec n = normal(TopoDS::Face(at(c, f)), gp_Pnt(q[0], q[1], q[2]));
+        if (n.Magnitude() == 0) return EMPTY;
+        v[0] = n.X(), v[1] = n.Y(), v[2] = n.Z();
         return OK;
     });
 }

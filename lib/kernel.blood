@@ -228,7 +228,9 @@ pub service Kernel {
     fn fillet(a: Solid, radius: f64, edges: Vec<Edge>) -> Solid fails { Error };
     fn chamfer(a: Solid, distance: f64, edges: Vec<Edge>) -> Solid fails { Error };
     fn faces(a: Solid) -> Vec<Face> fails { Error };
+    fn faces_at(a: Solid, e: Edge) -> Vec<Face> fails { Error };
     fn face_form(f: Face) -> FaceForm fails { Error };
+    fn face_normal(f: Face, at: (f64, f64, f64)) -> (f64, f64, f64) fails { Error };
     /// `still`: a point and the normal of the plane where the faces do not move.
     fn draft(a: Solid, degrees: f64, faces: Vec<Face>, pull: (f64, f64, f64), still: ((f64, f64, f64), (f64, f64, f64))) -> Solid fails { Error };
     /// The edges with their middle at the height z.
