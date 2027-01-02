@@ -87,7 +87,7 @@ container/run.sh 'blood check && blood lint && blood test badbloodcad --all-reac
 
 GitHub runs these checks, the memory checker, and the check of the documentation on each pull request and on `main`. See `.github/workflows/checks.yml`.
 
-The checks run on self-hosted runners. `STORE=<name>` keeps the compiled code in the Docker volume `badbloodcad-cache`. Thus a new checkout folder compiles only the code that changed. All the tests run each time, for two reasons:
+The checks run on self-hosted runners. `STORE=<name>` keeps the compiled code in the Docker volume `badbloodcad-cache`. Thus a new checkout folder compiles only the code that changed. The log line `store:` shows if the store already had compiled code. All the tests run each time, for two reasons:
 
 - Blood does not keep the result of a test that calls native code.
 - Blood keeps no results for a package that links a system library, such as `stdc++`.
