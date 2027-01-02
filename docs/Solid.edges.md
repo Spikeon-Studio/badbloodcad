@@ -22,6 +22,7 @@ Give the options as named arguments, or give one `EdgeFilter`.
 | --- | --- | --- | --- |
 | `between` | `(str, str)` | `("", "")` | Two names from [`Solid.tag`](Solid.tag.md). The result has only the edges where a face with the first name meets a face with the second name. Two empty names select all the edges. |
 | `kind` | [`EdgeKind`](types.md#edgekind) | `.Any` | The edges to select: `.Any`, `.Convex`, or `.Concave`. |
+| `turn` | `f64` | `0.0` | The result has only the edges where the surface turns more than this angle (degrees). An edge of a block turns 90 degrees. |
 
 ## Result
 
