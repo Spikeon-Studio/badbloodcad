@@ -3,7 +3,7 @@ namespace badbloodcad
 
 priv fn shape_faces(t: Table, a: Shape, place: [f64; 12]) -> Vec<Face> needs { Engine, Occt } fails { Error } {
     needs_exact("faces")?
-    let .Some(flat) = shape_at(t, a)?.occ else { fail Error { op: "faces", message: "the shape is not exact" } }
+    let flat = exact_shape(t, a, "faces")?
     let c = ctx_of(t)?
     let id: u32 = 0
     must(c, "faces", Occt.transform(c, flat, place, mut id))?

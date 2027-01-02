@@ -18,7 +18,7 @@ priv fn face_arc(mut t: Table, f: Face, arc: ((f64, f64, f64), (f64, f64, f64), 
 
 priv fn shape_twist(mut t: Table, a: Shape, h: f64, degrees: f64) -> Solid needs { Engine, Occt } fails { Error } {
     needs_exact("extrude_twisted")?
-    let .Some(flat) = shape_at(t, a)?.occ else { fail Error { op: "extrude_twisted", message: "the shape is not exact" } }
+    let flat = exact_shape(t, a, "extrude_twisted")?
     if !(h > 0.0) { fail Error { op: "extrude_twisted", message: "the height must be more than 0" } }
     let c = ctx_of(t)?
     let id: u32 = 0
