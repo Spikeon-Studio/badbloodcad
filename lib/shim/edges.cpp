@@ -39,8 +39,8 @@ static gp_Vec into(const TopoDS_Face &f, const gp_Pnt &q, const gp_Vec &along, c
     return d;
 }
 
-// CONVEX if the material is inside the angle, CONCAVE if not, and ANY for an edge with no angle.
-static int kind_of(const TopoDS_Edge &e, const TopoDS_Face &a, const TopoDS_Face &b) {
+// CONVEX if the material is inside the angle, CONCAVE if not, and ANY for an edge where the surface turns no more than `turn`.
+static int kind_of(const TopoDS_Edge &e, const TopoDS_Face &a, const TopoDS_Face &b, double turn) {
     const BRepAdaptor_Curve curve(e);
     gp_Pnt q;
     gp_Vec along;
@@ -48,7 +48,7 @@ static int kind_of(const TopoDS_Edge &e, const TopoDS_Face &a, const TopoDS_Face
     if (along.Magnitude() < 1e-12) return ANY;
     along.Normalize();
     const gp_Vec na = normal(a, q), nb = normal(b, q);
-    if (na.Magnitude() == 0 || nb.Magnitude() == 0 || na.Crossed(nb).Magnitude() < 1e-6) return ANY;
+    if (na.Magnitude() == 0 || nb.Magnitude() == 0 || na.Crossed(nb).Magnitude() < 1e-6 || na.Angle(nb) <= turn) return ANY;
     return na.Dot(into(b, q, along, nb)) < 0 ? CONVEX : CONCAVE;
 }
 
@@ -68,9 +68,10 @@ int32_t bc_tag(void *p, uint32_t a, const char *name, size_t n, uint32_t *out) {
 }
 
 // Put the edges with an angle, between two faces, in the table. They have the numbers first, first + 1, ... With two
-// names, an edge must have a face with each name. kind: ANY, CONVEX, or CONCAVE.
-int32_t bc_edges(void *p, uint32_t a, const char *one, size_t n_one, const char *two, size_t n_two, int32_t kind, uint32_t *first,
-                 uint64_t *count) {
+// names, an edge must have a face with each name. kind: ANY, CONVEX, or CONCAVE. turn: the surface turns more than this angle
+// (radians) at the edge.
+int32_t bc_edges(void *p, uint32_t a, const char *one, size_t n_one, const char *two, size_t n_two, int32_t kind, double turn,
+                 uint32_t *first, uint64_t *count) {
     return guard(p, [&](Ctx *c) {
         const TopoDS_Shape s = at(c, a);
         NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
@@ -95,7 +96,7 @@ int32_t bc_edges(void *p, uint32_t a, const char *one, size_t n_one, const char 
             const TopoDS_Edge e = TopoDS::Edge(edges.FindKey((int)i + 1));
             if (n_one + n_two && !(has(fa, na) && has(fb, nb)) && !(has(fb, na) && has(fa, nb))) continue;
             if (BRep_Tool::Degenerated(e)) continue;
-            const int is = kind_of(e, fa, fb);
+            const int is = kind_of(e, fa, fb, turn);
             if (is != ANY && (kind == ANY || kind == is)) found.push_back(e);
         }
         *first = (uint32_t)c->table.size();
@@ -110,6 +111,26 @@ int32_t bc_edge_length(void *p, uint32_t e, double *out) {
         GProp_GProps g;
         BRepGProp::LinearProperties(at(c, e), g);
         *out = g.Mass();
+        return OK;
+    });
+}
+
+// v gets 12 numbers: the point and the direction at the start of the edge, and then the same at its end. The direction is
+// 0, 0, 0 where the curve has no direction.
+int32_t bc_edge_ends(void *p, uint32_t e, double *v) {
+    return guard(p, [&](Ctx *c) {
+        const BRepAdaptor_Curve curve(TopoDS::Edge(at(c, e)));
+        const bool reversed = at(c, e).Orientation() == TopAbs_REVERSED;
+        const double first = curve.FirstParameter(), last = curve.LastParameter();
+        for (const double u : {reversed ? last : first, reversed ? first : last}) {
+            gp_Pnt q;
+            gp_Vec d;
+            curve.D1(u, q, d);
+            if (d.Magnitude() > 1e-12) d.Normalize();
+            else d = gp_Vec(0, 0, 0);
+            if (reversed) d.Reverse();
+            for (const double x : {q.X(), q.Y(), q.Z(), d.X(), d.Y(), d.Z()}) *v++ = x;
+        }
         return OK;
     });
 }

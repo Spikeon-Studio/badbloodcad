@@ -112,11 +112,14 @@ pub layer Live: Kernel needs { Engine, Occt, Manifold } {
     fn tag(a: Solid, name: str) -> Solid fails { Error } {
         std.sync.Mutex.with(table) { mut t => solid_tag(mut t, a, name)? }
     }
-    fn edges(a: Solid, between: (str, str), kind: EdgeKind) -> Vec<Edge> fails { Error } {
-        std.sync.Mutex.with(table) { mut t => solid_edges(t, a, between, kind)? }
+    fn edges(a: Solid, between: (str, str), kind: EdgeKind, turn: f64) -> Vec<Edge> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_edges(t, a, between, kind, turn)? }
     }
     fn edge_length(e: Edge) -> f64 fails { Error } {
         std.sync.Mutex.with(table) { mut t => edge_length(t, e)? }
+    }
+    fn edge_ends(e: Edge) -> (EdgeEnd, EdgeEnd) fails { Error } {
+        std.sync.Mutex.with(table) { mut t => edge_ends(t, e)? }
     }
     fn edge_points(e: Edge, step: f64) -> Vec<(f64, f64, f64)> fails { Error } {
         std.sync.Mutex.with(table) { mut t => edge_points(t, e, step)? }
@@ -126,6 +129,15 @@ pub layer Live: Kernel needs { Engine, Occt, Manifold } {
     }
     fn chamfer(a: Solid, distance: f64, edges: Vec<Edge>) -> Solid fails { Error } {
         std.sync.Mutex.with(table) { mut t => solid_chamfer(mut t, a, distance, edges)? }
+    }
+    fn faces(a: Solid) -> Vec<Face> fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_faces(t, a)? }
+    }
+    fn face_form(f: Face) -> FaceForm fails { Error } {
+        std.sync.Mutex.with(table) { mut t => face_form(t, f)? }
+    }
+    fn draft(a: Solid, degrees: f64, faces: Vec<Face>, pull: (f64, f64, f64), still: ((f64, f64, f64), (f64, f64, f64))) -> Solid fails { Error } {
+        std.sync.Mutex.with(table) { mut t => solid_draft(mut t, a, degrees, faces, [pull, still.0, still.1])? }
     }
 
     fn loft(rings: Vec<Vec<(f64, f64)>>, heights: Vec<f64>, stitch: Stitch) -> Solid fails { Error } {

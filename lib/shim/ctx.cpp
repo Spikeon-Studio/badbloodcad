@@ -75,7 +75,7 @@ bool is_valid(const TopoDS_Shape &s) {
                                          [](const TopoDS_Shape &x) { return BRepCheck_Analyzer(x).IsValid(); });
 }
 
-int32_t put_with_tags(Ctx *c, BRepBuilderAPI_MakeShape &op, const std::vector<uint32_t> &from, uint32_t *out) {
+int32_t put_with_tags(Ctx *c, BRepBuilderAPI_MakeShape &op, const std::vector<uint32_t> &from, uint32_t *out, bool made) {
     const int32_t rc = put(c, op.Shape(), out);
     if (rc != OK) return rc;
     Tags all;
@@ -85,7 +85,7 @@ int32_t put_with_tags(Ctx *c, BRepBuilderAPI_MakeShape &op, const std::vector<ui
         for (auto &[name, faces] : have->second) {
             Shapes &mine = all[name];
             for (auto &f : faces) {
-                const NCollection_List<TopoDS_Shape> &now = op.Modified(f);
+                const NCollection_List<TopoDS_Shape> &now = made && op.Modified(f).IsEmpty() ? op.Generated(f) : op.Modified(f);
                 for (auto &m : now) if (m.ShapeType() == TopAbs_FACE) mine.push_back(m);
                 if (now.IsEmpty() && !op.IsDeleted(f)) mine.push_back(f);
             }
