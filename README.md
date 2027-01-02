@@ -45,13 +45,7 @@ A function that uses a file takes its bytes and not its path, so a part can not 
 
 ## Set up
 
-You need Docker. The scripts install nothing on your computer.
-
-Make the development image:
-
-```bash
-docker build -t badbloodcad:dev container
-```
+You need Docker. The scripts install nothing on your computer. `container/run.sh` runs a command in the development image. It makes the image at the first command, and again when `container/Dockerfile` changes.
 
 Make the native libraries. The script downloads OCCT, Manifold, and FreeType as one compiled file of 30 MB, and compiles the shim. This takes about 2 minutes:
 
@@ -92,6 +86,11 @@ container/run.sh 'blood check && blood lint && blood test badbloodcad --all-reac
 ```
 
 GitHub runs these checks, the memory checker, and the check of the documentation on each pull request and on `main`. See `.github/workflows/checks.yml`.
+
+The checks run on self-hosted runners. `STORE=<name>` keeps the compiled code in the Docker volume `badbloodcad-cache`. Thus a new checkout folder compiles only the code that changed. All the tests run each time, for two reasons:
+
+- Blood does not keep the result of a test that calls native code.
+- Blood keeps no results for a package that links a system library, such as `stdc++`.
 
 Run the tests with the memory checker:
 

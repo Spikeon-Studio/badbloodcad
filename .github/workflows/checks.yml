@@ -1,4 +1,4 @@
-# The automatic checks. They run the same commands as the README, in the same containers.
+# The automatic checks. They run the same commands as the README, in the same containers, on the self-hosted runners.
 name: Checks
 
 on:
@@ -17,15 +17,15 @@ concurrency:
 jobs:
   docs:
     name: Documentation
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, ci]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - run: python3 tools/docs.py
 
   test:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, ci, large]
     # Usually some minutes. If native.Dockerfile changed and nobody published its libraries, this job compiles OCCT.
     timeout-minutes: 90
     strategy:
@@ -33,16 +33,18 @@ jobs:
       matrix:
         include:
           - name: Check, lint, and test
+            store: checks
             command: blood check && blood lint && blood test badbloodcad --all-reaching
           - name: Memory checker
+            store: memory
             command: blood test badbloodcad --all-reaching --asan
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Get the native libraries
         run: container/native.sh
-      - name: Make the development image
-        run: docker build -q -t badbloodcad:dev container
       - name: Get the packages
         run: NET=1 container/run.sh 'blood pkg fetch'
       - name: Run
+        env:
+          STORE: ${{ matrix.store }}
         run: container/run.sh '${{ matrix.command }}'
