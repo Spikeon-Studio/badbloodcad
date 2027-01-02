@@ -10,7 +10,7 @@ pub struct Text {
 }
 
 /// A text in one line. `font` has the bytes of a font file (TTF or OTF). The left side of the text is at x = 0.2 * size, and its top is at
-/// y = -0.2 * size, as in badcad for Python. There is no kerning.
+/// y = -0.2 * size. There is no kerning.
 pub fn text(letters: str, font: Vec<u8>, options: Text = Text {}) -> Shape needs { Kernel } fails { Error } {
     if !(options.size > 0.0) { fail Error { op: "text", message: "the size must be more than 0" } }
     let (numbers, em) = Kernel.text_outline(letters, font)?

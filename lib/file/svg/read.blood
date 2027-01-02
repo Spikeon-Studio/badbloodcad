@@ -83,12 +83,12 @@ test "an SVG path with two outlines gives two outlines" {
     assert v.len() == 2
 }
 
-test "svg_polygons applies the transforms of a path and of its group, as in the Python version" {
+test "svg_polygons applies the transforms of a path and of its group" {
     let v = svg_two_outlines()?
     assert same_points(v[0], [(3.0, -1.0), (3.0, -3.0), (-1.0, -3.0), (-1.0, -1.0)])
 }
 
-test "the second outline of an SVG path starts at a distance from the start of the first one, as in the Python version" {
+test "the second outline of an SVG path starts at a distance from the start of the first one" {
     let v = svg_two_outlines()?
     assert same_points(v[1], [(-7.0, -6.0), (-7.0, -7.0), (-9.0, -7.0)])
 }
@@ -103,7 +103,7 @@ test "each SVG element 'use' gives one outline, and the definitions give none" {
     assert used.len() == 2
 }
 
-test "an SVG element 'use' moves the group to its x and y before its transform, as in the Python version" {
+test "an SVG element 'use' moves the group to its x and y before its transform" {
     let used = svg_used()?
     assert same_points(used[0], [(30.0, 40.0), (230.0, 40.0), (230.0, 240.0)])
 }
@@ -118,7 +118,7 @@ test "an SVG element 'use' gives a symbol with a viewBox its width and its heigh
     assert used.len() == 1 && same_points(used[0], [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)])
 }
 
-test "an 'svg' element in an SVG file has its own position and its own viewBox, as in the Python version" {
+test "an 'svg' element in an SVG file has its own position and its own viewBox" {
     let inner = read_svg("<svg x='5' y='5' width='10' height='10' viewBox='0 0 5 5'>$CORNER</svg>")?
     assert inner.len() == 1 && same_points(inner[0], [(5.0, 5.0), (25.0, 5.0), (25.0, 25.0)])
 }

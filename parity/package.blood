@@ -1,9 +1,0 @@
-Package {
-    name: "parity"
-    src: "."
-    entry: "parity.main"
-    caps: [.Fs, .Env, .Stdio, .Clock]
-    deps: [
-        Dep { name: "badbloodcad", allow_ffi: true }
-    ]
-}

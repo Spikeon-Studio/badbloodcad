@@ -166,14 +166,14 @@ test "the clip has 1 mm more than the body on each side, also for a body in the 
     }
 }
 
-test "the tries use a smaller tool in the same order as badcad" {
+test "the tries use a smaller tool in the correct order" {
     assert [t.clip for t in TRIES] == [false, false, false, false, false, false, true, true, false, false]
 }
 
-test "the tries use the glue modes in the same order as badcad" {
+test "the tries use the glue modes in the correct order" {
     assert [t.glue for t in TRIES] == [0, 0, 0, 0, 1, 2, 0, 0, 0, 0]
 }
 
-test "the tries use the tolerances in the same order as badcad" {
+test "the tries use the tolerances in the correct order" {
     assert [t.fuzzy for t in TRIES] == [0.0, 0.000001, 0.00001, 0.0001, 0.000001, 0.000001, 0.0, 0.000001, 0.001, 0.002]
 }

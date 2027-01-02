@@ -23,7 +23,7 @@ priv fn occ_loops(c: Ctx, a: u32) -> Vec<Vec<(f64, f64)>> needs { Occt } fails {
     out
 }
 
-// The tests of badcad for an island: a part that is inside a hole (tests/test_islands.py).
+// The next tests are for an island: a part that is inside a hole.
 
 /// A square ring. Its half widths are 20 and 15, so its area is 700.
 priv fn ring() -> Shape needs { Kernel } fails { Error } {

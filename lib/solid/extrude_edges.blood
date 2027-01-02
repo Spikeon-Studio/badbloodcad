@@ -1,4 +1,4 @@
-/// Extrude a shape with round or sloped edges at the ends. This is `extrude_edges` of `badcad.contrib`.
+/// Extrude a shape with round or sloped edges at the ends.
 namespace badbloodcad
 
 @derive(Copy, Eq)

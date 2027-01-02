@@ -1,4 +1,4 @@
-/// The block. The names and the default values are those of badcad.
+/// The block.
 namespace badbloodcad
 
 @derive(Copy)

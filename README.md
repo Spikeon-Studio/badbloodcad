@@ -1,10 +1,10 @@
 # badbloodcad
 
-badbloodcad is the version of [badcad](https://github.com/spikeon/badcad) for the [Blood](https://github.com/anomalyco/blood) language. It makes exact solids with OpenCascade (OCCT) and mesh solids with Manifold.
+badbloodcad is a computer-aided design (CAD) library for the [Blood](https://github.com/anomalyco/blood) language. You write a part as a function, and the library makes the solid and its files. It makes exact solids with OpenCascade (OCCT) and mesh solids with Manifold.
 
 Status: work in progress. There is no release, and the functions can change.
 
-badbloodcad has the functions of badcad:
+The library has these functions:
 
 - **Solids:** `cube`, `cylinder`, `conic`, `sphere`, `threads`, `hull`, `loft`, `sweep`, and solids from flat shapes
 - **Flat shapes:** `square`, `circle`, `polygons`, `offset`, and `text`
@@ -12,7 +12,7 @@ badbloodcad has the functions of badcad:
 - **Changes:** the booleans, moves, `warp`, `smooth`, `level_set`, and the Minkowski functions
 - **Files:** STL, STEP, 3MF, DXF, SVG, PNG pictures, and G-code
 
-The file [`tools/api.txt`](tools/api.txt) lists each name that is different from badcad. It also gives the reason for each function that badbloodcad does not have, for example the functions for Jupyter.
+The [documentation](docs/README.md) has one page for each function, with its parameters, its errors, and an example.
 
 ## Example
 
@@ -39,7 +39,7 @@ provide { badbloodcad.Kernel.Exact } {
 ```
 
 - `Kernel.Exact` makes the first shapes with OCCT. The result stays exact while OCCT gives a correct result. If OCCT gives no correct result, the solid becomes a mesh, and `is_exact` gives false.
-- `Kernel.Mesh` makes the first shapes with Manifold. It can not write a STEP file. It is faster: the comparison program needs 6 seconds for its 109 shapes, and `Kernel.Exact` needs 13 seconds for 120 shapes.
+- `Kernel.Mesh` makes the first shapes with Manifold. It can not write a STEP file. It is faster than `Kernel.Exact`.
 
 A function that uses a file takes its bytes and not its path, so a part can not read the disk. Examples are `read_step`, `load_stl`, `dxf`, `svg_polygons`, and `text`, which takes the bytes of a font.
 
@@ -115,22 +115,6 @@ This command gives each parameter a constant value, and lists the parameters tha
 NEAR=1 python3 tools/gaps.py parameters 9999 lib/solid/
 ```
 
-Find the functions and the parameters of badcad that badbloodcad does not have. An empty list is correct:
-
-```bash
-BADCAD=../badcad python3 tools/api.py
-```
-
-## Compare with Python
-
-The folder `parity` has 120 shapes for the exact kernel and 109 for the mesh kernel. Python and Blood make the same shapes. The Blood tests compare the numbers. Then Python reads the files from Blood and compares the surfaces and the pictures.
-
-`PYTHON` is a Python with the packages of badcad. `BADCAD` and `GRIMOIRE` are the folders of the two repositories.
-
-```bash
-PYTHON=python3 BADCAD=../badcad GRIMOIRE=../part-grimoire parity/run.sh
-```
-
 ## Folders
 
 | Folder | Contents |
@@ -143,8 +127,8 @@ PYTHON=python3 BADCAD=../badcad GRIMOIRE=../part-grimoire parity/run.sh
 | `lib/table` | The kernel: the table of the solids and the shapes |
 | `lib/occt`, `lib/manifold` | The calls to the native libraries |
 | `lib/shim` | The C functions for OCCT and FreeType |
-| `parity` | The comparison with Python |
-| `tools` | The search for code that the tests do not examine, and for functions that are not there |
+| `docs` | One page for each function |
+| `tools` | The search for code that the tests do not examine |
 | `container` | The development image and the native libraries |
 
 ## License

@@ -102,15 +102,15 @@ priv fn box_points(width: str, height: str, rule: str) -> [f64; 4] fails { Error
     [a.x, a.y, b.x, b.y]
 }
 
-test "a viewBox is in the middle of a picture that is too high, as in the Python version" {
+test "a viewBox is in the middle of a picture that is too high" {
     assert box_points("20", "40", "")? == [-10.0, 0.0, 10.0, 20.0]
 }
 
-test "a viewBox with the rule 'none' fills the width and the height, as in the Python version" {
+test "a viewBox with the rule 'none' fills the width and the height" {
     assert box_points("20", "40", "none")? == [-10.0, -20.0, 10.0, 20.0]
 }
 
-test "a viewBox with different numbers for x and y moves a point by each number, as in the Python version" {
+test "a viewBox with different numbers for x and y moves a point by each number" {
     let e = SvgNode { name: "svg", attributes: [("viewBox", "1 2 10 10"), ("preserveAspectRatio", "none")] }
     let p = view_box(e, "20", "40")?.apply(3.0, 4.0)
     assert (p.x, p.y) == (4.0, 8.0)

@@ -99,7 +99,7 @@ priv fn placed(c: Ctx, first: u32, turn: (f64, f64, f64), by: (f64, f64, f64), c
     out
 }
 
-// Python found the next two booleans. OCCT gives a correct result only with a tolerance of 0.001 or 0.002 mm.
+// The next two booleans are difficult. OCCT gives a correct result only with a tolerance of 0.001 or 0.002 mm.
 
 /// A cylinder with the radius 5 and the height 10 without a block that almost touches its middle.
 priv fn boolean_hard_cut(c: Ctx) -> Found needs { Occt } fails { Error } {
@@ -138,7 +138,7 @@ test "a hard exact cut passes with the try 9 of 10" {
     }
 }
 
-test "a hard exact cut has the volume that Python found" {
+test "a hard exact cut has the correct volume" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
@@ -156,7 +156,7 @@ test "a hard exact union passes with the try 8, because a union has no try with 
     }
 }
 
-test "a hard exact union has the volume that Python found" {
+test "a hard exact union has the correct volume" {
     provide { Occt } {
         let assert .Some(c) = Occt.ctx_new()
         defer Occt.ctx_free(c)
