@@ -15,8 +15,9 @@ priv fn loft_shapes(mut t: Table, shapes: Vec<Shape>, heights: Vec<f64>, how: Lo
         let .Some(id) = shape_at(t, s)?.occ else { fail Error { op: "loft_faces", message: "a shape is not exact" } }
         ids.push(id)
     }
-    // two insets of one outline can have a different number of edges
-    let pairs: i32 = if how.same_edges { AS_THEY_ARE } else if ids.len() == 2 || how.by_corners { BY_CORNERS } else { BY_OCCT }
+    // two insets of one outline can have a different number of edges, and also a square and a circle
+    let free: i32 = if ids.len() == 2 { CORNERS_OR_DIRECTION } else { BY_OCCT }
+    let pairs: i32 = if how.same_edges { AS_THEY_ARE } else if how.by_corners { BY_CORNERS } else { free }
     let c = ctx_of(t)?
     let id: u32 = 0
     let r: i32 = if how.ruled { 1 } else { 0 }

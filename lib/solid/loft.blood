@@ -7,7 +7,9 @@ pub struct Loft {
 }
 
 /// One solid through the shapes. The heights must increase. Each shape must be one outline with no holes, and the
-/// outlines can have different numbers of points. The sides are straight between two outlines.
+/// outlines can have different numbers of points. The sides are straight between two outlines. In the exact kernel, the
+/// result is a mesh if OCCT can not find the pairs of edges, for example from a shape like an L to a circle. `stitch` has
+/// an effect only on a mesh.
 pub fn loft(shapes: Vec<Shape>, heights: Vec<f64>, options: Loft = Loft {}) -> Solid needs { Kernel } fails { Error } {
     check_heights(shapes.len(), heights)?
     let rings: Vec<Vec<(f64, f64)>> = []
@@ -146,6 +148,56 @@ test "a loft of outlines with different numbers of points has a closed mesh in t
 
 test "a loft of outlines with different numbers of points has a closed mesh in the mesh kernel" {
     provide { Kernel.Mesh } { assert loft_to_circle()?.mesh()?.is_closed() }
+}
+
+/// A loft from a square of 20 mm to a circle of 10 mm, and back to the square.
+priv fn loft_neck() -> Solid needs { Kernel } fails { Error } {
+    let a = square(20.0, 20.0, center: true)?
+    loft([a, circle(d: 10.0)?, a], [0.0, 15.0, 30.0])?
+}
+
+test "a loft from a square to a circle and back is an exact solid with a closed mesh" {
+    provide { Kernel.Exact } {
+        let s = loft_neck()?
+        assert s.is_exact()? && s.mesh()?.is_closed()
+    }
+}
+
+test "a loft from a square to a circle and back has two times the volume of its first half" {
+    provide { Kernel.Exact } {
+        let half = loft([square(20.0, 20.0, center: true)?, circle(d: 10.0)?], [0.0, 15.0])?.volume()?
+        assert std.f64.abs(loft_neck()?.volume()? - 2.0 * half) < 0.001 * half
+    }
+}
+
+test "a loft from a square to a circle that is not in its center has the volume between its outlines" {
+    provide { Kernel.Exact } {
+        let c = circle(d: 10.15)?.translate(x: 1.05, y: -0.45)?
+        let v = loft([square(20.0, 20.0, center: true)?, c], [0.0, 15.0])?.volume()?
+        // the smallest volume is that of a part of a pyramid, and the largest one uses the mean of the areas
+        assert v > 0.99 * cone_volume(15.0, 400.0, c.area()?) && v < 7.5 * (400.0 + c.area()?)
+    }
+}
+
+test "a loft from a square to a circle and back is closed in the mesh kernel" {
+    provide { Kernel.Mesh } { assert loft_neck()?.mesh()?.is_closed() }
+}
+
+/// A loft of 10 mm from a shape like an L, with legs of 20 mm and a width of 5 mm, to a circle.
+priv fn loft_from_ell(stitch: Stitch) -> Solid needs { Kernel } fails { Error } {
+    let ell = polygon([(0.0, 0.0), (20.0, 0.0), (20.0, 5.0), (5.0, 5.0), (5.0, 20.0), (0.0, 20.0)])?
+    loft([ell, circle(d: 10.0)?.translate(x: 5.0, y: 5.0)?], [0.0, 10.0], stitch: stitch)?
+}
+
+test "a loft is a closed mesh in the exact kernel if OCCT can not find the pairs of edges" {
+    provide { Kernel.Exact } {
+        let s = loft_from_ell(.Arc)?
+        assert !s.is_exact()? && s.mesh()?.is_closed()
+    }
+}
+
+test "the stitch sets the sides of a loft that is a mesh in the exact kernel" {
+    provide { Kernel.Exact } { assert !near(loft_from_ell(.Arc)?.volume()?, loft_from_ell(.Shortest)?.volume()?) }
 }
 
 /// The reason of the error of a loft of these squares and heights.

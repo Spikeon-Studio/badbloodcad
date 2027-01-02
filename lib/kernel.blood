@@ -66,7 +66,7 @@ pub enum Fill {
     Negative
 }
 
-/// The way to make the side triangles of a loft in the mesh kernel.
+/// The way to make the side triangles of a loft that is a mesh.
 @derive(Copy, Eq)
 pub enum Stitch {
     /// Join the points at the same part of the length around.
